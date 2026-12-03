@@ -1,9 +1,8 @@
-[gd_resource type="ShaderMaterial" format=3]
+[gd_resource type="StandardMaterial3D" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_164ep"]
+[ext_resource type="Texture2D" path="res://fp/tex/sky.png" id="1_xbn54"]
 
 [resource]
-render_priority = 0
-shader = ExtResource("1_164ep")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.06
+shading_mode = 0
+albedo_color = Color(0.48, 0.34, 0.23, 1)
+albedo_texture = ExtResource("1_xbn54")

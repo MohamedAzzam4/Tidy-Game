@@ -6,4 +6,4 @@
 render_priority = 0
 shader = ExtResource("1_mjgax")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.144
+shader_parameter/width = 0.06

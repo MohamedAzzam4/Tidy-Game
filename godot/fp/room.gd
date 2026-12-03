@@ -320,7 +320,7 @@ func _window() -> void:
 	_box(Vector3(0.09, 1.6, 0.1), Vector3(x + 0.98, 1.8, z + 0.06), m_frame, 0.6)
 	_box(Vector3(0.06, 1.5, 0.06), Vector3(x, 1.8, z + 0.06), m_frame, 0.6)
 	_box(Vector3(1.9, 0.06, 0.06), Vector3(x, 1.8, z + 0.06), m_frame, 0.6)
-	_green_prop(A_POT, Vector3(x + 0.74, 1.03, z + 0.2), 0.46, 20)
+	# the small sill pot was removed: it read as a plant stuck to the wall
 	# sill
 	_box(Vector3(2.16, 0.07, 0.22), Vector3(x, 1.0, z + 0.12), m_frame, 0.6)
 	var spill := SpotLight3D.new()
@@ -587,8 +587,8 @@ func _props() -> void:
 	# A wall clock belongs up near the ceiling. The back wall left of the window is
 	# the only clean high strip: the Saturn poster tops out at 2.62 m, the ceiling
 	# is at 3.2 m, so the clock sits at 2.88 m with clear air above and below.
-	var cpos := Vector3(-2.86, 2.88, -ROOM_Z + 0.115)
-	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.30, -90, "center", true)
+	var cpos := Vector3(0.95, 2.58, -ROOM_Z + 0.115)
+	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.34, -90, "center", true, m_wood)
 	_cyl(0.120, 0.010, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
 	_box(Vector3(0.010, 0.070, 0.005), cpos + Vector3(0, 0.030, 0.010), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
 	_box(Vector3(0.010, 0.005, 0.058), cpos + Vector3(0, 0.0, 0.038), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
@@ -633,7 +633,7 @@ func _books(pos: Vector3, count: int, along_z: bool = true) -> void:
 
 ## Place an imported CC0 model: normalise scale, sit it on a surface, keep its
 ## own colours but shade it with the room's toon material.
-func _prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "bottom", keep_materials := false) -> Node3D:
+func _prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "bottom", keep_materials := false, force_mat: Material = null) -> Node3D:
 	var packed: PackedScene = load(path)
 	if packed == null:
 		print("PROP FAIL ", path)
@@ -662,7 +662,7 @@ func _prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "bot
 		m.mesh = Style.mesh_with_normals(m.mesh)
 		m.scale = m.scale * sc
 		for si in m.mesh.get_surface_count():
-			if keep_materials:
+			if keep_materials and force_mat == null:
 				continue
 			var src = m.mesh.surface_get_material(si)
 			var col := Color("#cfc4b0")
@@ -673,6 +673,8 @@ func _prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "bot
 				mat = mat.duplicate()
 				mat.set_shader_parameter("tex", src.albedo_texture)
 				mat.set_shader_parameter("use_tex", true)
+			if force_mat != null:
+				mat = force_mat
 			m.set_surface_override_material(si, mat)
 	var box2 := AABB()
 	var first2 := true
@@ -989,8 +991,8 @@ func _clutter() -> void:
 		hz += rng.randf_range(0.03, 0.09)
 	_tape_multi(hxf, hcl)
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
-	_green_prop(A_HANG, Vector3(-2.02, 2.50, -ROOM_Z + 0.20), 0.60, 0.0)
-	_green_prop(A_HANG, Vector3(1.14, 2.12, -ROOM_Z + 0.22), 0.56, 0.0)
+	_green_prop(A_HANG, Vector3(-3.30, 2.46, -2.55), 0.60, 0.0)
+	_green_prop(A_HANG, Vector3(3.55, 2.44, -1.30), 0.56, 0.0)
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
 
