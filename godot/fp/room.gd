@@ -132,10 +132,18 @@ func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor :
 	_tool_gather(wrap, ms)
 	var leaf_a := Style.toon(Color("#4f8a3a"), "", 1.0, {"outline": 0.0})
 	var leaf_b := Style.toon(Color("#7fb04a"), "", 1.0, {"outline": 0.0})
+	# The pot is whichever mesh sits lowest in the prop. Trusting index 0 painted
+	# the sill plant's pot pink (measured 217,122,114), so measure instead.
+	var low := INF
+	for m0 in ms:
+		var mm: MeshInstance3D = m0
+		var b: AABB = mm.get_aabb()
+		low = minf(low, (mm.transform * b).position.y)
 	for i in ms.size():
 		var m: MeshInstance3D = ms[i]
+		var bb: AABB = m.get_aabb()
+		var is_pot: bool = ms.size() >= 2 and (m.transform * bb).position.y <= low + 0.02
 		for si in m.mesh.get_surface_count():
-			var is_pot: bool = ms.size() >= 2 and i == 0
 			m.set_surface_override_material(si, m_terra if is_pot else (leaf_a if i % 2 == 0 else leaf_b))
 
 ## Invisible collision box: the player must not fall through the room.
