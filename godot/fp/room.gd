@@ -39,7 +39,32 @@ var m_sky: Material
 var m_back: Material
 var m_frame: ShaderMaterial
 
+## When the baked room_nodes.tscn is instanced, everything already exists in the
+## scene tree, so the builder is skipped and only the camera is looked up.
+@export var build := true
+
+func _find_cam() -> Camera3D:
+	var stack: Array = [self]
+	while stack.size() > 0:
+		var n = stack.pop_back()
+		if n is Camera3D:
+			return n
+		for c in n.get_children():
+			stack.push_back(c)
+	return null
+
 func _ready() -> void:
+	if not build:
+		cam = _find_cam()
+		var stack: Array = [self]
+		while stack.size() > 0:
+			var n = stack.pop_back()
+			if n is CharacterBody3D:
+				player = n
+				break
+			for c in n.get_children():
+				stack.push_back(c)
+		return
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	m_floor = Style.toon(Color("#c2ae98"), "wood_floor_soft.png", 0.20)
