@@ -320,10 +320,10 @@ func _sorting_table() -> void:
 	# with small irregular gaps so it reads as sorting work, not a solid block.
 	var dxf: Array = []
 	var dcl: Array = []
-	var dz := -0.54
+	var dz := -0.52
 	while dz < 0.30:
 		var dx := -1.24
-		while dx < 1.24:
+		while dx < 1.22:
 			if rng.randf() > 0.07:
 				var h := rng.randi_range(1, 8)
 				var yaw := rng.randf_range(-0.45, 0.45)
@@ -334,7 +334,7 @@ func _sorting_table() -> void:
 							c.z + dz + rng.randf_range(-0.010, 0.010))))
 					dcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 			dx += Cassette.W + rng.randf_range(0.006, 0.024)
-		dz += Cassette.D * 0.95 + rng.randf_range(0.004, 0.016)
+		dz += Cassette.D * 0.95 + rng.randf_range(0.004, 0.014)
 	add_child(Cassette.multi(dxf, dcl))
 	# six loose hero tapes on the open front of the table, faces up and readable
 	for i in 6:
@@ -347,7 +347,7 @@ func _sorting_table() -> void:
 	# right half of the table: more loose hero tapes, faces up and readable
 	for i in 5:
 		var t2 := Cassette.single(HERO_COLORS[(i + 3) % HERO_COLORS.size()])
-		t2.position = c + Vector3(0.34 + float(i) * 0.29, 0.826, 0.40 + rng.randf_range(-0.03, 0.03))
+		t2.position = c + Vector3(0.22 + float(i) * 0.24, 0.826, 0.38 + rng.randf_range(-0.03, 0.03))
 		t2.rotation_degrees = Vector3(0, rng.randf_range(20, 35) * (1.0 if i % 2 == 0 else -1.0), 0)
 		t2.scale = Vector3(1.7, 1.7, 1.7)
 		add_child(t2)
@@ -362,7 +362,7 @@ func _sorting_table() -> void:
 		for k in rng.randi_range(9, 14):
 			wxf.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.05, 0.05)),
 				Vector3(wx + rng.randf_range(-0.004, 0.004), 0.82 + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
-					c.z + 0.29 + rng.randf_range(-0.008, 0.008))))
+					c.z + 0.27 + rng.randf_range(-0.008, 0.008))))
 			wcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 		wx += Cassette.W + 0.005
 	add_child(Cassette.multi(wxf, wcl))
@@ -372,7 +372,7 @@ func _sorting_table() -> void:
 	for i in 6:
 		sxf.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)),
 			Vector3(c.x - 1.02 + 0.41 * float(i) + rng.randf_range(-0.03, 0.03), 0.82 + Cassette.H * 0.5,
-				c.z + 0.545 + rng.randf_range(-0.02, 0.02))))
+				c.z + 0.50 + rng.randf_range(-0.02, 0.02))))
 		scl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 	add_child(Cassette.multi(sxf, scl))
 
@@ -536,10 +536,10 @@ func _props() -> void:
 	_poster(Vector3(-2.86, 1.58, -ROOM_Z + 0.15), Vector3.ZERO, "poster_b.png", Vector2(0.46, 0.60))
 	_poster(Vector3(ROOM_X - 0.12, 2.52, -0.90), Vector3(0, -90, 0), "poster_c.png", Vector2(0.52, 0.68))
 	# clock: CC0 ring behind, drawn cream face + hands in front so it reads
-	# The gap between the window frame (x 738 px) and the right shelf (785 px) is
-	# 47 px, narrower than the clock itself, so no 15-20 px gap exists at 1.72 m.
-	# Moved to the clear wall strip left of the window, below the two posters.
-	var cpos := Vector3(-2.86, 1.02, -ROOM_Z + 0.115)
+	# A wall clock belongs up near the ceiling. The back wall left of the window is
+	# the only clean high strip: the Saturn poster tops out at 2.62 m, the ceiling
+	# is at 3.2 m, so the clock sits at 2.88 m with clear air above and below.
+	var cpos := Vector3(-2.86, 2.88, -ROOM_Z + 0.115)
 	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.30, -90, "center", true)
 	_cyl(0.120, 0.010, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
 	_box(Vector3(0.010, 0.070, 0.005), cpos + Vector3(0, 0.030, 0.010), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
@@ -904,7 +904,7 @@ func _clutter() -> void:
 					break
 			lx += rng.randf_range(0.03, 0.06)
 	add_child(Cassette.multi(bxf, bcl))
-	_green_prop(A_POT, Vector3(-0.12, 0.0, -2.86), 0.92, 14, "bottom")
+	_green_prop(A_POT, Vector3(0.62, 0.0, -3.22), 0.92, 14, "bottom")
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted
