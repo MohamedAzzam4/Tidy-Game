@@ -74,8 +74,16 @@ func _ready() -> void:
 	m_glow = sm
 	var skm := StandardMaterial3D.new()
 	skm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	skm.albedo_texture = load(Style.TEX + "sky.png")
-	skm.albedo_color = Color(0.78, 0.78, 0.78)
+	# The user's own sunset backdrop. tex/sky.png (green hills) is kept on disk
+	# untouched in case we need it back.
+	var sky_img := Image.load_from_file("res://fp/tex/window_sunset.jpg")
+	if sky_img != null:
+		skm.albedo_texture = ImageTexture.create_from_image(sky_img)
+	# aspect-fit: the photo is 1.80 wide, the pane 1.27, so crop the sides and
+	# keep full height - sky fills the top, skyline sits on the sill.
+	skm.uv1_scale = Vector3(0.70, 1.0, 1.0)
+	skm.uv1_offset = Vector3(0.15, 0.0, 0.0)
+	skm.albedo_color = Color(0.97, 0.97, 0.97)
 	skm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	m_sky = skm
 	_environment()
@@ -132,19 +140,24 @@ func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor :
 	_tool_gather(wrap, ms)
 	var leaf_a := Style.toon(Color("#4f8a3a"), "", 1.0, {"outline": 0.0})
 	var leaf_b := Style.toon(Color("#7fb04a"), "", 1.0, {"outline": 0.0})
-	# The pot is whichever mesh sits lowest in the prop. Trusting index 0 painted
-	# the sill plant's pot pink (measured 217,122,114), so measure instead.
-	var low := INF
+	# plant_potted.glb carries three surfaces named by hex: F06292 is the pot
+	# (it rendered pink, measured 217,122,114), 795548 is the soil, 4CAF50 the
+	# leaves. Colour by name so the pot is always terracotta.
+	var soil := Style.toon(Color("#6b4a35"), "", 1.0, {"outline": 0.0})
 	for m0 in ms:
-		var mm: MeshInstance3D = m0
-		var b: AABB = mm.get_aabb()
-		low = minf(low, (mm.transform * b).position.y)
-	for i in ms.size():
-		var m: MeshInstance3D = ms[i]
-		var bb: AABB = m.get_aabb()
-		var is_pot: bool = ms.size() >= 2 and (m.transform * bb).position.y <= low + 0.02
+		var m: MeshInstance3D = m0
 		for si in m.mesh.get_surface_count():
-			m.set_surface_override_material(si, m_terra if is_pot else (leaf_a if i % 2 == 0 else leaf_b))
+			var mat = m.mesh.surface_get_material(si)
+			var nm: String = (mat.resource_name if mat else "")
+			var low := nm.to_lower()
+			var col: Material = leaf_a
+			if nm.contains("F06292") or low.contains("vase"):
+				col = m_terra
+			elif nm.contains("795548") or low.contains("ground") or low.contains("soil"):
+				col = soil
+			elif low.contains("chain"):
+				col = Style.toon(Color("#5b4a3a"), "", 1.0, {"outline": 0.0})
+			m.set_surface_override_material(si, col)
 
 ## Invisible collision box: the player must not fall through the room.
 func _solid(size: Vector3, pos: Vector3) -> void:
@@ -280,7 +293,7 @@ func _window() -> void:
 	_box(Vector3(0.09, 1.6, 0.1), Vector3(x + 0.98, 1.8, z + 0.06), m_frame, 0.6)
 	_box(Vector3(0.06, 1.5, 0.06), Vector3(x, 1.8, z + 0.06), m_frame, 0.6)
 	_box(Vector3(1.9, 0.06, 0.06), Vector3(x, 1.8, z + 0.06), m_frame, 0.6)
-	_prop(A_POT, Vector3(x + 0.74, 1.03, z + 0.2), 0.46, 20)
+	_green_prop(A_POT, Vector3(x + 0.74, 1.03, z + 0.2), 0.46, 20)
 	# sill
 	_box(Vector3(2.16, 0.07, 0.22), Vector3(x, 1.0, z + 0.12), m_frame, 0.6)
 	var spill := SpotLight3D.new()
@@ -504,12 +517,15 @@ func _props() -> void:
 	_poster(Vector3(-2.86, 1.58, -ROOM_Z + 0.15), Vector3.ZERO, "poster_b.png", Vector2(0.46, 0.60))
 	_poster(Vector3(ROOM_X - 0.12, 2.52, -0.90), Vector3(0, -90, 0), "poster_c.png", Vector2(0.52, 0.68))
 	# clock: CC0 ring behind, drawn cream face + hands in front so it reads
-	var cpos := Vector3(0.06, 1.72, -ROOM_Z + 0.115)
-	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.44, -90, "center", true)
-	_cyl(0.178, 0.012, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
-	_box(Vector3(0.012, 0.095, 0.006), cpos + Vector3(0, 0.040, 0.012), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
-	_box(Vector3(0.012, 0.006, 0.075), cpos + Vector3(0, 0.0, 0.050), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
-	_cyl(0.014, 0.02, cpos + Vector3(0, 0, 0.016), Style.toon(Color("#241610"), "", 1.0), Vector3(90, 0, 0), 0.0)
+	# The gap between the window frame (x 738 px) and the right shelf (785 px) is
+	# 47 px, narrower than the clock itself, so no 15-20 px gap exists at 1.72 m.
+	# Moved to the clear wall strip left of the window, below the two posters.
+	var cpos := Vector3(-2.86, 1.02, -ROOM_Z + 0.115)
+	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.30, -90, "center", true)
+	_cyl(0.120, 0.010, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
+	_box(Vector3(0.010, 0.070, 0.005), cpos + Vector3(0, 0.030, 0.010), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
+	_box(Vector3(0.010, 0.005, 0.058), cpos + Vector3(0, 0.0, 0.038), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
+	_cyl(0.011, 0.02, cpos + Vector3(0, 0, 0.013), Style.toon(Color("#241610"), "", 1.0), Vector3(90, 0, 0), 0.0)
 	# plants
 	# warm bounce in the front-left corner: without it the crates there sit in
 	# deep shadow and read as one solid black block
@@ -869,7 +885,7 @@ func _clutter() -> void:
 					break
 			lx += rng.randf_range(0.03, 0.06)
 	add_child(Cassette.multi(bxf, bcl))
-	_green_prop(A_POT2, Vector3(-0.12, 0.0, -2.86), 0.92, 14, "bottom")
+	_green_prop(A_POT, Vector3(-0.12, 0.0, -2.86), 0.92, 14, "bottom")
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted
