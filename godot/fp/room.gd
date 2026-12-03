@@ -335,7 +335,10 @@ func _sorting_table() -> void:
 					dcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 			dx += Cassette.W + rng.randf_range(0.006, 0.024)
 		dz += Cassette.D * 0.95 + rng.randf_range(0.004, 0.014)
-	add_child(Cassette.multi(dxf, dcl))
+	var desk_tapes := Node3D.new()
+	desk_tapes.name = "DeskTapes"
+	add_child(desk_tapes)
+	_tape_nodes(desk_tapes, dxf, dcl)
 	# six loose hero tapes on the open front of the table, faces up and readable
 	for i in 6:
 		var t := Cassette.single(HERO_COLORS[i % HERO_COLORS.size()])
@@ -375,6 +378,16 @@ func _sorting_table() -> void:
 				c.z + 0.50 + rng.randf_range(-0.02, 0.02))))
 		scl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 	add_child(Cassette.multi(sxf, scl))
+
+## Place a batch of cassettes as real instanced nodes under one container, so the
+## user can select and move any single tape in the editor instead of a MultiMesh.
+func _tape_nodes(container: Node3D, xforms: Array, colors: Array) -> void:
+	var scene: PackedScene = load("res://fp/cassette.tscn")
+	for i in xforms.size():
+		var t: Node3D = scene.instantiate()
+		t.shell = colors[i]
+		t.transform = xforms[i]
+		container.add_child(t)
 
 func _pile(center: Vector3, span_x: float, span_z: float, cols := 5, rows := 3, hmin := 8, hmax := 12) -> void:
 	var xforms: Array = []
