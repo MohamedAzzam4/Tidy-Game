@@ -32,6 +32,9 @@ func freeze(on: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _frozen:
 		return
+	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * LOOK)
 		_pitch = clamp(_pitch - event.relative.y * LOOK, -1.2, 1.2)

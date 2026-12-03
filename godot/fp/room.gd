@@ -115,6 +115,17 @@ func _ready() -> void:
 	_depth_ink()
 
 # ---------------------------------------------------------------- helpers
+## Invisible collision box: the player must not fall through the room.
+func _solid(size: Vector3, pos: Vector3) -> void:
+	var b := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	b.add_child(cs)
+	b.position = pos
+	add_child(b)
+
 func _node(mesh: ArrayMesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, outline := 8.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -201,6 +212,12 @@ func _environment() -> void:
 # ---------------------------------------------------------------- room shell
 func _shell() -> void:
 	_box(Vector3(ROOM_X * 2.0, 0.12, ROOM_Z * 2.0), Vector3(0, -0.06, 0), m_floor, 2.1, Vector3.ZERO, 0.0)
+	# real collision so the room is walkable, not just a screenshot rig
+	_solid(Vector3(ROOM_X * 2.0, 0.2, ROOM_Z * 2.0), Vector3(0, -0.1, 0))
+	_solid(Vector3(ROOM_X * 2.0, ROOM_H, 0.2), Vector3(0, ROOM_H * 0.5, -ROOM_Z - 0.1))
+	_solid(Vector3(ROOM_X * 2.0, ROOM_H, 0.2), Vector3(0, ROOM_H * 0.5, ROOM_Z + 0.1))
+	_solid(Vector3(0.2, ROOM_H, ROOM_Z * 2.0), Vector3(-ROOM_X - 0.1, ROOM_H * 0.5, 0))
+	_solid(Vector3(0.2, ROOM_H, ROOM_Z * 2.0), Vector3(ROOM_X + 0.1, ROOM_H * 0.5, 0))
 	_box(Vector3(ROOM_X * 2.0, 0.12, ROOM_Z * 2.0), Vector3(0, ROOM_H + 0.06, 0), Style.toon(Color.WHITE, "plaster.png", 0.4), 0.5, Vector3.ZERO, 0.0)
 	_box(Vector3(0.2, ROOM_H, ROOM_Z * 2.0), Vector3(-ROOM_X, ROOM_H * 0.5, 0), m_wall, 0.34, Vector3.ZERO, 0.0)
 	_box(Vector3(0.2, ROOM_H, ROOM_Z * 2.0), Vector3(ROOM_X, ROOM_H * 0.5, 0), m_wall, 0.34, Vector3.ZERO, 0.0)
@@ -257,9 +274,10 @@ func _sorting_table() -> void:
 	# six loose hero tapes on the open front of the table, faces up and readable
 	for i in 6:
 		var t := Cassette.single(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-		t.position = c + Vector3(-1.05 + float(i) * 0.42 + rng.randf_range(-0.03, 0.03), 0.822,
-			0.30 + rng.randf_range(-0.10, 0.12))
-		t.rotation_degrees = Vector3(0, rng.randf_range(-28, 28), 0)
+		t.position = c + Vector3(-1.02 + float(i) * 0.41 + rng.randf_range(-0.02, 0.02), 0.828,
+			0.455 + rng.randf_range(-0.03, 0.03))
+		t.rotation_degrees = Vector3(0, rng.randf_range(15, 30) * (1.0 if i % 2 == 0 else -1.0), 0)
+		t.scale = Vector3(1.9, 1.9, 1.9)
 		add_child(t)
 	# dense wall of tapes along the front edge, as in the concept's foreground
 	var wxf: Array = []
@@ -269,7 +287,7 @@ func _sorting_table() -> void:
 		for k in rng.randi_range(9, 14):
 			wxf.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.05, 0.05)),
 				Vector3(wx + rng.randf_range(-0.004, 0.004), 0.82 + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
-					c.z + 0.40 + rng.randf_range(-0.008, 0.008))))
+					c.z + 0.29 + rng.randf_range(-0.008, 0.008))))
 			wcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 		wx += Cassette.W + 0.005
 	add_child(Cassette.multi(wxf, wcl))
@@ -442,7 +460,13 @@ func _props() -> void:
 	_poster(Vector3(-ROOM_X + 0.11, 1.62, -0.5), Vector3(0, 90, 0), "poster_b.png", Vector2(0.5, 0.66))
 	_poster(Vector3(-ROOM_X + 0.11, 2.05, 1.35), Vector3(0, 90, 0), "poster_c.png", Vector2(0.58, 0.76))
 	_poster(Vector3(-ROOM_X + 0.11, 1.5, 2.35), Vector3(0, 90, 0), "poster_a.png", Vector2(0.46, 0.6))
-	_prop(A_CLOCK, Vector3(-2.4, 2.05, -ROOM_Z + 0.10), 0.50, -90, "center", true)
+	# clock: CC0 ring behind, drawn cream face + hands in front so it reads
+	var cpos := Vector3(-2.4, 2.05, -ROOM_Z + 0.115)
+	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.52, -90, "center", true)
+	_cyl(0.212, 0.012, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
+	_box(Vector3(0.012, 0.095, 0.006), cpos + Vector3(0, 0.040, 0.012), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
+	_box(Vector3(0.012, 0.006, 0.075), cpos + Vector3(0, 0.0, 0.050), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
+	_cyl(0.014, 0.02, cpos + Vector3(0, 0, 0.016), Style.toon(Color("#241610"), "", 1.0), Vector3(90, 0, 0), 0.0)
 	# plants
 	# warm bounce in the front-left corner: without it the crates there sit in
 	# deep shadow and read as one solid black block
@@ -885,8 +909,8 @@ func _back_right() -> void:
 		var xf: Array = []
 		var cl: Array = []
 		var lx := x - 0.44
-		while lx < x + 0.12:
-			for k in rng.randi_range(3, 9):
+		while lx < x + 0.44:
+			for k in rng.randi_range(5, 13):
 				xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
 					Vector3(lx, lv + 0.03 + Cassette.W * 0.5, bz - 0.02)))
 				cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
@@ -906,6 +930,10 @@ func _wall_dress() -> void:
 	var px := -2.95
 	var pz := -ROOM_Z + 0.05
 	_box(Vector3(0.9, 0.64, 0.03), Vector3(px, 1.42, -ROOM_Z + 0.115), Style.toon(Color("#e8dcc8"), "wood_shelf.png", 0.8), 0.9)
+	for gy in 4:
+		for gx in 11:
+			_cyl(0.006, 0.004, Vector3(px - 0.40 + float(gx) * 0.08, 1.20 + float(gy) * 0.16, -ROOM_Z + 0.132),
+				Style.toon(Color("#5a3a26"), "", 1.0), Vector3(90, 0, 0), 0.0)
 	for i in 8:
 		var tx := px - 0.28 + float(i) * 0.08
 		if i % 3 == 0:
