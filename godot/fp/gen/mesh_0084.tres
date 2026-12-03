@@ -1,0 +1,12 @@
+[gd_resource type="ArrayMesh" format=4]
+
+[resource]
+_surfaces = [{
+"aabb": AABB(-0.008068597, -0.1573864, -0.054374572, 0.016137194, 0.3147728, 0.108749144),
+"attribute_data": PackedByteArray("/////yYyBLznKSG+/////yYyBLznKSE+/////yYyBDznKSE+/////yYyBLznKSG+/////yYyBDznKSE+/////yYyBDznKSG+/////yYyBLznKSG+/////yYyBLznKSE+/////yYyBDznKSE+/////yYyBLznKSG+/////yYyBDznKSE+/////yYyBDznKSG+/////9+3Xr3nKSG+/////9+3Xr3nKSE+/////9+3Xj3nKSE+/////9+3Xr3nKSG+/////9+3Xj3nKSE+/////9+3Xj3nKSG+/////9+3Xr3nKSG+/////9+3Xr3nKSE+/////9+3Xj3nKSE+/////9+3Xr3nKSG+/////9+3Xj3nKSE+/////9+3Xj3nKSG+/////yYyBLzft169/////yYyBLzft149/////yYyBDzft149/////yYyBLzft169/////yYyBDzft149/////yYyBDzft169/////yYyBLzft169/////yYyBLzft149/////yYyBDzft149/////yYyBLzft169/////yYyBDzft149/////yYyBDzft169"),
+"format": 34359738399,
+"primitive": 3,
+"uv_scale": Vector4(0, 0, 0, 0),
+"vertex_count": 36,
+"vertex_data": PackedByteArray("JjIEvOcpIb7ft149JjIEvOcpIT7ft149JjIEPOcpIT7ft149JjIEvOcpIb7ft149JjIEPOcpIT7ft149JjIEPOcpIb7ft149JjIEPOcpIb7ft169JjIEPOcpIT7ft169JjIEvOcpIT7ft169JjIEPOcpIb7ft169JjIEvOcpIT7ft169JjIEvOcpIb7ft169JjIEPOcpIb7ft149JjIEPOcpIT7ft149JjIEPOcpIT7ft169JjIEPOcpIb7ft149JjIEPOcpIT7ft169JjIEPOcpIb7ft169JjIEvOcpIb7ft169JjIEvOcpIT7ft169JjIEvOcpIT7ft149JjIEvOcpIb7ft169JjIEvOcpIT7ft149JjIEvOcpIb7ft149JjIEvOcpIT7ft149JjIEvOcpIT7ft169JjIEPOcpIT7ft169JjIEvOcpIT7ft149JjIEPOcpIT7ft169JjIEPOcpIT7ft149JjIEvOcpIb7ft169JjIEvOcpIb7ft149JjIEPOcpIb7ft149JjIEvOcpIb7ft169JjIEPOcpIb7ft149JjIEPOcpIb7ft169/3//f/9/AID/f/9//38AgP9//3//fwCA/3//f/9/AID/f/9//38AgP9//3//fwCA//////9/AID//////38AgP//////fwCA//////9/AID//////38AgP//////fwCA////f/9//7////9//3//v////3//f/+/////f/9//7////9//3//v////3//f/+/AAD/f/9//78AAP9//3//vwAA/3//f/+/AAD/f/9//78AAP9//3//vwAA/3//f/+//3///wAA/7//f///AAD/v/9///8AAP+//3///wAA/7//f///AAD/v/9///8AAP+//38AAAAA/7//fwAAAAD/v/9/AAAAAP+//38AAAAA/7//fwAAAAD/v/9/AAAAAP+/")
+}]

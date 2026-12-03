@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://fp/tex/sky.png" id="1_elh18"]
+
+[resource]
+shading_mode = 0
+albedo_color = Color(0.48, 0.34, 0.23, 1)
+albedo_texture = ExtResource("1_elh18")

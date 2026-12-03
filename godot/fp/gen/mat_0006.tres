@@ -1,0 +1,7 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "F06292"
+albedo_color = Color(0.9452769, 0.38109186, 0.57487106, 1)
+roughness = 0.90392154
+emission_enabled = true

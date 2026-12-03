@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat15"
+albedo_color = Color(0.8152507, 0.85430586, 0.86504203, 1)
+emission_enabled = true

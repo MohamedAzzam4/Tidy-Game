@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_mvkav"]
+[ext_resource type="Texture2D" path="res://fp/tex/cassette_side.png" id="2_5uxv7"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_mvkav")
+shader_parameter/albedo = Color(0.57758045, 0.061246056, 0.045186203, 1)
+shader_parameter/tex = ExtResource("2_5uxv7")
+shader_parameter/use_tex = true
+shader_parameter/use_instance_color = false
+shader_parameter/alpha_scissor = false
+shader_parameter/tex_scale = 1.0
+shader_parameter/shade_floor = 0.0
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
+shader_parameter/unlit = null
+shader_parameter/ambient_floor = null

@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "Flower2FlowerPot3"
+albedo_color = Color(0.37532693, 0.12472315, 0.205919, 1)
+metallic = 0.4
+roughness = 0.27216554
+metadata/extras = {
+"fromFBX": {
+"isTruePBR": false,
+"shadingModel": "Phong"
+}
+}

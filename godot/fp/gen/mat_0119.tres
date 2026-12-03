@@ -1,0 +1,27 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_h5wbj"]
+[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_4pxh1"]
+[ext_resource type="Texture2D" path="res://fp/tex/cardboard.png" id="3_gom33"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
+render_priority = 0
+shader = ExtResource("1_h5wbj")
+shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
+shader_parameter/width = 0.12
+
+[resource]
+render_priority = 0
+next_pass = SubResource("ShaderMaterial_3o47d")
+shader = ExtResource("2_4pxh1")
+shader_parameter/albedo = Color(0.028426038, 0.2746773, 0.28744084, 1)
+shader_parameter/tex = ExtResource("3_gom33")
+shader_parameter/use_tex = true
+shader_parameter/use_instance_color = false
+shader_parameter/alpha_scissor = false
+shader_parameter/tex_scale = 0.8
+shader_parameter/shade_floor = 0.0
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
+shader_parameter/unlit = null
+shader_parameter/ambient_floor = null

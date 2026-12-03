@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_gtvib"]
+[ext_resource type="Texture2D" path="res://fp/tex/cassette_label.png" id="2_adk2s"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_gtvib")
+shader_parameter/albedo = Color(0.8879232, 0.80695224, 0.64447975, 1)
+shader_parameter/tex = ExtResource("2_adk2s")
+shader_parameter/use_tex = true
+shader_parameter/use_instance_color = false
+shader_parameter/alpha_scissor = false
+shader_parameter/tex_scale = 1.0
+shader_parameter/shade_floor = 0.0
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
+shader_parameter/unlit = null
+shader_parameter/ambient_floor = null

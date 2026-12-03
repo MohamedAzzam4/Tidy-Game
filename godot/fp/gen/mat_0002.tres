@@ -1,0 +1,27 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_ebrod"]
+[ext_resource type="Shader" path="res://fp/sh/wall.gdshader" id="2_o5sx4"]
+[ext_resource type="Texture2D" path="res://fp/tex/plaster.png" id="3_b1s0f"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_pxbj4"]
+render_priority = 0
+shader = ExtResource("1_ebrod")
+shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
+shader_parameter/width = 0.0408
+
+[resource]
+render_priority = 0
+next_pass = SubResource("ShaderMaterial_pxbj4")
+shader = ExtResource("2_o5sx4")
+shader_parameter/albedo = Color(0.9301109, 0.7991027, 0.5647115, 1)
+shader_parameter/tex = ExtResource("3_b1s0f")
+shader_parameter/tex_scale = 0.45
+shader_parameter/spill_pos = Vector3(-1.05, 1.85, -3.4)
+shader_parameter/spill_radius = null
+shader_parameter/spill_strength = null
+shader_parameter/spill_color = null
+shader_parameter/top_start = null
+shader_parameter/top_end = null
+shader_parameter/top_strength = null
+shader_parameter/top_tint = null
