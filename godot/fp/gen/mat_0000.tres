@@ -4,7 +4,7 @@
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_k4ln2"]
 [ext_resource type="Texture2D" path="res://fp/tex/wood_floor_soft.png" id="3_it6tr"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
 render_priority = 0
 shader = ExtResource("1_dncyt")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
@@ -12,7 +12,7 @@ shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_3o47d")
+next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("2_k4ln2")
 shader_parameter/albedo = Color(0.5394795, 0.42326766, 0.31398875, 1)
 shader_parameter/tex = ExtResource("3_it6tr")

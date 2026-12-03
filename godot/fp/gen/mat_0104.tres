@@ -1,27 +1,10 @@
-[gd_resource type="ShaderMaterial" format=3]
+[gd_resource type="StandardMaterial3D" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_i00sb"]
-[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_7mlku"]
-[ext_resource type="Texture2D" path="res://fp/tex/poster_c.png" id="3_56kn7"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_hqygv"]
-render_priority = 0
-shader = ExtResource("1_i00sb")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.432
+[ext_resource type="Texture2D" path="res://fp/tex/ao.png" id="1_3b4tg"]
 
 [resource]
-render_priority = 0
-next_pass = SubResource("ShaderMaterial_hqygv")
-shader = ExtResource("2_7mlku")
-shader_parameter/albedo = Color(0.67954254, 0.43965715, 0.25015828, 1)
-shader_parameter/tex = ExtResource("3_56kn7")
-shader_parameter/use_tex = true
-shader_parameter/use_instance_color = false
-shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 1.0
-shader_parameter/shade_floor = 0.0
-shader_parameter/emission_color = Color(0.67954254, 0.43965715, 0.25015828, 1)
-shader_parameter/emission_strength = 0.1
-shader_parameter/unlit = null
-shader_parameter/ambient_floor = null
+transparency = 1
+cull_mode = 2
+shading_mode = 0
+albedo_color = Color(1, 1, 1, 0.5)
+albedo_texture = ExtResource("1_3b4tg")

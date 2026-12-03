@@ -1,17 +1,25 @@
 [gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_5xd2e"]
-[ext_resource type="Texture2D" path="res://fp/tex/cassette_side.png" id="2_hhsqu"]
+[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_hhsqu"]
+[ext_resource type="Texture2D" path="res://fp/tex/paper.png" id="3_417nf"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
+render_priority = 0
+shader = ExtResource("1_hhsqu")
+shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
+shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
+next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("1_5xd2e")
-shader_parameter/albedo = Color(0.2541521, 0.049706563, 0.19461781, 1)
-shader_parameter/tex = ExtResource("2_hhsqu")
+shader_parameter/albedo = Color(0.48514998, 0.2541521, 0.102241725, 1)
+shader_parameter/tex = ExtResource("3_417nf")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 1.0
+shader_parameter/tex_scale = 0.6
 shader_parameter/shade_floor = 0.0
 shader_parameter/emission_color = null
 shader_parameter/emission_strength = null

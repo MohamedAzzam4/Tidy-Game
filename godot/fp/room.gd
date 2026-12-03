@@ -55,7 +55,17 @@ func _find_cam() -> Camera3D:
 
 func _ready() -> void:
 	if not build:
-		cam = _find_cam()
+		# the baked tree already holds everything: just find the player (which
+		# owns the hero camera) so the harness can freeze it
+		var stack: Array = [self]
+		while stack.size() > 0:
+			var n = stack.pop_back()
+			if n is CharacterBody3D:
+				player = n
+				break
+			for c in n.get_children():
+				stack.push_back(c)
+		cam = player.cam if player != null else _find_cam()
 		return
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
@@ -385,7 +395,7 @@ func _sorting_table() -> void:
 					c.z + 0.27 + rng.randf_range(-0.008, 0.008))))
 			wcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 		wx += Cassette.W + 0.005
-	add_child(Cassette.multi(wxf, wcl))
+	_tape_multi(wxf, wcl)
 	# single tapes laid flat along the front edge: the cassette detail is the hero
 	var sxf: Array = []
 	var scl: Array = []
@@ -394,7 +404,14 @@ func _sorting_table() -> void:
 			Vector3(c.x - 1.02 + 0.41 * float(i) + rng.randf_range(-0.03, 0.03), 0.82 + Cassette.H * 0.5,
 				c.z + 0.50 + rng.randf_range(-0.02, 0.02))))
 		scl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-	add_child(Cassette.multi(sxf, scl))
+	_tape_multi(sxf, scl)
+
+## Batch of cassettes as real instanced nodes under their own container.
+func _tape_multi(xforms: Array, colors: Array) -> void:
+	var c := Node3D.new()
+	c.name = "Tapes"
+	add_child(c)
+	_tape_nodes(c, xforms, colors)
 
 ## Place a batch of cassettes as real instanced nodes under one container, so the
 ## user can select and move any single tape in the editor instead of a MultiMesh.
@@ -402,6 +419,7 @@ func _tape_nodes(container: Node3D, xforms: Array, colors: Array) -> void:
 	var scene: PackedScene = load("res://fp/cassette.tscn")
 	for i in xforms.size():
 		var t: Node3D = scene.instantiate()
+		t.spine_only = true
 		t.shell = colors[i]
 		t.transform = xforms[i]
 		container.add_child(t)
@@ -421,7 +439,7 @@ func _pile(center: Vector3, span_x: float, span_z: float, cols := 5, rows := 3, 
 						pz + rng.randf_range(-0.012, 0.012)))
 				xforms.append(t)
 				colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-	add_child(Cassette.multi(xforms, colors))
+	_tape_multi(xforms, colors)
 
 func _side_table() -> void:
 	var c := Vector3(1.35, 0.0, -2.05)
@@ -446,7 +464,7 @@ func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 		var p := center + Vector3(rng.randf_range(-w * 0.5, w * 0.5), Cassette.H * 0.5 + Cassette.H * 1.03 * (i / 6), rng.randf_range(-d * 0.5, d * 0.5))
 		xforms.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.7, 0.7)), p))
 		colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-	add_child(Cassette.multi(xforms, colors))
+	_tape_multi(xforms, colors)
 
 func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
 	var b := _box(size, pos + Vector3(0, size.y * 0.5, 0), m_card, 2.6, Vector3(0, rad_to_deg(yaw), 0))
@@ -470,7 +488,7 @@ func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
 		xforms.append(Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.6, 0.6)),
 			pos + Vector3(rng.randf_range(-size.x * 0.3, size.x * 0.3), size.y * 0.8, rng.randf_range(-size.z * 0.25, size.z * 0.25))))
 		colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-	add_child(Cassette.multi(xforms, colors))
+	_tape_multi(xforms, colors)
 
 func _shelves() -> void:
 	var x := ROOM_X - 0.28
@@ -514,7 +532,7 @@ func _shelves() -> void:
 			_flat_stack(Vector3(x + 0.06, levels[i] + 0.025, z0 + rng.randf_range(0.45, z1 - z0 - 0.55)), rng.randi_range(10, 17))
 		for k in 2:
 			_flat_stack(Vector3(x + 0.1, levels[i] + 0.025, z0 + rng.randf_range(0.15, z1 - z0 - 0.5)), rng.randi_range(8, 14))
-	add_child(Cassette.multi(xforms, colors))
+	_tape_multi(xforms, colors)
 	# boombox on top
 	_boombox(Vector3(x - 0.02, h + 0.06, 0.4))
 
@@ -832,7 +850,7 @@ func _counter() -> void:
 			if z >= z1 - 0.1:
 				break
 		z += rng.randf_range(0.03, 0.1)
-	add_child(Cassette.multi(xf, cl))
+	_tape_multi(xf, cl)
 	# a run of books on the same wall shelf: the concept always mixes books in
 	_books(Vector3(x - 0.04, sy + 0.025, cz - 0.55), 9)
 	_books(Vector3(x - 0.04, sy + 0.025, cz + 0.62), 7)
@@ -882,7 +900,7 @@ func _left_shelf() -> void:
 			z += rng.randf_range(0.02, 0.08)
 		for k in 2:
 			_flat_stack(Vector3(x - 0.02, levels[i] + 0.025, z0 + rng.randf_range(0.15, len - 0.4)), rng.randi_range(3, 6))
-	add_child(Cassette.multi(xf, cl))
+	_tape_multi(xf, cl)
 	# shelf interior light: the back must never read black behind the tapes
 	for lv in levels:
 		var gl := OmniLight3D.new()
@@ -933,7 +951,7 @@ func _clutter() -> void:
 				if lx >= bx + 0.4:
 					break
 			lx += rng.randf_range(0.03, 0.06)
-	add_child(Cassette.multi(bxf, bcl))
+	_tape_multi(bxf, bcl)
 	_green_prop(A_POT, Vector3(0.62, 0.0, -3.22), 0.92, 14, "bottom")
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
@@ -969,7 +987,7 @@ func _clutter() -> void:
 			if hz >= 0.1:
 				break
 		hz += rng.randf_range(0.03, 0.09)
-	add_child(Cassette.multi(hxf, hcl))
+	_tape_multi(hxf, hcl)
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
 	_green_prop(A_HANG, Vector3(-2.02, 2.50, -ROOM_Z + 0.20), 0.60, 0.0)
 	_green_prop(A_HANG, Vector3(1.14, 2.12, -ROOM_Z + 0.22), 0.56, 0.0)
@@ -1015,7 +1033,7 @@ func _back_shelf() -> void:
 			_flat_stack(Vector3(x + 0.12, levels[i] + 0.025, z0 + rng.randf_range(0.5, len - 0.6)), rng.randi_range(12, 20))
 		for k in 3:
 			_flat_stack(Vector3(x - 0.01, levels[i] + 0.025, z0 + rng.randf_range(0.15, len - 0.5)), rng.randi_range(9, 16))
-	add_child(Cassette.multi(xf, cl))
+	_tape_multi(xf, cl)
 	_boombox(Vector3(x + 0.05, h + 0.08, cz + 0.3))
 
 
@@ -1041,7 +1059,7 @@ func _back_right() -> void:
 				if lx >= x + 0.12:
 					break
 			lx += rng.randf_range(0.004, 0.02)
-		add_child(Cassette.multi(xf, cl))
+		_tape_multi(xf, cl)
 		_books(Vector3(x + 0.14, lv + 0.025, bz - 0.02), rng.randi_range(8, 12), false)
 		_flat_stack(Vector3(x - 0.1, lv + 0.025, bz - 0.02), rng.randi_range(6, 12))
 		
@@ -1095,7 +1113,7 @@ func _flat_stack(pos: Vector3, n: int) -> void:
 		xf.append(Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.07, 0.07)),
 			pos + Vector3(rng.randf_range(-0.008, 0.008), Cassette.H * 0.5 + Cassette.H * 1.03 * k, rng.randf_range(-0.008, 0.008))))
 		cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-	add_child(Cassette.multi(xf, cl))
+	_tape_multi(xf, cl)
 
 
 func _floor_pile(center: Vector3, radius: float, stacks: int) -> void:
@@ -1113,7 +1131,7 @@ func _floor_pile(center: Vector3, radius: float, stacks: int) -> void:
 				Vector3(px + rng.randf_range(-0.008, 0.008), center.y + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
 					pz + rng.randf_range(-0.008, 0.008))))
 			cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-	add_child(Cassette.multi(xf, cl))
+	_tape_multi(xf, cl)
 
 
 ## First-person hands holding a cassette. Parented to the player camera, so the

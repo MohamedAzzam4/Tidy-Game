@@ -4,7 +4,7 @@
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_6aopw"]
 [ext_resource type="Texture2D" path="res://fp/tex/cardboard.png" id="3_00qy5"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
 render_priority = 0
 shader = ExtResource("1_apmrx")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
@@ -12,7 +12,7 @@ shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_3o47d")
+next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("2_6aopw")
 shader_parameter/albedo = Color(0.049706563, 0.21223073, 0.43415362, 1)
 shader_parameter/tex = ExtResource("3_00qy5")

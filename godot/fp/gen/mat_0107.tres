@@ -1,25 +1,17 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_2lrl6"]
-[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_wtjnw"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
-render_priority = 0
-shader = ExtResource("1_2lrl6")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.12
+[ext_resource type="Shader" path="res://fp/sh/ink_depth.gdshader" id="1_eoe5h"]
 
 [resource]
-render_priority = 0
-next_pass = SubResource("ShaderMaterial_3o47d")
-shader = ExtResource("2_wtjnw")
-shader_parameter/albedo = Color(0.07818741, 0.19461781, 0.06847817, 1)
-shader_parameter/use_tex = null
-shader_parameter/use_instance_color = false
-shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = null
-shader_parameter/shade_floor = 0.0
-shader_parameter/emission_color = null
-shader_parameter/emission_strength = null
-shader_parameter/unlit = null
-shader_parameter/ambient_floor = null
+render_priority = 127
+shader = ExtResource("1_eoe5h")
+shader_parameter/ink = null
+shader_parameter/thickness = null
+shader_parameter/depth_low = null
+shader_parameter/depth_high = null
+shader_parameter/lum_weight = null
+shader_parameter/strength = null
+shader_parameter/saturation = null
+shader_parameter/contrast = null
+shader_parameter/lum_gate_lo = null
+shader_parameter/lum_gate_hi = null

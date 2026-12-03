@@ -5,7 +5,7 @@
 [resource]
 render_priority = 0
 shader = ExtResource("1_ksk3c")
-shader_parameter/albedo = Color(0.013375708, 0.085540734, 0.10933901, 1)
+shader_parameter/albedo = Color(0.47932023, 0.09084171, 0.028426038, 1)
 shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false

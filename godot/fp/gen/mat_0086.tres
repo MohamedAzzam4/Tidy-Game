@@ -2,9 +2,9 @@
 
 [ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_gvpok"]
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_gymqh"]
-[ext_resource type="Texture2D" path="res://fp/tex/paper.png" id="3_gxsgm"]
+[ext_resource type="Texture2D" path="res://fp/tex/cardboard.png" id="3_gvpok"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
 render_priority = 0
 shader = ExtResource("1_gvpok")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
@@ -12,14 +12,14 @@ shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_3o47d")
+next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("2_gymqh")
-shader_parameter/albedo = Color(0.19461781, 0.119538434, 0.21586053, 1)
-shader_parameter/tex = ExtResource("3_gxsgm")
+shader_parameter/albedo = Color(0.028426038, 0.2746773, 0.28744084, 1)
+shader_parameter/tex = ExtResource("3_gvpok")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 0.6
+shader_parameter/tex_scale = 0.8
 shader_parameter/shade_floor = 0.0
 shader_parameter/emission_color = null
 shader_parameter/emission_strength = null
