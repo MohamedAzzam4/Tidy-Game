@@ -128,14 +128,16 @@ func show_defect(kind: String) -> void:
 	match kind:
 		"LOOSE_RIBBON":
 			# a spilled loop of brown magnetic tape beside the shell
-			var ring_mat: Material = StyleScript.toon(Color("#332016"), "", 1.0, {"outline": 0.0})
+			var ring_mat := StandardMaterial3D.new()
+			ring_mat.albedo_color = Color("#6b4428")
+			ring_mat.roughness = 0.9
 			for i in 6:
 				var seg := MeshInstance3D.new()
 				seg.mesh = MeshLib.box(Vector3(0.020, 0.0012, 0.006))
 				seg.material_override = ring_mat
 				var ang := TAU * float(i) / 6.0
 				seg.position = Vector3(W * 0.30 + cos(ang) * 0.016, H * 0.5 + 0.002, D * 0.28 + sin(ang) * 0.016)
-				seg.rotation.y = -ang
+				seg.rotation.y = -ang + PI * 0.5
 				holder.add_child(seg)
 			var tail := MeshInstance3D.new()
 			tail.mesh = MeshLib.box(Vector3(0.030, 0.0012, 0.006))
@@ -152,7 +154,7 @@ func show_defect(kind: String) -> void:
 			holder.add_child(peel)
 		"SCUFFED_SHELL":
 			# two thin scratches across the face
-			var scr_mat: Material = StyleScript.toon(Color("#efe4cc"), "", 1.0, {"outline": 0.0})
+			var scr_mat: Material = StyleScript.toon(Color("#7a5a44"), "", 1.0, {"outline": 0.0})
 			for i in 2:
 				var scr := MeshInstance3D.new()
 				scr.mesh = MeshLib.box(Vector3(W * 0.5, 0.0008, 0.0022))

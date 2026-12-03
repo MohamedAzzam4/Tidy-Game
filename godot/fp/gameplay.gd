@@ -12,7 +12,7 @@ var manager: Node3D
 var inter: Node
 var bench: Node3D
 var _hud_root: Control
-var _tray: HBoxContainer
+var _tray: Control
 
 func setup(p_room: Node3D, p_player: CharacterBody3D, p_cam: Camera3D) -> void:
 	room = p_room
@@ -42,37 +42,40 @@ func setup(p_room: Node3D, p_player: CharacterBody3D, p_cam: Camera3D) -> void:
 	_on_progress(manager.sorted_count, manager.tapes.size())
 
 func _on_repair_started(_tape) -> void:
-	if _tray != null:
-		_tray.visible = true
+	_set_tray_active(true)
 
 func _on_repair_finished(_tape) -> void:
-	if _tray != null:
-		_tray.visible = false
+	_set_tray_active(false)
 
-## HUD tool tray: pencil / tweezers / marker, active only in repair mode.
+func _set_tray_active(on: bool) -> void:
+	if _tray == null:
+		return
+	_tray.modulate = Color(1, 1, 1, 1.0 if on else 0.55)
+
+## The HUD's existing 3-slot tool tray becomes the repair tools (look unchanged):
+## pencil icon = Pencil, tape-roll icon = Tweezers (sticker), cassette icon =
+## Marker. Dimmed until a tape is on the repair mat.
 func _build_tool_tray() -> void:
-	_tray = HBoxContainer.new()
-	_tray.name = "ToolTray"
-	_tray.visible = false
-	_tray.add_theme_constant_override("separation", 10)
-	for kind in ["Pencil", "Tweezers", "Marker"]:
-		var b := Button.new()
-		b.name = kind + "Button"
-		b.text = kind
-		b.custom_minimum_size = Vector2(96, 44)
-		b.pressed.connect(func(): bench.set_tool(kind.to_lower()))
-		_tray.add_child(b)
-	if _hud_root != null:
-		_hud_root.add_child(_tray)
-		_tray.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-		_tray.position.y -= 90
-	else:
-		var layer := CanvasLayer.new()
-		layer.layer = 5
-		room.add_child(layer)
-		layer.add_child(_tray)
-		_tray.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-		_tray.position.y -= 90
+	if _hud_root == null:
+		return
+	for c in _hud_root.get_children():
+		if c is Panel and c.size.x > 240.0 and c.size.x < 260.0 and c.get_child_count() == 3:
+			_tray = c
+	if _tray == null:
+		push_warning("gameplay: tool tray not found")
+		return
+	var names := ["MarkerButton", "TweezersButton", "PencilButton"]
+	var kinds := ["marker", "tweezers", "pencil"]
+	for i in 3:
+		var slot: Control = _tray.get_child(i)
+		slot.name = names[i]
+		slot.mouse_filter = Control.MOUSE_FILTER_STOP
+		var kind: String = kinds[i]
+		slot.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and bench.busy():
+				bench.set_tool(kind)
+				slot.accept_event())
+	_set_tray_active(false)
 
 func _on_row_completed(row_idx: int) -> void:
 	audio.play_chime()

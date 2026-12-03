@@ -42,7 +42,7 @@ func _run() -> void:
 
 	# tool tray exists and starts hidden
 	var tray = bench.get_parent()._tray
-	check(tray != null and not tray.visible, "tool tray exists, hidden by default")
+	check(tray != null and tray.modulate.a < 0.9, "HUD tool tray exists, dimmed until repair")
 	for n in ["PencilButton", "TweezersButton", "MarkerButton"]:
 		check(tray != null and tray.get_node_or_null(n) != null, "tray button: %s" % n)
 
@@ -54,6 +54,7 @@ func _run() -> void:
 		bench.repair_started.connect(func(_t): started.fired = true)
 		bench.enter(t1)
 		check(started.fired and bench.busy(), "dropping on the mat starts repair mode")
+		check(tray.modulate.a > 0.95, "tray lights up in repair mode")
 		check(t1.tape_state == GameData.State.REPAIR, "tape on the mat is REPAIR")
 		check(t1.pick_body().collision_layer == 0, "tape on the mat is not pickable mid-repair")
 		check(bench.needed_tools() == ["pencil"], "loose ribbon needs the pencil")
@@ -125,7 +126,7 @@ func _run() -> void:
 		check(mgr.place(t1, own_row, 0) == 0, "repaired tape shelves normally")
 
 	# tray hides again after repair
-	check(tray != null and not tray.visible, "tool tray hides after repair")
+	check(tray != null and tray.modulate.a < 0.9, "tool tray dims again after repair")
 
 	print("SPRINT2 TEST DONE, fails=%d" % fails)
 	quit(fails)
