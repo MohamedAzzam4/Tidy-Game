@@ -10,7 +10,9 @@ var cam: Camera3D
 var audio: Node
 var manager: Node3D
 var inter: Node
+var bench: Node3D
 var _hud_root: Control
+var _tray: HBoxContainer
 
 func setup(p_room: Node3D, p_player: CharacterBody3D, p_cam: Camera3D) -> void:
 	room = p_room
@@ -23,14 +25,54 @@ func setup(p_room: Node3D, p_player: CharacterBody3D, p_cam: Camera3D) -> void:
 	manager.name = "TapeManager"
 	add_child(manager)
 	manager.setup(room, audio)
+	bench = load("res://fp/repair_bench.gd").new()
+	bench.name = "RepairBench"
+	add_child(bench)
+	bench.setup(manager, audio)
 	inter = load("res://fp/interaction.gd").new()
 	inter.name = "Interaction"
 	add_child(inter)
-	inter.setup(player, cam, manager, audio, room)
+	inter.setup(player, cam, manager, audio, room, bench)
 	manager.progress_changed.connect(_on_progress)
 	manager.row_completed.connect(_on_row_completed)
+	bench.repair_started.connect(_on_repair_started)
+	bench.repair_finished.connect(_on_repair_finished)
 	_wire_hud()
+	_build_tool_tray()
 	_on_progress(manager.sorted_count, manager.tapes.size())
+
+func _on_repair_started(_tape) -> void:
+	if _tray != null:
+		_tray.visible = true
+
+func _on_repair_finished(_tape) -> void:
+	if _tray != null:
+		_tray.visible = false
+
+## HUD tool tray: pencil / tweezers / marker, active only in repair mode.
+func _build_tool_tray() -> void:
+	_tray = HBoxContainer.new()
+	_tray.name = "ToolTray"
+	_tray.visible = false
+	_tray.add_theme_constant_override("separation", 10)
+	for kind in ["Pencil", "Tweezers", "Marker"]:
+		var b := Button.new()
+		b.name = kind + "Button"
+		b.text = kind
+		b.custom_minimum_size = Vector2(96, 44)
+		b.pressed.connect(func(): bench.set_tool(kind.to_lower()))
+		_tray.add_child(b)
+	if _hud_root != null:
+		_hud_root.add_child(_tray)
+		_tray.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_tray.position.y -= 90
+	else:
+		var layer := CanvasLayer.new()
+		layer.layer = 5
+		room.add_child(layer)
+		layer.add_child(_tray)
+		_tray.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		_tray.position.y -= 90
 
 func _on_row_completed(row_idx: int) -> void:
 	audio.play_chime()

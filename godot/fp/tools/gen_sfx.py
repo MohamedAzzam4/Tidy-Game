@@ -121,8 +121,84 @@ def row_chime():
     return out
 
 
+def pencil_wind():
+    """Ratchet clicks while the pencil reels the ribbon in: a train of small
+    wooden ticks, spacing jittering like a hand turning a pencil."""
+    n = int(RATE * 0.5)
+    out = [0.0] * n
+    t = 0.0
+    while t < 0.46:
+        start = int(RATE * t)
+        m = min(int(RATE * 0.02), n - start)
+        nz = lowpass(noise(m), 0.35)
+        for i in range(m):
+            tt = i / RATE
+            out[start + i] += (nz[i] * 0.4 + math.sin(2 * math.pi * 900.0 * tt) * 0.5) * math.exp(-tt / 0.006) * 0.8
+        t += 0.055 + random.uniform(-0.012, 0.012)
+    return out
+
+
+def sticker_peel():
+    """Slow sticky peel: bright noise band sweeping down, slightly wet."""
+    n = int(RATE * 0.35)
+    out = [0.0] * n
+    nz = noise(n)
+    y = 0.0
+    for i in range(n):
+        t = i / RATE
+        alpha = 0.08 + 0.5 * (t / 0.35)  # sweep dark -> bright as it lifts
+        y += alpha * (nz[i] - y)
+        out[i] += y * (0.5 + 0.5 * math.sin(2 * math.pi * 9.0 * t)) * math.exp(-t / 0.30) * 1.1
+    return out
+
+
+def sticker_press():
+    """Fresh sticker pressed down: one soft pad thump + a tiny airy wipe."""
+    n = int(RATE * 0.12)
+    out = [0.0] * n
+    nz = lowpass(noise(n), 0.12)
+    for i in range(n):
+        t = i / RATE
+        out[i] += (nz[i] * 0.5 + math.sin(2 * math.pi * 150.0 * t) * 0.6) * math.exp(-t / 0.02)
+        out[i] += math.sin(2 * math.pi * 1800.0 * t) * math.exp(-t / 0.004) * 0.10
+    return out
+
+
+def marker_stroke():
+    """One felt-tip stroke: soft broadband swish with a paper-grain tremolo."""
+    n = int(RATE * 0.28)
+    out = [0.0] * n
+    nz = lowpass(noise(n), 0.30)
+    for i in range(n):
+        t = i / RATE
+        env = math.sin(math.pi * min(t / 0.28, 1.0))  # up then down
+        out[i] += nz[i] * env * (0.7 + 0.3 * math.sin(2 * math.pi * 30.0 * t)) * 0.8
+    return out
+
+
+def repair_complete():
+    """Golden fixed-it chime: bright rising triad with a sparkle tail."""
+    n = int(RATE * 1.4)
+    out = [0.0] * n
+    notes = [(659.25, 0.00), (830.61, 0.07), (987.77, 0.14), (1318.5, 0.21)]
+    for f, at in notes:
+        start = int(RATE * at)
+        for i in range(n - start):
+            out[start + i] += marimba(f, i / RATE, 0.30) * 0.28
+    sparkle_start = int(RATE * 0.30)
+    for i in range(n - sparkle_start):
+        t = i / RATE
+        out[sparkle_start + i] += math.sin(2 * math.pi * 2637.0 * t) * math.exp(-t / 0.25) * 0.10
+    return out
+
+
 if __name__ == "__main__":
     write_wav("tape_pick.wav", tape_pick())
     write_wav("tape_clack.wav", tape_clack())
     write_wav("shelf_snap.wav", shelf_snap())
     write_wav("row_chime.wav", row_chime())
+    write_wav("pencil_wind.wav", pencil_wind())
+    write_wav("sticker_peel.wav", sticker_peel())
+    write_wav("sticker_press.wav", sticker_press())
+    write_wav("marker_stroke.wav", marker_stroke())
+    write_wav("repair_complete.wav", repair_complete())

@@ -12,6 +12,9 @@ const GameData = preload("res://fp/game_data.gd")
 const DESK_C := Vector3(-1.7, 0.0, -1.5)
 const DESK_TOP := 0.82
 const DESK_HALF := Vector2(1.35, 0.6)
+## Repair bench green mat on the right workbench (Sprint 2).
+const MAT_C := Vector3(2.75, 0.885, 1.75)
+const MAT_HALF := Vector2(0.18, 0.14)
 
 var player: CharacterBody3D
 var cam: Camera3D
@@ -39,11 +42,17 @@ var _stations := [
 	{"name": "Bench", "pos": Vector3(1.55, 1.45, 0.55), "look": Vector3(2.6, 0.95, 1.6)},
 ]
 
-func setup(p_player: CharacterBody3D, p_cam: Camera3D, p_manager: Node3D, p_audio: Node, room: Node3D) -> void:
+var bench: Node3D
+var _bench_drag := false
+var _mat_accum := 0.0
+var _mat_last := Vector3.ZERO
+
+func setup(p_player: CharacterBody3D, p_cam: Camera3D, p_manager: Node3D, p_audio: Node, room: Node3D, p_bench: Node3D = null) -> void:
 	player = p_player
 	cam = p_cam
 	manager = p_manager
 	audio = p_audio
+	bench = p_bench
 	# soft ghost: a translucent warm shell one size up from a cassette
 	_ghost = MeshInstance3D.new()
 	_ghost.name = "SnapGhost"
@@ -83,8 +92,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.pressed:
 			if held == null and hovered != null:
 				_pick(hovered)
+			elif held == null and bench != null and bench.busy() and bench.active_tool != "":
+				_bench_drag = true
+				_mat_accum = 0.0
+				_mat_last = _mat_point()
 		elif held != null:
 			_release()
+		elif _bench_drag:
+			_bench_drag = false
+			bench.set_tool(bench.active_tool)  # reset the gesture anchor
 
 func _aim_ray() -> Array:
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -111,9 +127,39 @@ func _process(delta: float) -> void:
 	if held != null:
 		_drag(delta)
 		return
+	if _bench_drag and bench != null and bench.busy():
+		_route_bench_drag()
+		return
 	var hit := _raycast_tape()
 	if hit != hovered:
 		_set_hover(hit)
+
+## Pointer ray against the mat plane.
+func _mat_point() -> Vector3:
+	var ray := _aim_ray()
+	if absf(ray[1].y) < 0.001:
+		return _mat_last
+	var t: float = (MAT_C.y - ray[0].y) / ray[1].y
+	if t < 0.0:
+		return _mat_last
+	return ray[0] + ray[1] * t
+
+## Feed the active tool's gesture from pointer motion on the mat plane.
+func _route_bench_drag() -> void:
+	var p := _mat_point()
+	var speed: float = clampf(_mouse_vel.length() / 500.0, 0.2, 1.0)
+	match bench.active_tool:
+		"pencil":
+			var ang := atan2(p.z - MAT_C.z, p.x - MAT_C.x)
+			bench.pencil_drag(ang, speed)
+		"tweezers":
+			bench.tweezers_drag(p.distance_to(_mat_last))
+		"marker":
+			_mat_accum += p.distance_to(_mat_last)
+			if _mat_accum >= 0.06:
+				_mat_accum = 0.0
+				bench.marker_brush()
+	_mat_last = p
 
 func _set_hover(tape: Node3D) -> void:
 	if hovered != null and is_instance_valid(hovered) and hovered != held:
@@ -142,6 +188,8 @@ func _juice(tape: Node3D, on: bool) -> void:
 
 # ------------------------------------------------------------------- pick/drag
 func _pick(tape: Node3D) -> void:
+	if tape.tape_state == GameData.State.REPAIR:
+		go_home()
 	held = tape
 	hovered = null
 	_pick_origin = {}
@@ -170,8 +218,18 @@ func _drag(delta: float) -> void:
 	held.global_transform.basis = base * Basis(Vector3.RIGHT, _tilt.y) * Basis(Vector3.FORWARD, _tilt.x)
 	_update_ghost(target)
 
+func _over_mat(p: Vector3) -> bool:
+	return absf(p.x - MAT_C.x) < MAT_HALF.x and absf(p.z - MAT_C.z) < MAT_HALF.y \
+		and p.y < 1.3
+
 func _update_ghost(target: Vector3) -> void:
 	_ghost_target = {}
+	if held.defect_type != "none" and _over_mat(target):
+		var rest := Transform3D(Basis(Vector3.UP, 0.15), MAT_C + Vector3(0, Cassette.H * 0.5 + 0.001, 0))
+		_ghost.global_transform = rest
+		_ghost.visible = true
+		_ghost_target = {"kind": "bench"}
+		return
 	var slot_hit: Dictionary = manager.nearest_slot(target)
 	if not slot_hit.is_empty():
 		var row: Dictionary = manager.rows[slot_hit.row]
@@ -206,7 +264,10 @@ func _release() -> void:
 	_ghost.visible = false
 	_tilt = Vector2.ZERO
 	var target := _ghost_target
-	if target.get("kind") == "slot" and tape.defect_type != "none":
+	if target.get("kind") == "bench" and tape.defect_type != "none" and bench != null:
+		bench.enter(tape)
+		_move_camera(bench.CAM_POS, bench.CAM_LOOK)
+	elif target.get("kind") == "slot" and tape.defect_type != "none":
 		# defective tapes are refused by every shelf row: they must go through
 		# the repair bench first. Bounce back home with a soft thud and a warm
 		# pulse over the repair mat.

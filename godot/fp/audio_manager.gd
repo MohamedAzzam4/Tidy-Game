@@ -8,13 +8,18 @@ const SFX := {
 	"clack": "res://fp/sfx/tape_clack.wav",
 	"snap": "res://fp/sfx/shelf_snap.wav",
 	"chime": "res://fp/sfx/row_chime.wav",
+	"wind": "res://fp/sfx/pencil_wind.wav",
+	"peel": "res://fp/sfx/sticker_peel.wav",
+	"press": "res://fp/sfx/sticker_press.wav",
+	"stroke": "res://fp/sfx/marker_stroke.wav",
+	"repaired": "res://fp/sfx/repair_complete.wav",
 }
 const POOL_SIZE := 8
 
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
 var _streams := {}
-var play_counts := {"pick": 0, "clack": 0, "snap": 0, "chime": 0}
+var play_counts := {"pick": 0, "clack": 0, "snap": 0, "chime": 0, "wind": 0, "peel": 0, "press": 0, "stroke": 0, "repaired": 0}
 var rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
@@ -52,3 +57,19 @@ func play_snap() -> void:
 
 func play_chime() -> void:
 	_play("chime")
+
+## Repair bench tools (Sprint 2). speed scales the ratchet pitch.
+func play_pencil_wind(speed := 1.0) -> void:
+	_play("wind", clampf(0.7 + speed * 0.6, 0.7, 1.6))
+
+func play_sticker_peel() -> void:
+	_play("peel", rng.randf_range(0.95, 1.05))
+
+func play_sticker_press() -> void:
+	_play("press", rng.randf_range(0.96, 1.04))
+
+func play_marker_stroke() -> void:
+	_play("stroke", rng.randf_range(0.94, 1.06))
+
+func play_repair_complete() -> void:
+	_play("repaired")
