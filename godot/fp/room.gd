@@ -41,7 +41,7 @@ var m_frame: ShaderMaterial
 func _ready() -> void:
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	m_floor = Style.toon(Color("#cbb08a"), "wood_painted.png", 0.55)
+	m_floor = Style.toon(Color("#d8b078"), "wood_painted.png", 0.55)
 	var wm := ShaderMaterial.new()
 	wm.shader = load("res://fp/sh/wall.gdshader")
 	wm.set_shader_parameter("albedo", Color("#f7e7c6").srgb_to_linear())
@@ -291,6 +291,16 @@ func _sorting_table() -> void:
 		t.rotation_degrees = Vector3(0, rng.randf_range(15, 30) * (1.0 if i % 2 == 0 else -1.0), 0)
 		t.scale = Vector3(1.9, 1.9, 1.9)
 		add_child(t)
+	# right half of the table: more loose hero tapes, faces up and readable
+	for i in 5:
+		var t2 := Cassette.single(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+		t2.position = c + Vector3(0.30 + float(i) * 0.19, 0.826, 0.44 + rng.randf_range(-0.03, 0.03))
+		t2.rotation_degrees = Vector3(0, rng.randf_range(20, 35) * (1.0 if i % 2 == 0 else -1.0), 0)
+		t2.scale = Vector3(1.7, 1.7, 1.7)
+		add_child(t2)
+	# three tall stacks in the foreground: the cassette read must survive at distance
+	for i in 3:
+		_flat_stack(c + Vector3(-0.95 + float(i) * 0.62, 0.82, 0.10), rng.randi_range(7, 9))
 	# dense wall of tapes along the front edge, as in the concept's foreground
 	var wxf: Array = []
 	var wcl: Array = []
@@ -344,7 +354,7 @@ func _side_table() -> void:
 	var lamp_head := _prop(A_LAMP, c + Vector3(-0.52, 0.80, -0.30), 0.40, 25)
 	_desk_lamp_light(c + Vector3(-0.52, 0.80, -0.30))
 	_bin_tapes(c + Vector3(0.05, 0.95, 0.24), 0.36, 0.26)
-	_prop(A_BOOM, Vector3(0.52, 0.805, -2.34), 0.46, 16, "bottom", true)
+	_prop(A_BOOM, Vector3(0.46, 0.805, -2.30), 0.72, 16, "bottom", true)
 
 func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	var xforms: Array = []
@@ -762,7 +772,7 @@ func _left_shelf() -> void:
 	var cz := (z0 + z1) * 0.5
 	var h := 2.35
 	# solid carcass: back, sides, top, so it reads as furniture and not a floating frame
-	_box(Vector3(0.05, h, len), Vector3(x - 0.19, h * 0.5, cz), m_back, 0.6)
+	_box(Vector3(0.05, h, len), Vector3(x - 0.19, h * 0.5, cz), Style.toon(Color("#8f6a49"), "wood_shelf.png", 0.8), 0.6)
 	_box(Vector3(0.4, h, 0.05), Vector3(x, h * 0.5, z0), m_shelf, 0.6)
 	_box(Vector3(0.4, h, 0.05), Vector3(x, h * 0.5, z1), m_shelf, 0.6)
 	_box(Vector3(0.42, 0.06, len + 0.1), Vector3(x, h + 0.02, cz), m_shelf, 0.6)
@@ -846,7 +856,7 @@ func _clutter() -> void:
 			bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 			lx2 += 0.0135
 	add_child(Cassette.multi(bxf, bcl))
-	_prop(A_POT2, Vector3(-2.30, 0.0, -3.02), 0.80, 22)
+	_prop(A_POT2, Vector3(0.86, 0.0, -1.62), 0.88, 18)
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted
@@ -883,7 +893,7 @@ func _clutter() -> void:
 		hz += rng.randf_range(0.03, 0.09)
 	add_child(Cassette.multi(hxf, hcl))
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
-	_green_prop(A_HANG, Vector3(-1.30, 2.44, -ROOM_Z + 0.28), 0.66, 0.0)
+	_green_prop(A_HANG, Vector3(-2.34, 2.46, -ROOM_Z + 0.22), 0.62, 0.0)
 	_green_prop(A_HANG, Vector3(1.16, 2.38, -ROOM_Z + 0.24), 0.58, 0.0)
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
