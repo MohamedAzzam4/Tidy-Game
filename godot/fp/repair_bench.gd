@@ -13,8 +13,8 @@ signal repair_finished(tape)
 const GameData = preload("res://fp/game_data.gd")
 
 const MAT_POS := Vector3(2.75, 0.885, 1.75)
-const CAM_POS := Vector3(2.75, 1.55, 1.78)
-const CAM_LOOK := Vector3(2.75, 0.87, 1.75)
+const CAM_POS := Vector3(2.86, 1.55, 1.78)
+const CAM_LOOK := Vector3(2.86, 0.87, 1.75)
 ## Gestures needed per defect (tunable game feel).
 const WIND_NEEDED := 3.0      # radians of circular dragging
 const PEEL_NEEDED := 0.35     # drag distance on the mat plane (metres)

@@ -131,19 +131,24 @@ func show_defect(kind: String) -> void:
 			var ring_mat := StandardMaterial3D.new()
 			ring_mat.albedo_color = Color("#6b4428")
 			ring_mat.roughness = 0.9
-			for i in 6:
+			# a curly spill: a tail off the shell edge that spirals into a loop
+			var pts: Array[Vector3] = []
+			var cx := W * 0.30
+			var cz := D * 0.30
+			for i in 5:
+				pts.append(Vector3(cx - 0.06 + 0.012 * i, H * 0.5 + 0.002, cz + 0.012 - 0.003 * i))
+			for i in 29:
+				var a := 0.5 + TAU * 2.1 * float(i) / 28.0
+				var r := 0.022 - 0.014 * float(i) / 28.0
+				pts.append(Vector3(cx + cos(a) * r, H * 0.5 + 0.002 + 0.0004 * i, cz + sin(a) * r))
+			for i in pts.size() - 1:
+				var d := pts[i + 1] - pts[i]
 				var seg := MeshInstance3D.new()
-				seg.mesh = MeshLib.box(Vector3(0.020, 0.0012, 0.006))
+				seg.mesh = MeshLib.box(Vector3(d.length() * 1.15, 0.0014, 0.0045))
 				seg.material_override = ring_mat
-				var ang := TAU * float(i) / 6.0
-				seg.position = Vector3(W * 0.30 + cos(ang) * 0.016, H * 0.5 + 0.002, D * 0.28 + sin(ang) * 0.016)
-				seg.rotation.y = -ang + PI * 0.5
+				seg.position = (pts[i] + pts[i + 1]) * 0.5
+				seg.rotation.y = -atan2(d.z, d.x)
 				holder.add_child(seg)
-			var tail := MeshInstance3D.new()
-			tail.mesh = MeshLib.box(Vector3(0.030, 0.0012, 0.006))
-			tail.material_override = ring_mat
-			tail.position = Vector3(W * 0.16, H * 0.5 + 0.002, D * 0.26)
-			holder.add_child(tail)
 		"TORN_STICKER":
 			# the label corner peels up, slightly crooked and grubby
 			var peel := MeshInstance3D.new()
