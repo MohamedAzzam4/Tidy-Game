@@ -44,7 +44,7 @@ func _ready() -> void:
 	m_floor = Style.toon(Color("#c2a382"), "wood_painted.png", 0.55)
 	var wm := ShaderMaterial.new()
 	wm.shader = load("res://fp/sh/wall.gdshader")
-	wm.set_shader_parameter("albedo", Color("#e9c98f").srgb_to_linear())
+	wm.set_shader_parameter("albedo", Color("#f7e7c6").srgb_to_linear())
 	wm.set_shader_parameter("tex", load(Style.TEX + "plaster.png"))
 	wm.set_shader_parameter("tex_scale", 0.45)
 	wm.set_shader_parameter("spill_pos", Vector3(-1.05, 1.85, -ROOM_Z + 0.1))
@@ -74,7 +74,7 @@ func _ready() -> void:
 	var skm := StandardMaterial3D.new()
 	skm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	skm.albedo_texture = load(Style.TEX + "sky.png")
-	skm.albedo_color = Color(0.545, 0.49, 0.395)
+	skm.albedo_color = Color(0.78, 0.78, 0.78)
 	skm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	m_sky = skm
 	_environment()
@@ -332,7 +332,7 @@ func _side_table() -> void:
 	var lamp_head := _prop(A_LAMP, c + Vector3(-0.52, 0.80, -0.30), 0.40, 25)
 	_desk_lamp_light(c + Vector3(-0.52, 0.80, -0.30))
 	_bin_tapes(c + Vector3(0.05, 0.95, 0.24), 0.36, 0.26)
-	_prop(A_BOOM, c + Vector3(0.58, 0.80, 0.27), 0.30, -22)
+	_prop(A_BOOM, Vector3(-2.55, 0.82, -1.35), 0.30, -18)
 
 func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	var xforms: Array = []
@@ -513,6 +513,7 @@ func _prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "bot
 		print("PROP FAIL ", path)
 		return null
 	var wrap := Node3D.new()
+	wrap.set_meta("glb", path)
 	add_child(wrap)
 	wrap.global_position = pos
 	wrap.rotation.y = deg_to_rad(yaw)
@@ -848,11 +849,11 @@ func _clutter() -> void:
 		hz += rng.randf_range(0.03, 0.09)
 	add_child(Cassette.multi(hxf, hcl))
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
-	_prop(A_HANG, Vector3(-ROOM_X + 0.30, hy + 0.02, -1.12), 0.85, 0, "top")
-	_prop(A_HANG, Vector3(-ROOM_X + 0.30, hy + 0.02, 0.02), 0.72, 0, "top")
+	_prop(A_HANG, Vector3(-3.40, 2.45, -1.20), 0.62, 0, "top")
+	_prop(A_HANG, Vector3(-3.40, 2.40, -0.10), 0.54, 0, "top")
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
-	_prop(A_CLOCK, Vector3(-ROOM_X + 0.10, 2.22, 0.62), 0.40, 90, "center", true)
+
 
 
 func _back_shelf() -> void:
@@ -963,8 +964,8 @@ func _wall_dress() -> void:
 	_poster(Vector3(2.5, 2.2, -ROOM_Z + 0.06), Vector3.ZERO, "poster_b.png", Vector2(0.4, 0.52))
 	# wall shelf with plants to the right of it
 	_box(Vector3(0.82, 0.05, 0.26), Vector3(1.95, 1.7, -ROOM_Z + 0.17), m_shelf, 0.6)
-	_prop(A_POT, Vector3(1.78, 1.725, -ROOM_Z + 0.17), 0.26, -15)
-	_prop(A_POT2, Vector3(2.12, 1.725, -ROOM_Z + 0.17), 0.22, 30)
+	_prop(A_POT, Vector3(1.52, 1.725, -ROOM_Z + 0.17), 0.26, -15)
+	_prop(A_POT2, Vector3(1.02, 0.805, -2.58), 0.24, 30)
 	# framed art moved to the left wall, the clock took its place on the back wall
 	_poster(Vector3(-ROOM_X + 0.07, 2.05, 0.62), Vector3(0, 90, 0), "poster_b.png", Vector2(0.44, 0.58))
 
@@ -1034,7 +1035,7 @@ func _floor_pile(center: Vector3, radius: float, stacks: int) -> void:
 # ---------------------------------------------------------------- shots
 func shots() -> Array:
 	return [
-		{"name": "01_room", "pos": Vector3(-0.10, 1.56, 0.60), "look": Vector3(-0.95, 1.05, -2.9), "fov": 55.0},
+		{"name": "01_room", "pos": Vector3(-0.10, 1.56, 0.60), "look": Vector3(-0.95, 1.05, -2.9), "fov": 62.0},
 		{"name": "02_pile", "pos": Vector3(-0.75, 1.35, -0.55), "look": Vector3(-1.8, 0.92, -1.5), "fov": 58.0},
 		{"name": "03_bench", "pos": Vector3(1.55, 1.45, 0.55), "look": Vector3(2.6, 0.95, 1.6), "fov": 62.0},
 		{"name": "04_shelf", "pos": Vector3(1.7, 1.6, 0.35), "look": Vector3(3.5, 1.45, -1.0), "fov": 70.0},

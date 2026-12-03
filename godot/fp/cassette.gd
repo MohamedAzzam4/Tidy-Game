@@ -33,9 +33,25 @@ static func mesh() -> ArrayMesh:
 	_stickers.clear()
 	for m in found:
 		for si in m.mesh.get_surface_count():
-			var arr: Array = Style.with_normals(m.mesh.surface_get_arrays(si))
+			var arr: Array = m.mesh.surface_get_arrays(si)
 			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			var src_idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var order: Array = []
+			if src_idx.size() > 0:
+				order = Array(src_idx)
+			else:
+				for q in verts.size():
+					order.append(q)
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for t in range(0, order.size() - 2, 3):
+				for o in [0, 2, 1]:
+					var vi: int = order[t + o]
+					st.set_uv(uvs[vi] if uvs.size() > vi else Vector2.ZERO)
+					st.add_vertex(verts[vi])
+			st.generate_normals()
+			st.commit(out)
 			var idx := out.get_surface_count() - 1
 			if verts.size() <= 8:
 				# the sticker: 2 triangles, never tinted by the instance colour
