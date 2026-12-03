@@ -56,8 +56,8 @@ static func mesh() -> ArrayMesh:
 			if verts.size() <= 8:
 				# the sticker: 2 triangles, never tinted by the instance colour
 				_stickers.append(idx)
-				out.surface_set_material(idx, Style.toon(Color(0.74, 0.74, 0.74), "cassette_face.png", 1.0,
-					{"alpha_scissor": true, "outline": 0.0}))
+				out.surface_set_material(idx, Style.toon(Color.WHITE, "cassette_face.png", 1.0,
+					{"instance_color": true, "outline": 0.0}))
 			else:
 				out.surface_set_material(idx, Style.toon(Color(0.78, 0.78, 0.78), "cassette_side.png", 1.0,
 					{"instance_color": true, "outline": 0.0}))
@@ -66,14 +66,35 @@ static func mesh() -> ArrayMesh:
 	return _mesh
 
 
-static func single(color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh()
-	for si in mi.mesh.get_surface_count():
-		if _stickers.has(si):
-			continue
-		mi.set_surface_override_material(si, Style.toon(color * 0.78, "cassette_side.png", 1.0, {"outline": 0.0}))
-	return mi
+## Hero tape: a coloured shell with its own face decal, built from primitives so
+## the printed face can never be larger than the body (the glb sticker was).
+static func single(color: Color) -> Node3D:
+	var n := Node3D.new()
+	var body := MeshInstance3D.new()
+	body.mesh = MeshLib.box(Vector3(W, H, D))
+	body.material_override = Style.toon(color, "cassette_side.png", 1.0, {"outline": 1.6})
+	n.add_child(body)
+	# a slightly darker spine band, so the shell reads as a moulded cassette
+	var band := MeshInstance3D.new()
+	band.mesh = MeshLib.box(Vector3(W * 1.005, H * 0.42, D * 1.005))
+	band.material_override = Style.toon(color.darkened(0.35), "", 1.0, {"outline": 0.0})
+	band.position = Vector3(0, -H * 0.28, 0)
+	n.add_child(band)
+	# cream label strip across the back half of the face
+	var label := MeshInstance3D.new()
+	label.mesh = MeshLib.plane(Vector2(W * 0.84, D * 0.40))
+	label.material_override = Style.toon(Color("#f2e8d2"), "cassette_label.png", 1.0, {"outline": 0.0})
+	label.position = Vector3(0, H * 0.5 + 0.0012, -D * 0.24)
+	label.rotation_degrees = Vector3(-90, 0, 0)
+	n.add_child(label)
+	# two dark reels, moulded into the shell
+	for sx in [-1.0, 1.0]:
+		var reel := MeshInstance3D.new()
+		reel.mesh = MeshLib.cylinder(W * 0.095, 0.0016, 16, 1.0)
+		reel.material_override = Style.toon(Color("#2a1a12"), "", 1.0, {"outline": 0.0})
+		reel.position = Vector3(sx * W * 0.17, H * 0.5 + 0.0010, D * 0.20)
+		n.add_child(reel)
+	return n
 
 
 ## Hundreds of tapes in one draw set: per-instance transforms and shell colours.

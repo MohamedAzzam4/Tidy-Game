@@ -14,6 +14,7 @@ const A_HANG := "res://fp/assets/plant_hanging.glb"
 const A_LAMP := "res://fp/assets/desk_lamp.glb"
 const A_BOOM := "res://fp/assets/boombox.glb"
 const A_CLOCK := "res://fp/assets/wall_clock.glb"
+const HERO_COLORS: Array[Color] = [Color("#c8463c"), Color("#2f6fa8"), Color("#3f8a52"), Color("#c9a02c"), Color("#8a3f7a"), Color("#1f7f86")]
 const ROOM_X := 4.0
 const ROOM_Z := 3.5
 const ROOM_H := 3.2
@@ -122,10 +123,12 @@ func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0) -> void:
 		return
 	var ms: Array = []
 	_tool_gather(wrap, ms)
+	var leaf_a := Style.toon(Color("#4f8a3a"), "", 1.0, {"outline": 0.0})
+	var leaf_b := Style.toon(Color("#7fb04a"), "", 1.0, {"outline": 0.0})
 	for i in ms.size():
 		var m: MeshInstance3D = ms[i]
 		for si in m.mesh.get_surface_count():
-			m.set_surface_override_material(si, m_terra if i == 0 else m_leaf)
+			m.set_surface_override_material(si, m_terra if i == 0 else (leaf_a if i % 2 == 0 else leaf_b))
 
 ## Invisible collision box: the player must not fall through the room.
 func _solid(size: Vector3, pos: Vector3) -> void:
@@ -285,7 +288,7 @@ func _sorting_table() -> void:
 	_pile(c + Vector3(0, 0.82, -0.05), 2.45, 0.7, 6, 4, 6, 10)
 	# six loose hero tapes on the open front of the table, faces up and readable
 	for i in 6:
-		var t := Cassette.single(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+		var t := Cassette.single(HERO_COLORS[i % HERO_COLORS.size()])
 		t.position = c + Vector3(-1.02 + float(i) * 0.41 + rng.randf_range(-0.02, 0.02), 0.828,
 			0.455 + rng.randf_range(-0.03, 0.03))
 		t.rotation_degrees = Vector3(0, rng.randf_range(15, 30) * (1.0 if i % 2 == 0 else -1.0), 0)
@@ -293,8 +296,8 @@ func _sorting_table() -> void:
 		add_child(t)
 	# right half of the table: more loose hero tapes, faces up and readable
 	for i in 5:
-		var t2 := Cassette.single(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-		t2.position = c + Vector3(0.30 + float(i) * 0.19, 0.826, 0.44 + rng.randf_range(-0.03, 0.03))
+		var t2 := Cassette.single(HERO_COLORS[(i + 3) % HERO_COLORS.size()])
+		t2.position = c + Vector3(0.34 + float(i) * 0.29, 0.826, 0.40 + rng.randf_range(-0.03, 0.03))
 		t2.rotation_degrees = Vector3(0, rng.randf_range(20, 35) * (1.0 if i % 2 == 0 else -1.0), 0)
 		t2.scale = Vector3(1.7, 1.7, 1.7)
 		add_child(t2)
@@ -354,7 +357,7 @@ func _side_table() -> void:
 	var lamp_head := _prop(A_LAMP, c + Vector3(-0.52, 0.80, -0.30), 0.40, 25)
 	_desk_lamp_light(c + Vector3(-0.52, 0.80, -0.30))
 	_bin_tapes(c + Vector3(0.05, 0.95, 0.24), 0.36, 0.26)
-	_prop(A_BOOM, Vector3(0.46, 0.805, -2.30), 0.72, 16, "bottom", true)
+	_boombox(Vector3(0.42, 0.805, -2.30))
 
 func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	var xforms: Array = []
@@ -856,7 +859,7 @@ func _clutter() -> void:
 			bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 			lx2 += 0.0135
 	add_child(Cassette.multi(bxf, bcl))
-	_prop(A_POT2, Vector3(0.86, 0.0, -1.62), 0.88, 18)
+	_green_prop(A_POT2, Vector3(0.24, 0.0, -2.05), 0.88, 18)
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted
@@ -893,8 +896,8 @@ func _clutter() -> void:
 		hz += rng.randf_range(0.03, 0.09)
 	add_child(Cassette.multi(hxf, hcl))
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
-	_green_prop(A_HANG, Vector3(-2.34, 2.46, -ROOM_Z + 0.22), 0.62, 0.0)
-	_green_prop(A_HANG, Vector3(1.16, 2.38, -ROOM_Z + 0.24), 0.58, 0.0)
+	_green_prop(A_HANG, Vector3(-2.02, 2.50, -ROOM_Z + 0.20), 0.60, 0.0)
+	_green_prop(A_HANG, Vector3(1.14, 2.12, -ROOM_Z + 0.22), 0.56, 0.0)
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
 
