@@ -89,27 +89,27 @@ def face_variants():
     for name in SYMBOLS:
         img = base.copy()
         # symbol printed on the cream label strip (label spans ~y 25..120)
-        m = draw_symbol_mask(name, size=128, scale=0.52)
+        m = draw_symbol_mask(name, size=128, scale=0.80)
         sym = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
         sym.paste(Image.new("RGBA", (128, 128), INK), (0, 0), m)
-        img.alpha_composite(sym, (int(w * 0.5 - 64), 8))
+        img.alpha_composite(sym, (int(w * 0.5 - 64), 18))
         save(img, "cassette_face_%s.png" % name)
 
 
 def row_tags():
-    w, h = 192, 80
+    w, h = 288, 120
     for c, shell in enumerate(GAME_SHELLS):
         for s, name in enumerate(SYMBOLS):
             img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
             d = ImageDraw.Draw(img)
-            d.rounded_rectangle([1, 1, w - 2, h - 2], radius=12, fill=CREAM,
-                                outline=INK, width=4)
-            d.rounded_rectangle([12, 14, 62, 66], radius=8, fill=hex_rgb(shell),
-                                outline=INK, width=3)
-            m = draw_symbol_mask(name, size=64, scale=0.62)
-            sym = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
-            sym.paste(Image.new("RGBA", (64, 64), INK), (0, 0), m)
-            img.alpha_composite(sym, (104, 8))
+            d.rounded_rectangle([2, 2, w - 3, h - 3], radius=18, fill=CREAM,
+                                outline=INK, width=6)
+            d.rounded_rectangle([18, 21, 93, 99], radius=12, fill=hex_rgb(shell),
+                                outline=INK, width=5)
+            m = draw_symbol_mask(name, size=96, scale=0.72)
+            sym = Image.new("RGBA", (96, 96), (0, 0, 0, 0))
+            sym.paste(Image.new("RGBA", (96, 96), INK), (0, 0), m)
+            img.alpha_composite(sym, (156, 12))
             save(img, "tag_c%d_s%d.png" % (c, s))
 
 

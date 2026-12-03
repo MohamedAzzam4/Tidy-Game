@@ -26,7 +26,7 @@ func _run() -> void:
 		var px := -0.45 + float(i % 6) * 0.18
 		var pz := -0.16 + float(i / 6) * 0.22
 		t.position = Vector3(px, Cassette.H * 0.5 + 0.001, pz)
-		t.set_symbol(GameData.SYMBOLS[i % 4])
+		t.set_symbol(i % 4)
 		centers.append(t.position)
 	scene.player.freeze(true)
 	var cam: Camera3D = scene.cam

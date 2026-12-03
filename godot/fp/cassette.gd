@@ -123,7 +123,7 @@ static func multi(xforms: Array, colors: Array) -> MultiMeshInstance3D:
 	mm.instance_count = xforms.size()
 	for i in xforms.size():
 		mm.set_instance_transform(i, xforms[i])
-		mm.set_instance_color(i, colors[i])
+		mm.set_instance_color(i, colors[i].srgb_to_linear())
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	return mmi
@@ -142,7 +142,7 @@ static func stack(count: int, base: Vector3, yaw := 0.0, jitter := 0.004, rng :=
 		var t := Transform3D(Basis(Vector3.UP, yaw + r.randf_range(-0.09, 0.09)), base + Vector3(
 			r.randf_range(-jitter, jitter), H * 0.5 + H * i * 1.02, r.randf_range(-jitter, jitter)))
 		mm.set_instance_transform(i, t)
-		mm.set_instance_color(i, Style.SHELL[r.randi_range(0, Style.SHELL.size() - 1)])
+		mm.set_instance_color(i, Style.SHELL[r.randi_range(0, Style.SHELL.size() - 1)].srgb_to_linear())
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	return mmi

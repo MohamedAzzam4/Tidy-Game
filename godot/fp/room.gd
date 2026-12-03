@@ -373,7 +373,7 @@ func _sorting_table() -> void:
 						Vector3(c.x + dx + rng.randf_range(-0.010, 0.010),
 							0.82 + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
 							c.z + dz + rng.randf_range(-0.010, 0.010))))
-					dcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+					dcl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 			dx += Cassette.W + rng.randf_range(0.006, 0.024)
 		dz += Cassette.D * 0.95 + rng.randf_range(0.004, 0.014)
 	var desk_tapes := Node3D.new()
@@ -407,7 +407,7 @@ func _sorting_table() -> void:
 			wxf.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.05, 0.05)),
 				Vector3(wx + rng.randf_range(-0.004, 0.004), 0.82 + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
 					c.z + 0.27 + rng.randf_range(-0.008, 0.008))))
-			wcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+			wcl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 		wx += Cassette.W + 0.005
 	_tape_multi(wxf, wcl)
 	# single tapes laid flat along the front edge: the cassette detail is the hero
@@ -417,7 +417,7 @@ func _sorting_table() -> void:
 		sxf.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)),
 			Vector3(c.x - 1.02 + 0.41 * float(i) + rng.randf_range(-0.03, 0.03), 0.82 + Cassette.H * 0.5,
 				c.z + 0.50 + rng.randf_range(-0.02, 0.02))))
-		scl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+		scl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 	_tape_multi(sxf, scl)
 
 ## Batch of cassettes as real instanced nodes under their own container.
@@ -452,7 +452,7 @@ func _pile(center: Vector3, span_x: float, span_z: float, cols := 5, rows := 3, 
 					Vector3(px + rng.randf_range(-0.012, 0.012), center.y + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
 						pz + rng.randf_range(-0.012, 0.012)))
 				xforms.append(t)
-				colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+				colors.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 	_tape_multi(xforms, colors)
 
 func _side_table() -> void:
@@ -477,7 +477,7 @@ func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	for i in 26:
 		var p := center + Vector3(rng.randf_range(-w * 0.5, w * 0.5), Cassette.H * 0.5 + Cassette.H * 1.03 * (i / 6), rng.randf_range(-d * 0.5, d * 0.5))
 		xforms.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.7, 0.7)), p))
-		colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+		colors.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 	_tape_multi(xforms, colors)
 
 func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
@@ -501,7 +501,7 @@ func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
 	for i in 8:
 		xforms.append(Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.6, 0.6)),
 			pos + Vector3(rng.randf_range(-size.x * 0.3, size.x * 0.3), size.y * 0.8, rng.randf_range(-size.z * 0.25, size.z * 0.25))))
-		colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+		colors.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 	_tape_multi(xforms, colors)
 
 func _shelves() -> void:
@@ -535,7 +535,7 @@ func _shelves() -> void:
 			for k in n:
 				var t := Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5 + rng.randf_range(-0.02, 0.02)),
 					Vector3(x - 0.02, levels[i] + 0.026 + Cassette.W * 0.5, z))
-				var col := Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)]
+				var col := Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)]
 				if not GameData.in_window(z, GameData.RIGHT_WINDOWS):
 					xforms.append(t)
 					colors.append(col)
@@ -881,7 +881,7 @@ func _counter() -> void:
 		var n := rng.randi_range(4, 14)
 		for k in n:
 			xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(x + 0.1, sy + 0.03 + Cassette.W * 0.5, z)))
-			cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+			cl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 			z += 0.0135
 			if z >= z1 - 0.1:
 				break
@@ -929,7 +929,7 @@ func _left_shelf() -> void:
 			for k in n:
 				xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5),
 					Vector3(x + 0.12, levels[i] + 0.026 + Cassette.W * 0.5, z)))
-				cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+				cl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 				z += 0.0135
 				if z >= z1 - 0.09:
 					break
@@ -982,7 +982,7 @@ func _clutter() -> void:
 			for k in n:
 				bxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
 					Vector3(lx, lv + 0.03 + Cassette.W * 0.5, bz - 0.01)))
-				bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+				bcl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 				lx += rng.randf_range(0.030, 0.042)
 				if lx >= bx + 0.4:
 					break
@@ -1018,7 +1018,7 @@ func _clutter() -> void:
 	while hz < 0.1:
 		for k in rng.randi_range(3, 9):
 			hxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-ROOM_X + 0.3, hy + 0.026 + Cassette.W * 0.5, hz)))
-			hcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+			hcl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 			hz += 0.0135
 			if hz >= 0.1:
 				break
@@ -1056,7 +1056,7 @@ func _back_shelf() -> void:
 		while z < z1 - 0.42:
 			var n := rng.randi_range(4, 14)
 			for k in n:
-				var col := Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)]
+				var col := Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)]
 				if not GameData.in_window(z, GameData.BACK_WINDOWS):
 					xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5),
 						Vector3(x + 0.14, levels[i] + 0.026 + Cassette.W * 0.5, z)))
@@ -1096,7 +1096,7 @@ func _back_right() -> void:
 			for k in rng.randi_range(5, 13):
 				xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
 					Vector3(lx, lv + 0.03 + Cassette.W * 0.5, bz - 0.02)))
-				cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+				cl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 				lx += 0.0135
 				if lx >= x + 0.12:
 					break
@@ -1154,7 +1154,7 @@ func _flat_stack(pos: Vector3, n: int) -> void:
 	for k in n:
 		xf.append(Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.07, 0.07)),
 			pos + Vector3(rng.randf_range(-0.008, 0.008), Cassette.H * 0.5 + Cassette.H * 1.03 * k, rng.randf_range(-0.008, 0.008))))
-		cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+		cl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 	_tape_multi(xf, cl)
 
 
@@ -1172,7 +1172,7 @@ func _floor_pile(center: Vector3, radius: float, stacks: int) -> void:
 			xf.append(Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.08, 0.08)),
 				Vector3(px + rng.randf_range(-0.008, 0.008), center.y + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
 					pz + rng.randf_range(-0.008, 0.008))))
-			cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+			cl.append(Style.SHELL[rng.randi_range(0, Style.SHELL.size() - 1)])
 	_tape_multi(xf, cl)
 
 

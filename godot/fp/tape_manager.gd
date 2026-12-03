@@ -25,9 +25,9 @@ var audio: Node
 
 # Row placement on the two shelving units (mirrors room.gd geometry).
 const RIGHT_X := 3.70
-const RIGHT_TAG_X := 3.565
+const RIGHT_TAG_X := 3.54
 const BACK_X := -3.31
-const BACK_TAG_X := -3.225
+const BACK_TAG_X := -3.21
 static var RIGHT_BASIS := Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5)
 static var BACK_BASIS := Basis(Vector3.FORWARD, PI * 0.5)
 
@@ -150,7 +150,7 @@ func slot_transform(row: Dictionary, slot: int) -> Transform3D:
 func _add_row_tag(row: Dictionary) -> void:
 	var tag := MeshInstance3D.new()
 	tag.name = "RowTag%d" % row.index
-	tag.mesh = MeshLib.plane(Vector2(0.096, 0.040))
+	tag.mesh = MeshLib.plane(Vector2(0.150, 0.0625))
 	tag.material_override = Style.toon(Color.WHITE,
 		"tag_c%d_s%d.png" % [row.color_id, row.symbol_id], 1.0,
 		{"alpha_scissor": true, "outline": 0.0, "emission": 0.25})

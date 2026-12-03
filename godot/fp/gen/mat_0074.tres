@@ -4,7 +4,7 @@
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_orp8b"]
 [ext_resource type="Texture2D" path="res://fp/tex/poster_a.png" id="3_orp8b"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_qs166"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_orp8b"]
 render_priority = 0
 shader = ExtResource("1_164ep")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
@@ -12,7 +12,7 @@ shader_parameter/width = 0.432
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_qs166")
+next_pass = SubResource("ShaderMaterial_orp8b")
 shader = ExtResource("2_orp8b")
 shader_parameter/albedo = Color(0.67954254, 0.43965715, 0.25015828, 1)
 shader_parameter/tex = ExtResource("3_orp8b")
