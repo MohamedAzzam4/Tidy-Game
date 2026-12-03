@@ -6,7 +6,7 @@
 [resource]
 render_priority = 0
 shader = ExtResource("1_gtvib")
-shader_parameter/albedo = Color(0.06847817, 0.051269453, 0.039546225, 1)
+shader_parameter/albedo = Color(0.52711517, 0.2541521, 0.048171822, 1)
 shader_parameter/tex = ExtResource("2_gtvib")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false

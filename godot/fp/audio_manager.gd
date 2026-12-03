@@ -43,6 +43,10 @@ func play_pick() -> void:
 func play_clack(stack_height := 0) -> void:
 	_play("clack", rng.randf_range(0.93, 1.07) + mini(stack_height, 12) * 0.015)
 
+## Soft, low-pitched thud for a shelf row refusing a defective tape.
+func play_thud() -> void:
+	_play("clack", 0.8)
+
 func play_snap() -> void:
 	_play("snap", rng.randf_range(0.96, 1.04))
 

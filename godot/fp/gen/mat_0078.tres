@@ -2,26 +2,24 @@
 
 [ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_dn2e3"]
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_g6c42"]
-[ext_resource type="Texture2D" path="res://fp/tex/poster_c.png" id="3_g6c42"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_75he2"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
 render_priority = 0
 shader = ExtResource("1_dn2e3")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.432
+shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_75he2")
+next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("2_g6c42")
-shader_parameter/albedo = Color(0.67954254, 0.43965715, 0.25015828, 1)
-shader_parameter/tex = ExtResource("3_g6c42")
-shader_parameter/use_tex = true
+shader_parameter/albedo = Color(0.017641952, 0.008023192, 0.005181516, 1)
+shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 1.0
+shader_parameter/tex_scale = null
 shader_parameter/shade_floor = 0.0
-shader_parameter/emission_color = Color(0.67954254, 0.43965715, 0.25015828, 1)
-shader_parameter/emission_strength = 0.1
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
 shader_parameter/unlit = null
 shader_parameter/ambient_floor = null

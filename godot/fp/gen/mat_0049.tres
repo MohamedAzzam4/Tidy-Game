@@ -2,6 +2,7 @@
 
 [ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_b1kd2"]
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_f45bm"]
+[ext_resource type="Texture2D" path="res://fp/tex/paper.png" id="3_b1kd2"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
 render_priority = 0
@@ -13,11 +14,12 @@ shader_parameter/width = 0.12
 render_priority = 0
 next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("1_f45bm")
-shader_parameter/albedo = Color(0.48514998, 0.45078576, 0.3613068, 1)
-shader_parameter/use_tex = null
+shader_parameter/albedo = Color(0.2663556, 0.21223073, 0.12477182, 1)
+shader_parameter/tex = ExtResource("3_b1kd2")
+shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = null
+shader_parameter/tex_scale = 0.6
 shader_parameter/shade_floor = 0.0
 shader_parameter/emission_color = null
 shader_parameter/emission_strength = null

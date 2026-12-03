@@ -1,87 +1,119 @@
 #!/usr/bin/env python3
-"""Draw the four Tidy Tapes printed symbols (star, heart, moon, bolt) as
-transparent PNGs for the 3D cassette labels and shelf row chips.
+"""Tidy Tapes 3D: symbol + cassette face + shelf row tag textures.
 
-Faithful to src/game/symbols.ts in the shipped 2D game (same shapes), drawn
-in the warm ligne-claire ink so they read on the cream label paper.
-Writes fp/tex/symbol_<name>.png at 256x256.
+- symbol_<name>.png: ink symbol with a thin cream outline (decals, markers).
+- cassette_face_<name>.png: the authored cassette face (cream label + spool
+  windows) with the symbol printed in crisp dark ink #2C1B15 on the label, so
+  every tape reads as a real cassette and every symbol pops on every shell.
+- tag_c<C>_s<S>.png: cabinet-style shelf row tags (cream plate, colour chip,
+  ink symbol) marking which group files into each hosted row.
+
+Shapes follow src/game/symbols.ts from the shipped 2D game.
 """
 import math
 import os
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 SIZE = 256
-INK = (58, 36, 26, 255)  # #3a241a, the warm ink used across the scene
+INK = (44, 27, 21, 255)         # #2C1B15, crisp dark ink (user specified)
+CREAM = (246, 236, 216, 255)    # label paper cream
 OUT = os.path.join(os.path.dirname(__file__), "..", "tex")
 
+# The 8 gameplay shell colours (indexes into Style.SHELL): brick, mustard,
+# ochre, sage, teal, denim, plum, mauve.
+GAME_SHELLS = ["#b25449", "#e0a93f", "#c08a3e", "#8fa173",
+               "#4f8a86", "#5b7fa6", "#7d4f68", "#9c7b8a"]
+SYMBOLS = ["star", "heart", "moon", "bolt"]
 
-def canvas():
-    img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    return img, ImageDraw.Draw(img)
+
+def hex_rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def draw_symbol_mask(name, size=SIZE, scale=1.0):
+    img = Image.new("L", (size, size), 0)
+    d = ImageDraw.Draw(img)
+    cx = cy = size / 2
+    u = size / 256.0 * scale  # unit: 1px at 256
+    if name == "star":
+        outer, inner = size * 0.44 * scale, size * 0.44 * 0.44 * scale
+        pts = []
+        for i in range(10):
+            ang = (math.pi / 5) * i - math.pi / 2
+            r = outer if i % 2 == 0 else inner
+            pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
+        d.polygon(pts, fill=255)
+    elif name == "heart":
+        s = size * 0.29 * scale
+        cy = size * 0.42
+        d.ellipse([cx - s * 1.02, cy - s * 0.72, cx - s * 0.02, cy + s * 0.30], fill=255)
+        d.ellipse([cx + s * 0.02, cy - s * 0.72, cx + s * 1.02, cy + s * 0.30], fill=255)
+        d.polygon([(cx - s * 0.93, cy + s * 0.02), (cx + s * 0.93, cy + s * 0.02),
+                   (cx, cy + s * 1.55)], fill=255)
+    elif name == "moon":
+        r = size * 0.40 * scale
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
+        d.ellipse([cx - r * 0.72, cy - r * 1.05, cx + r * 1.05, cy + r * 0.72], fill=0)
+    elif name == "bolt":
+        w, h = size * 0.16 * scale, size * 0.42 * scale
+        d.polygon([(cx + w * 0.5, cy - h), (cx - w * 0.5, cy + h * 0.12),
+                   (cx - w * 0.08, cy + h * 0.12), (cx - w * 0.34, cy + h),
+                   (cx + w * 0.5, cy - h * 0.12), (cx + w * 0.06, cy - h * 0.12)], fill=255)
+    return img
 
 
 def save(img, name):
     os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, "symbol_%s.png" % name)
+    path = os.path.join(OUT, name)
     img.save(path)
     print("wrote", path)
 
 
-def star():
-    img, d = canvas()
-    cx = cy = SIZE / 2
-    outer = SIZE * 0.46
-    inner = outer * 0.44
-    pts = []
-    for i in range(10):
-        ang = (math.pi / 5) * i - math.pi / 2
-        r = outer if i % 2 == 0 else inner
-        pts.append((cx + math.cos(ang) * r, cy + math.sin(ang) * r))
-    d.polygon(pts, fill=INK)
-    save(img, "star")
+def symbol_decals():
+    for name in SYMBOLS:
+        mask = draw_symbol_mask(name)
+        halo = mask.filter(ImageFilter.MaxFilter(13))
+        core = mask.filter(ImageFilter.MinFilter(7))
+        img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+        img.paste(Image.new("RGBA", (SIZE, SIZE), CREAM), (0, 0), halo)
+        img.paste(Image.new("RGBA", (SIZE, SIZE), INK), (0, 0), core)
+        save(img, "symbol_%s.png" % name)
 
 
-def heart():
-    img, d = canvas()
-    # two lobes + a tapered bottom, matching the 2D game's bezier heart
-    s = SIZE * 0.30
-    cx, cy = SIZE / 2, SIZE * 0.42
-    d.ellipse([cx - s * 1.02, cy - s * 0.72, cx - s * 0.02, cy + s * 0.30], fill=INK)
-    d.ellipse([cx + s * 0.02, cy - s * 0.72, cx + s * 1.02, cy + s * 0.30], fill=INK)
-    d.polygon([(cx - s * 0.93, cy + s * 0.02), (cx + s * 0.93, cy + s * 0.02),
-               (cx, cy + s * 1.55)], fill=INK)
-    save(img, "heart")
+def face_variants():
+    base_path = os.path.join(OUT, "cassette_face.png")
+    base = Image.open(base_path).convert("RGBA")
+    w, h = base.size  # 512 x 326
+    for name in SYMBOLS:
+        img = base.copy()
+        # symbol printed on the cream label strip (label spans ~y 25..120)
+        m = draw_symbol_mask(name, size=128, scale=0.52)
+        sym = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        sym.paste(Image.new("RGBA", (128, 128), INK), (0, 0), m)
+        img.alpha_composite(sym, (int(w * 0.5 - 64), 8))
+        save(img, "cassette_face_%s.png" % name)
 
 
-def moon():
-    img, d = canvas()
-    cx = cy = SIZE / 2
-    r = SIZE * 0.42
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=INK)
-    # bite out the crescent with a shifted transparent circle
-    mask = Image.new("L", (SIZE, SIZE), 0)
-    md = ImageDraw.Draw(mask)
-    md.ellipse([cx - r * 0.72, cy - r * 1.05, cx + r * 1.05, cy + r * 0.72], fill=255)
-    transparent = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    img.paste(transparent, (0, 0), mask)
-    save(img, "moon")
-
-
-def bolt():
-    img, d = canvas()
-    cx, cy = SIZE / 2, SIZE / 2
-    w = SIZE * 0.17
-    h = SIZE * 0.44
-    pts = [(cx + w * 0.5, cy - h), (cx - w * 0.5, cy + h * 0.12),
-           (cx - w * 0.08, cy + h * 0.12), (cx - w * 0.34, cy + h),
-           (cx + w * 0.5, cy - h * 0.12), (cx + w * 0.06, cy - h * 0.12)]
-    d.polygon(pts, fill=INK)
-    save(img, "bolt")
+def row_tags():
+    w, h = 192, 80
+    for c, shell in enumerate(GAME_SHELLS):
+        for s, name in enumerate(SYMBOLS):
+            img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            d = ImageDraw.Draw(img)
+            d.rounded_rectangle([1, 1, w - 2, h - 2], radius=12, fill=CREAM,
+                                outline=INK, width=4)
+            d.rounded_rectangle([12, 14, 62, 66], radius=8, fill=hex_rgb(shell),
+                                outline=INK, width=3)
+            m = draw_symbol_mask(name, size=64, scale=0.62)
+            sym = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            sym.paste(Image.new("RGBA", (64, 64), INK), (0, 0), m)
+            img.alpha_composite(sym, (104, 8))
+            save(img, "tag_c%d_s%d.png" % (c, s))
 
 
 if __name__ == "__main__":
-    star()
-    heart()
-    moon()
-    bolt()
+    symbol_decals()
+    face_variants()
+    row_tags()

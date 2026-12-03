@@ -206,7 +206,14 @@ func _release() -> void:
 	_ghost.visible = false
 	_tilt = Vector2.ZERO
 	var target := _ghost_target
-	if target.get("kind") == "slot":
+	if target.get("kind") == "slot" and tape.defect_type != "none":
+		# defective tapes are refused by every shelf row: they must go through
+		# the repair bench first. Bounce back home with a soft thud and a warm
+		# pulse over the repair mat.
+		_bounce_home(tape)
+		audio.play_thud()
+		_hint_bench()
+	elif target.get("kind") == "slot":
 		var row: Dictionary = manager.rows[target.row]
 		var dest: Transform3D = manager.slot_transform(row, target.slot)
 		_settle(tape, dest, func():
@@ -237,7 +244,38 @@ func _release() -> void:
 				tape.set_pickable(true)
 				tape.tape_state = GameData.State.DESK)
 
-## Magnetic snap: 0.12 s TRANS_BACK / EASE_OUT into place, then a micro-settle.
+## Magnetic snap: 0.12 s TRANS_BACK / EASE_OUT into place, then a micro-settle.## Send a refused tape back where it came from (its shelf slot or desk rest).
+func _bounce_home(tape: Node3D) -> void:
+	if not _pick_origin.is_empty():
+		var row: Dictionary = manager.rows[_pick_origin.row]
+		var dest: Transform3D = manager.slot_transform(row, _pick_origin.slot)
+		_settle(tape, dest, func():
+			tape.set_pickable(true)
+			manager.place(tape, _pick_origin.row, _pick_origin.slot))
+	else:
+		var rest: Transform3D = tape.get_meta("rest_transform", tape.transform)
+		_settle(tape, rest, func():
+			tape.set_pickable(true)
+			tape.tape_state = GameData.State.DESK)
+
+## Warm pulsing marker over the repair bench's green mat, nudging the player
+## to carry the defective tape there.
+func _hint_bench() -> void:
+	var marker := MeshInstance3D.new()
+	marker.mesh = MeshLib.box(Vector3(0.24, 0.004, 0.18))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.72, 0.35, 0.55)
+	marker.material_override = mat
+	marker.global_position = Vector3(2.75, 0.875, 1.75)
+	add_child(marker)
+	var tw: Tween = marker.create_tween()
+	for i in 3:
+		tw.tween_property(marker, "scale", Vector3(1.25, 1.0, 1.25), 0.22)
+		tw.tween_property(marker, "scale", Vector3.ONE, 0.22)
+	tw.finished.connect(marker.queue_free)
+
 func _settle(tape: Node3D, dest: Transform3D, on_done: Callable) -> void:
 	var tw := tape.create_tween()
 	tw.tween_property(tape, "global_transform", dest, 0.12)\

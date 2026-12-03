@@ -9,6 +9,11 @@ const D := 0.0798
 static var _mesh: ArrayMesh
 static var _stickers: Array[int] = []
 
+## Surface indexes of the printed face sticker on the shared mesh.
+static func sticker_surfaces() -> Array[int]:
+	mesh()
+	return _stickers
+
 static func _gather(n: Node, out: Array) -> void:
 	for c in n.get_children():
 		if c is MeshInstance3D and c.mesh != null:

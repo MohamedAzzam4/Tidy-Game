@@ -14,7 +14,8 @@ const A_HANG := "res://fp/assets/plant_hanging.glb"
 const A_LAMP := "res://fp/assets/desk_lamp.glb"
 const A_BOOM := "res://fp/assets/boombox.glb"
 const A_CLOCK := "res://fp/assets/wall_clock.glb"
-const HERO_COLORS: Array[Color] = [Color("#c8463c"), Color("#2f6fa8"), Color("#3f8a52"), Color("#c9a02c"), Color("#8a3f7a"), Color("#1f7f86")]
+const HERO_COLORS: Array[Color] = [Color("#b25449"), Color("#5b7fa6"), Color("#8fa173"), Color("#e0a93f"), Color("#7d4f68"), Color("#4f8a86")]
+const GameData = preload("res://fp/game_data.gd")
 const ROOM_X := 4.0
 const ROOM_Z := 3.5
 const ROOM_H := 3.2
@@ -534,20 +535,40 @@ func _shelves() -> void:
 			for k in n:
 				var t := Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5 + rng.randf_range(-0.02, 0.02)),
 					Vector3(x - 0.02, levels[i] + 0.026 + Cassette.W * 0.5, z))
-				xforms.append(t)
-				colors.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+				var col := Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)]
+				if not GameData.in_window(z, GameData.RIGHT_WINDOWS):
+					xforms.append(t)
+					colors.append(col)
 				z += 0.0135
 				if z >= z1 - 0.4:
 					break
 			z += rng.randf_range(0.02, 0.09)
 		_books(Vector3(x - 0.02, levels[i] + 0.025, z1 - 0.42), rng.randi_range(11, 15))
 		for k in 2:
-			_flat_stack(Vector3(x + 0.06, levels[i] + 0.025, z0 + rng.randf_range(0.45, z1 - z0 - 0.55)), rng.randi_range(10, 17))
+			var zc: float = _clear_stack_z(z0, z1, 0.45, GameData.RIGHT_WINDOWS)
+			if zc < 100.0:
+				_flat_stack(Vector3(x + 0.06, levels[i] + 0.025, zc), rng.randi_range(10, 17))
 		for k in 2:
-			_flat_stack(Vector3(x + 0.1, levels[i] + 0.025, z0 + rng.randf_range(0.15, z1 - z0 - 0.5)), rng.randi_range(8, 14))
+			var zc2: float = _clear_stack_z(z0, z1, 0.15, GameData.RIGHT_WINDOWS)
+			if zc2 < 100.0:
+				_flat_stack(Vector3(x + 0.1, levels[i] + 0.025, zc2), rng.randi_range(8, 14))
 	_tape_multi(xforms, colors)
 	# boombox on top
 	_boombox(Vector3(x - 0.02, h + 0.06, 0.4))
+
+## Pick a flat-stack z that stays clear of the hosted gameplay windows
+## (returns 999.0 when nothing fits, so the caller skips the stack).
+func _clear_stack_z(z0: float, z1: float, margin: float, windows: Array) -> float:
+	for attempt in 10:
+		var zz: float = z0 + rng.randf_range(margin, z1 - z0 - margin - 0.14)
+		var ok := true
+		for s in 9:
+			if GameData.in_window(zz + float(s) * 0.014, windows):
+				ok = false
+				break
+		if ok:
+			return zz
+	return 999.0
 
 func _boombox(pos: Vector3) -> void:
 	_box(Vector3(0.34, 0.16, 0.12), pos + Vector3(0, 0.08, 0), m_dark, 1.0)
@@ -1035,9 +1056,11 @@ func _back_shelf() -> void:
 		while z < z1 - 0.42:
 			var n := rng.randi_range(4, 14)
 			for k in n:
-				xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5),
-					Vector3(x + 0.14, levels[i] + 0.026 + Cassette.W * 0.5, z)))
-				cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+				var col := Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)]
+				if not GameData.in_window(z, GameData.BACK_WINDOWS):
+					xf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5),
+						Vector3(x + 0.14, levels[i] + 0.026 + Cassette.W * 0.5, z)))
+					cl.append(col)
 				z += 0.0135
 				if z >= z1 - 0.42:
 					break
@@ -1045,9 +1068,13 @@ func _back_shelf() -> void:
 		# books share every shelf in the concept art
 		_books(Vector3(x + 0.02, levels[i] + 0.025, z1 - 0.44), rng.randi_range(12, 17))
 		for k in 2:
-			_flat_stack(Vector3(x + 0.12, levels[i] + 0.025, z0 + rng.randf_range(0.5, len - 0.6)), rng.randi_range(12, 20))
+			var zc: float = _clear_stack_z(z0, z1, 0.5, GameData.BACK_WINDOWS)
+			if zc < 100.0:
+				_flat_stack(Vector3(x + 0.12, levels[i] + 0.025, zc), rng.randi_range(12, 20))
 		for k in 3:
-			_flat_stack(Vector3(x - 0.01, levels[i] + 0.025, z0 + rng.randf_range(0.15, len - 0.5)), rng.randi_range(9, 16))
+			var zc2: float = _clear_stack_z(z0, z1, 0.15, GameData.BACK_WINDOWS)
+			if zc2 < 100.0:
+				_flat_stack(Vector3(x - 0.01, levels[i] + 0.025, zc2), rng.randi_range(9, 16))
 	_tape_multi(xf, cl)
 	_boombox(Vector3(x + 0.05, h + 0.08, cz + 0.3))
 

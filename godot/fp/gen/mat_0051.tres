@@ -2,7 +2,7 @@
 
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_mbi3u"]
 [ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_tcsuc"]
-[ext_resource type="Texture2D" path="res://fp/tex/wood_shelf.png" id="3_rvbtb"]
+[ext_resource type="Texture2D" path="res://fp/tex/paper.png" id="3_rvbtb"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
 render_priority = 0
@@ -14,12 +14,12 @@ shader_parameter/width = 0.12
 render_priority = 0
 next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("1_mbi3u")
-shader_parameter/albedo = Color(0.06847817, 0.025186857, 0.011612245, 1)
+shader_parameter/albedo = Color(0.15292613, 0.14412846, 0.09084171, 1)
 shader_parameter/tex = ExtResource("3_rvbtb")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 0.7
+shader_parameter/tex_scale = 0.6
 shader_parameter/shade_floor = 0.0
 shader_parameter/emission_color = null
 shader_parameter/emission_strength = null
