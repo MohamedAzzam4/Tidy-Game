@@ -6,7 +6,7 @@
 [resource]
 render_priority = 0
 shader = ExtResource("1_u8ddi")
-shader_parameter/albedo = Color(0.07818741, 0.2541521, 0.23839758, 1)
+shader_parameter/albedo = Color(0.52711517, 0.22696589, 0.17464739, 1)
 shader_parameter/tex = ExtResource("2_yxnb2")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false

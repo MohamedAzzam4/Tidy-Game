@@ -5,7 +5,7 @@
 [resource]
 render_priority = 0
 shader = ExtResource("2_jrcrn")
-shader_parameter/albedo = Color(0.07818741, 0.2541521, 0.04231141, 1)
+shader_parameter/albedo = Color(0.14702725, 0.06847817, 0.03560131, 1)
 shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false

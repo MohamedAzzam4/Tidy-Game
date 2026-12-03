@@ -1,27 +1,9 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_uih7f"]
-[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_3qoyw"]
-[ext_resource type="Texture2D" path="res://fp/tex/wood_furniture_grain.png" id="3_8qrjo"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
-render_priority = 0
-shader = ExtResource("1_uih7f")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.12
+[ext_resource type="Shader" path="res://fp/sh/warm_grade.gdshader" id="1_lkcij"]
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_dncyt")
-shader = ExtResource("2_3qoyw")
-shader_parameter/albedo = Color(1, 1, 1, 1)
-shader_parameter/tex = ExtResource("3_8qrjo")
-shader_parameter/use_tex = true
-shader_parameter/use_instance_color = false
-shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 0.55
-shader_parameter/shade_floor = 0.0
-shader_parameter/emission_color = null
-shader_parameter/emission_strength = null
-shader_parameter/unlit = null
-shader_parameter/ambient_floor = null
+shader = ExtResource("1_lkcij")
+shader_parameter/warm = Color(1, 0.65882355, 0.36078432, 1)
+shader_parameter/strength = 0.8

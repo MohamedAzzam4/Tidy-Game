@@ -1,17 +1,10 @@
-[gd_resource type="ShaderMaterial" format=3]
+[gd_resource type="StandardMaterial3D" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/ink_depth.gdshader" id="1_eoe5h"]
+[ext_resource type="Texture2D" path="res://fp/tex/ao.png" id="1_eoe5h"]
 
 [resource]
-render_priority = 127
-shader = ExtResource("1_eoe5h")
-shader_parameter/ink = null
-shader_parameter/thickness = null
-shader_parameter/depth_low = null
-shader_parameter/depth_high = null
-shader_parameter/lum_weight = null
-shader_parameter/strength = null
-shader_parameter/saturation = null
-shader_parameter/contrast = null
-shader_parameter/lum_gate_lo = null
-shader_parameter/lum_gate_hi = null
+transparency = 1
+cull_mode = 2
+shading_mode = 0
+albedo_color = Color(1, 1, 1, 0.45)
+albedo_texture = ExtResource("1_eoe5h")

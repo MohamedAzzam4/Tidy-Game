@@ -1,19 +1,11 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_8247y"]
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_oh8h1"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
-render_priority = 0
-shader = ExtResource("1_8247y")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_dncyt")
 shader = ExtResource("2_oh8h1")
-shader_parameter/albedo = Color(0.017641952, 0.008023192, 0.005181516, 1)
+shader_parameter/albedo = Color(0.8962694, 0.7912979, 0.55201143, 1)
 shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false

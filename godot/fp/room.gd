@@ -313,6 +313,13 @@ func _window() -> void:
 	var x := -1.05
 	# warm daylight panel behind the frame
 	_node(MeshLib.plane(Vector2(1.9, 1.5)), m_sky, Vector3(x, 1.8, z + 0.02), Vector3.ZERO, 0.0)
+	# golden-hour grade over the upper glass: the photo's sky is very pale, so the
+	# top half gets a warm ramp instead of reading as blank white
+	var grade := ShaderMaterial.new()
+	grade.shader = load("res://fp/sh/warm_grade.gdshader")
+	grade.set_shader_parameter("warm", Color("#ffa85c"))
+	grade.set_shader_parameter("strength", 0.80)
+	_node(MeshLib.plane(Vector2(1.9, 0.95)), grade, Vector3(x, 2.1, z + 0.035), Vector3.ZERO, 0.0)
 	# frame
 	_box(Vector3(2.06, 0.09, 0.1), Vector3(x, 2.585, z + 0.06), m_frame, 0.6)
 	_box(Vector3(2.06, 0.09, 0.1), Vector3(x, 1.03, z + 0.06), m_frame, 0.6)
@@ -448,7 +455,7 @@ func _side_table() -> void:
 		for sz in [-1.0, 1.0]:
 			_box(Vector3(0.09, 0.72, 0.09), c + Vector3(sx * 0.64, 0.36, sz * 0.36), m_wood, 0.55)
 	# open cardboard box with tapes
-	_open_box(c + Vector3(-0.32, 0.8, 0.02), Vector3(0.5, 0.24, 0.36), 0.0)
+	_open_box(c + Vector3(-0.16, 0.8, 0.02), Vector3(0.38, 0.22, 0.30), 0.0)
 	_open_box(c + Vector3(0.4, 0.8, -0.1), Vector3(0.44, 0.22, 0.34), 0.5)
 	# blue bin
 	_box(Vector3(0.42, 0.26, 0.32), c + Vector3(0.05, 0.93, 0.24), Style.toon(Color("#4d7fa8"), "", 1.0), 1.0)
@@ -992,7 +999,7 @@ func _clutter() -> void:
 	_tape_multi(hxf, hcl)
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
 	_green_prop(A_HANG, Vector3(-3.30, 2.46, -2.55), 0.60, 0.0)
-	_green_prop(A_HANG, Vector3(3.55, 2.44, -1.30), 0.56, 0.0)
+	_green_prop(A_HANG, Vector3(3.55, 2.22, -1.30), 0.56, 0.0)
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
 

@@ -1,9 +1,17 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_l8qey"]
+[ext_resource type="Shader" path="res://fp/sh/ink_depth.gdshader" id="1_l8qey"]
 
 [resource]
-render_priority = 0
+render_priority = 127
 shader = ExtResource("1_l8qey")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.6
+shader_parameter/ink = null
+shader_parameter/thickness = null
+shader_parameter/depth_low = null
+shader_parameter/depth_high = null
+shader_parameter/lum_weight = null
+shader_parameter/strength = null
+shader_parameter/saturation = null
+shader_parameter/contrast = null
+shader_parameter/lum_gate_lo = null
+shader_parameter/lum_gate_hi = null

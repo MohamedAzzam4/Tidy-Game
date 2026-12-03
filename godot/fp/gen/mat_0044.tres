@@ -3,7 +3,7 @@
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_8cwav"]
 [ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_t0v6o"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_sg1og"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_m4ytf"]
 render_priority = 0
 shader = ExtResource("1_t0v6o")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
@@ -11,9 +11,9 @@ shader_parameter/width = 0.096
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_sg1og")
+next_pass = SubResource("ShaderMaterial_m4ytf")
 shader = ExtResource("1_8cwav")
-shader_parameter/albedo = Color(0.010000001, 0.010000001, 0.010000001, 1)
+shader_parameter/albedo = Color(0.35000002, 0.35000002, 0.35000002, 1)
 shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false

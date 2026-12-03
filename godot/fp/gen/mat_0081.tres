@@ -1,25 +1,5 @@
-[gd_resource type="ShaderMaterial" format=3]
-
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_1exmv"]
-[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_5joej"]
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_dncyt"]
-render_priority = 0
-shader = ExtResource("1_1exmv")
-shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.12
+[gd_resource type="StandardMaterial3D" format=3]
 
 [resource]
-render_priority = 0
-next_pass = SubResource("ShaderMaterial_dncyt")
-shader = ExtResource("2_5joej")
-shader_parameter/albedo = Color(0.07818741, 0.19461781, 0.06847817, 1)
-shader_parameter/use_tex = null
-shader_parameter/use_instance_color = false
-shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = null
-shader_parameter/shade_floor = 0.0
-shader_parameter/emission_color = null
-shader_parameter/emission_strength = null
-shader_parameter/unlit = null
-shader_parameter/ambient_floor = null
+shading_mode = 0
+albedo_color = Color(0.74509805, 0.4117647, 0.25490198, 1)
