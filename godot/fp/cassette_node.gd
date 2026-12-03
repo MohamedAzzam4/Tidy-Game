@@ -26,7 +26,7 @@ func _rebuild() -> void:
 	if spine_only:
 		var mi := MeshInstance3D.new()
 		mi.mesh = CassetteScript.mesh()
-		mi.material_override = StyleScript.toon(shell, "", 1.0, {"outline": 0.0})
+		mi.material_override = StyleScript.toon(shell, "cassette_side.png", 1.0, {"outline": 0.0})
 		add_child(mi)
 		return
 	var n: Node3D = CassetteScript.single(shell)

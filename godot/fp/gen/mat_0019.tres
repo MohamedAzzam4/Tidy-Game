@@ -1,15 +1,17 @@
 [gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_rv3ao"]
+[ext_resource type="Texture2D" path="res://fp/tex/cassette_side.png" id="2_rv3ao"]
 
 [resource]
 render_priority = 0
 shader = ExtResource("1_rv3ao")
-shader_parameter/albedo = Color(0.049706563, 0.32777813, 0.43415362, 1)
-shader_parameter/use_tex = null
+shader_parameter/albedo = Color(0.33245158, 0.1980693, 0.2541521, 1)
+shader_parameter/tex = ExtResource("2_rv3ao")
+shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = null
+shader_parameter/tex_scale = 1.0
 shader_parameter/shade_floor = 0.0
 shader_parameter/emission_color = null
 shader_parameter/emission_strength = null

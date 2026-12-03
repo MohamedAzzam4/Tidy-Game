@@ -6,18 +6,19 @@ const INK := Color("#2b1a12")
 const INK_WARM := Color("#3a241a")
 const TEX := "res://fp/tex/"
 
+## Muted palette measured off the concept (image-6dc68573.jpg): brick red,
+## dusty rose, mustard, ochre, sage, teal, denim, slate, plum, mauve, cream,
+## charcoal. Saturation pulled down so stacks read as paper labels, not neon.
 const SHELL: Array[Color] = [
-	Color("#c94a34"), Color("#2f7f8f"), Color("#d8a93a"), Color("#7d8c3a"),
-	Color("#7a4f86"), Color("#b8552f"), Color("#3f5f8a"), Color("#a84a5e"),
-	Color("#e8b64a"), Color("#3f9bb0"), Color("#e6d2a4"), Color("#8fae63"),
-	Color("#6e9463"), Color("#d07e5c"), Color("#b8727c"), Color("#59a8b8")
+	Color("#b25449"), Color("#c08374"), Color("#e0a93f"), Color("#c08a3e"),
+	Color("#8fa173"), Color("#4f8a86"), Color("#5b7fa6"), Color("#6f7f96"),
+	Color("#7d4f68"), Color("#9c7b8a"), Color("#e8d6b4"), Color("#4a4038")
 ]
 
-## Saturated subset for shelf rows: pale shells read as white bands at distance.
 const SHELL_RICH: Array[Color] = [
-	Color("#c94a34"), Color("#2f7f8f"), Color("#d8a93a"), Color("#7d8c3a"),
-	Color("#7a4f86"), Color("#b8552f"), Color("#3f5f8a"), Color("#a84a5e"),
-	Color("#e8b64a"), Color("#3f9bb0"), Color("#e8d9b0"), Color("#8fae63")
+	Color("#b25449"), Color("#c08374"), Color("#e0a93f"), Color("#c08a3e"),
+	Color("#8fa173"), Color("#4f8a86"), Color("#5b7fa6"), Color("#6f7f96"),
+	Color("#7d4f68"), Color("#9c7b8a"), Color("#e8d6b4"), Color("#4a4038")
 ]
 const SH_TOON := preload("res://fp/sh/toon.gdshader")
 const SH_OUTLINE := preload("res://fp/sh/outline.gdshader")
