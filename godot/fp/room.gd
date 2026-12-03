@@ -45,7 +45,7 @@ var m_frame: ShaderMaterial
 func _ready() -> void:
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	m_floor = Style.toon(Color("#b2b6cd"), "wood_floor_honey.png", 0.20)
+	m_floor = Style.toon(Color("#a6a6bd"), "wood_floor_honey.png", 0.20)
 	var wm := ShaderMaterial.new()
 	wm.shader = load("res://fp/sh/wall.gdshader")
 	wm.set_shader_parameter("albedo", Color("#f7e7c6").srgb_to_linear())
@@ -169,12 +169,21 @@ func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor :
 		return
 	var ms: Array = []
 	_tool_gather(wrap, ms)
-	var leaf_a := Style.toon(Color("#4f8a3a"), "", 1.0, {"outline": 0.0})
-	var leaf_b := Style.toon(Color("#7fb04a"), "", 1.0, {"outline": 0.0})
+	var leaf_a := Style.toon(Color("#4f7d3a"), "", 1.0, {"outline": 0.0})
+	var leaf_b := Style.toon(Color("#74a04a"), "", 1.0, {"outline": 0.0})
+	var lowest := 0
+	var lowy := 1e9
+	for i in ms.size():
+		var mm: MeshInstance3D = ms[i]
+		var bb: AABB = mm.global_transform * mm.get_aabb()
+		var cy := bb.position.y + bb.size.y * 0.5
+		if cy < lowy:
+			lowy = cy
+			lowest = i
 	for i in ms.size():
 		var m: MeshInstance3D = ms[i]
 		for si in m.mesh.get_surface_count():
-			var is_pot: bool = ms.size() >= 2 and i == 0
+			var is_pot: bool = ms.size() >= 2 and i == lowest
 			m.set_surface_override_material(si, m_terra if is_pot else (leaf_a if i % 2 == 0 else leaf_b))
 
 ## Invisible collision box: the player must not fall through the room.
@@ -212,13 +221,13 @@ func _environment() -> void:
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color("#eaf2f6")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("#9a8270")
-	e.ambient_light_energy = 0.95
+	e.ambient_light_color = Color("#8f8a94")
+	e.ambient_light_energy = 0.80
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 0.80
+	e.tonemap_exposure = 0.68
 	e.adjustment_enabled = true
 	e.adjustment_saturation = 1.04
-	e.adjustment_contrast = 1.08
+	e.adjustment_contrast = 1.16
 	e.glow_enabled = true
 	e.glow_intensity = 0.10
 	e.glow_bloom = 0.0
@@ -229,7 +238,7 @@ func _environment() -> void:
 	# mid-morning sun coming in through the window, from outside the back wall
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color("#ffeecb")
-	sun.light_energy = 0.70
+	sun.light_energy = 0.60
 	sun.shadow_enabled = true
 	sun.shadow_blur = 3.0
 	sun.light_angular_distance = 2.2
@@ -322,8 +331,8 @@ func _window() -> void:
 	# sill
 	_box(Vector3(2.16, 0.07, 0.22), Vector3(x, 1.0, z + 0.12), m_frame, 0.6)
 	var spill := SpotLight3D.new()
-	spill.light_color = Color("#ffc97a")
-	spill.light_energy = 0.95
+	spill.light_color = Color("#ff9a2e")
+	spill.light_energy = 1.15
 	spill.spot_range = 7.0
 	spill.spot_angle = 54.0
 	spill.spot_angle_attenuation = 0.6
@@ -429,14 +438,14 @@ func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
 	var b := _box(size, pos + Vector3(0, size.y * 0.5, 0), m_card_flat, 1.0, Vector3(0, rad_to_deg(yaw), 0))
 	# a thin rim instead of flaps: flaps read as loose planks from a distance
 	for f in [
-		[Vector3(size.x + 0.02, 0.018, 0.014), Vector3(0, size.y * 0.5, -size.z * 0.5)],
-		[Vector3(size.x + 0.02, 0.018, 0.014), Vector3(0, size.y * 0.5, size.z * 0.5)],
-		[Vector3(0.014, 0.018, size.z), Vector3(-size.x * 0.5, size.y * 0.5, 0)],
-		[Vector3(0.014, 0.018, size.z), Vector3(size.x * 0.5, size.y * 0.5, 0)],
+		[Vector3(size.x + 0.012, 0.010, 0.008), Vector3(0, size.y * 0.5, -size.z * 0.5)],
+		[Vector3(size.x + 0.012, 0.010, 0.008), Vector3(0, size.y * 0.5, size.z * 0.5)],
+		[Vector3(0.008, 0.010, size.z), Vector3(-size.x * 0.5, size.y * 0.5, 0)],
+		[Vector3(0.008, 0.010, size.z), Vector3(size.x * 0.5, size.y * 0.5, 0)],
 	]:
 		var rim := MeshInstance3D.new()
 		rim.mesh = MeshLib.box(f[0], 0.9)
-		rim.material_override = Style.toon(Color("#8f6438"), "", 1.0, {"outline": 0.0})
+		rim.material_override = Style.toon(Color("#6a4a2c"), "", 1.0, {"outline": 0.0})
 		rim.position = f[1]
 		b.add_child(rim)
 		rim.add_child(Style.outline_node(rim.mesh, 0, 8.0))
@@ -916,10 +925,10 @@ func _clutter() -> void:
 	_box(Vector3(0.20, 0.15, 0.17), Vector3(bx - 0.24, 1.29, bz + 0.03), m_card_flat, 1.0, Vector3(0, -9, 0), 0.6)
 	_flat_stack(Vector3(bx - 0.16, 1.71, bz + 0.03), 9)
 	_flat_stack(Vector3(bx + 0.22, 1.71, bz + 0.03), 6)
-	_green_prop(A_POT2, Vector3(-0.12, 0.0, -2.86), 0.92, 14, "bottom")
-	_extra_leaves(Vector3(-0.12, 0.60, -2.86), 0.24, 5)
+	_green_prop(A_POT2, Vector3(0.18, 0.0, -2.72), 0.92, 14, "bottom")
+	_extra_leaves(Vector3(0.18, 0.60, -2.72), 0.24, 5)
 	_plant(Vector3(2.35, 0.0, -3.05))
-	_plant(Vector3(1.85, 0.0, -3.15))
+	_box(Vector3(0.34, 0.30, 0.30), Vector3(1.85, 0.15, -3.05), Style.toon(Color("#4d7fa8"), "", 1.0, {"outline": 0.6}), 1.0, Vector3(0, 10, 0), 0.6)
 	# loose stacks on the floor waiting to be sorted
 	_floor_pile(Vector3(-2.35, 0.0, 0.55), 0.42, 16)
 	_floor_pile(Vector3(-1.1, 0.0, -0.15), 0.3, 9)
@@ -1045,16 +1054,19 @@ func _wall_dress() -> void:
 			_cyl(0.006, 0.004, Vector3(px - 0.40 + float(gx) * 0.08, 1.20 + float(gy) * 0.16, -ROOM_Z + 0.132),
 				Style.toon(Color("#5a3a26"), "", 1.0), Vector3(90, 0, 0), 0.0)
 	var m_orange := Style.toon(Color("#c8752c"), "", 1.0, {"outline": 0.8})
-	var m_red := Style.toon(Color("#b0483a"), "", 1.0, {"outline": 0.8})
-	for i in 7:
-		var tx := px - 0.33 + float(i) * 0.11
-		if i % 3 == 0:
-			_cyl(0.013, 0.24, Vector3(tx, 1.44, -ROOM_Z + 0.155), m_metal, Vector3(0, 0, 90), 1.2)
-			_box(Vector3(0.10, 0.055, 0.055), Vector3(tx - 0.16, 1.44, -ROOM_Z + 0.155), m_orange, 1.0, Vector3(0, 0, 0), 1.2)
-		elif i % 3 == 1:
-			_box(Vector3(0.075, 0.285, 0.05), Vector3(tx, 1.40, -ROOM_Z + 0.155), m_red, 1.0, Vector3(0, 0, rng.randf_range(-8, 8)), 1.2)
+	var m_red := Style.toon(Color("#c0462f"), "", 1.0, {"outline": 0.8})
+	for i in 5:
+		var tx := px - 0.30 + float(i) * 0.15
+		if i % 2 == 0:
+			# scissors: two handle loops below, two crossed blades above
+			for s in [-1.0, 1.0]:
+				_cyl(0.032, 0.014, Vector3(tx + s * 0.036, 1.29, -ROOM_Z + 0.15), m_red, Vector3(90, 0, 0), 0.5)
+				_box(Vector3(0.016, 0.155, 0.010), Vector3(tx + s * 0.026, 1.40, -ROOM_Z + 0.15), m_metal, 1.0, Vector3(0, 0, s * -11), 0.5)
+			_cyl(0.011, 0.022, Vector3(tx, 1.335, -ROOM_Z + 0.162), Style.toon(Color("#8a8f96"), "", 1.0), Vector3(90, 0, 0), 0.0)
 		else:
-			_cyl(0.068, 0.24, Vector3(tx, 1.44, -ROOM_Z + 0.155), Style.toon(Color("#4d7fa8"), "", 1.0), Vector3(90, 0, 0), 1.2)
+			# screwdriver: grey shaft up, red handle down
+			_box(Vector3(0.022, 0.21, 0.012), Vector3(tx, 1.42, -ROOM_Z + 0.15), m_metal, 1.0, Vector3.ZERO, 0.5)
+			_box(Vector3(0.054, 0.105, 0.028), Vector3(tx, 1.27, -ROOM_Z + 0.15), m_red, 1.0, Vector3.ZERO, 0.5)
 	# small wooden shelf left of the window, on two wall brackets so it reads supported
 	var sh_y := 1.02
 	_box(Vector3(0.92, 0.045, 0.22), Vector3(px, sh_y, -ROOM_Z + 0.14), m_shelf, 0.6)
