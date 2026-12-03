@@ -56,14 +56,6 @@ func _find_cam() -> Camera3D:
 func _ready() -> void:
 	if not build:
 		cam = _find_cam()
-		var stack: Array = [self]
-		while stack.size() > 0:
-			var n = stack.pop_back()
-			if n is CharacterBody3D:
-				player = n
-				break
-			for c in n.get_children():
-				stack.push_back(c)
 		return
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
