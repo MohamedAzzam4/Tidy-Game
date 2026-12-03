@@ -53,7 +53,7 @@ func _ready() -> void:
 	m_cream = Style.toon(Color.WHITE, "cream.png", 0.6)
 	m_wood = Style.toon(Color.WHITE, "wood_furniture.png", 0.55)
 	m_shelf = Style.toon(Color.WHITE, "wood_shelf.png", 0.6)
-	m_back = Style.toon(Color("#4A3122"), "wood_shelf.png", 0.7)
+	m_back = Style.toon(Color("#8a6244"), "wood_shelf.png", 0.7)
 	m_card = Style.toon(Color.WHITE, "cardboard.png", 0.9)
 	m_mat = Style.toon(Color.WHITE, "mat.png", 1.0)
 	m_dark = Style.toon(Color("#3a2620"), "", 1.0)
@@ -332,7 +332,7 @@ func _side_table() -> void:
 	var lamp_head := _prop(A_LAMP, c + Vector3(-0.52, 0.80, -0.30), 0.40, 25)
 	_desk_lamp_light(c + Vector3(-0.52, 0.80, -0.30))
 	_bin_tapes(c + Vector3(0.05, 0.95, 0.24), 0.36, 0.26)
-	_prop(A_BOOM, Vector3(-2.55, 0.82, -1.35), 0.30, -18)
+	_prop(A_BOOM, Vector3(-1.62, 1.03, -ROOM_Z + 0.26), 0.44, 12, "bottom", true)
 
 func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	var xforms: Array = []
@@ -801,9 +801,9 @@ func _clutter() -> void:
 		_box(Vector3(0.9, 0.05, 0.34), Vector3(bx, lv, bz), m_shelf, 0.6)
 		if lv > 2.0:
 			continue
-		var lx := bx - 0.4
-		while lx < bx + 0.4:
-			var n := rng.randi_range(3, 10)
+		var lx := bx - 0.44
+		while lx < bx + 0.44:
+			var n := rng.randi_range(6, 14)
 			for k in n:
 				bxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
 					Vector3(lx, lv + 0.03 + Cassette.W * 0.5, bz - 0.01)))
@@ -811,7 +811,15 @@ func _clutter() -> void:
 				lx += 0.0135
 				if lx >= bx + 0.4:
 					break
-			lx += rng.randf_range(0.02, 0.07)
+			lx += rng.randf_range(0.004, 0.02)
+	# deterministic fill pass: the rows must read as full, not sparse
+	for lv2 in [0.06, 0.6, 1.14, 1.68]:
+		var lx2 := bx - 0.43
+		while lx2 < bx + 0.43:
+			bxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
+				Vector3(lx2, lv2 + 0.03 + Cassette.W * 0.5, bz - 0.01)))
+			bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+			lx2 += 0.0135
 	add_child(Cassette.multi(bxf, bcl))
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
@@ -918,7 +926,7 @@ func _back_right() -> void:
 				lx += 0.0135
 				if lx >= x + 0.12:
 					break
-			lx += rng.randf_range(0.02, 0.07)
+			lx += rng.randf_range(0.004, 0.02)
 		add_child(Cassette.multi(xf, cl))
 		_books(Vector3(x + 0.14, lv + 0.025, bz - 0.02), rng.randi_range(8, 12), false)
 		_flat_stack(Vector3(x - 0.1, lv + 0.025, bz - 0.02), rng.randi_range(6, 12))
