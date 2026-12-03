@@ -41,7 +41,7 @@ var m_frame: ShaderMaterial
 func _ready() -> void:
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	m_floor = Style.toon(Color("#c2a382"), "wood_painted.png", 0.55)
+	m_floor = Style.toon(Color("#cbb08a"), "wood_painted.png", 0.55)
 	var wm := ShaderMaterial.new()
 	wm.shader = load("res://fp/sh/wall.gdshader")
 	wm.set_shader_parameter("albedo", Color("#f7e7c6").srgb_to_linear())
@@ -115,6 +115,18 @@ func _ready() -> void:
 	_depth_ink()
 
 # ---------------------------------------------------------------- helpers
+## Plant props from glb render black: give them our leaf/pot materials.
+func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0) -> void:
+	var wrap := _prop(path, pos, target, yaw, "top")
+	if wrap == null:
+		return
+	var ms: Array = []
+	_tool_gather(wrap, ms)
+	for i in ms.size():
+		var m: MeshInstance3D = ms[i]
+		for si in m.mesh.get_surface_count():
+			m.set_surface_override_material(si, m_terra if i == 0 else m_leaf)
+
 ## Invisible collision box: the player must not fall through the room.
 func _solid(size: Vector3, pos: Vector3) -> void:
 	var b := StaticBody3D.new()
@@ -332,7 +344,7 @@ func _side_table() -> void:
 	var lamp_head := _prop(A_LAMP, c + Vector3(-0.52, 0.80, -0.30), 0.40, 25)
 	_desk_lamp_light(c + Vector3(-0.52, 0.80, -0.30))
 	_bin_tapes(c + Vector3(0.05, 0.95, 0.24), 0.36, 0.26)
-	_prop(A_BOOM, Vector3(-1.62, 1.03, -ROOM_Z + 0.26), 0.44, 12, "bottom", true)
+	_prop(A_BOOM, Vector3(0.52, 0.805, -2.34), 0.46, 16, "bottom", true)
 
 func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	var xforms: Array = []
@@ -461,7 +473,7 @@ func _props() -> void:
 	_poster(Vector3(-ROOM_X + 0.11, 2.05, 1.35), Vector3(0, 90, 0), "poster_c.png", Vector2(0.58, 0.76))
 	_poster(Vector3(-ROOM_X + 0.11, 1.5, 2.35), Vector3(0, 90, 0), "poster_a.png", Vector2(0.46, 0.6))
 	# clock: CC0 ring behind, drawn cream face + hands in front so it reads
-	var cpos := Vector3(-2.4, 2.05, -ROOM_Z + 0.115)
+	var cpos := Vector3(-3.05, 2.02, -ROOM_Z + 0.115)
 	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.52, -90, "center", true)
 	_cyl(0.212, 0.012, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
 	_box(Vector3(0.012, 0.095, 0.006), cpos + Vector3(0, 0.040, 0.012), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
@@ -775,6 +787,15 @@ func _left_shelf() -> void:
 		for k in 2:
 			_flat_stack(Vector3(x - 0.02, levels[i] + 0.025, z0 + rng.randf_range(0.15, len - 0.4)), rng.randi_range(3, 6))
 	add_child(Cassette.multi(xf, cl))
+	# shelf interior light: the back must never read black behind the tapes
+	for lv in levels:
+		var gl := OmniLight3D.new()
+		gl.light_color = Color("#ffd9a8")
+		gl.light_energy = 0.45
+		gl.omni_range = 1.3
+		gl.shadow_enabled = false
+		gl.position = Vector3(x + 0.16, lv + 0.16, cz)
+		add_child(gl)
 
 
 func _clutter() -> void:
@@ -801,6 +822,10 @@ func _clutter() -> void:
 		_box(Vector3(0.9, 0.05, 0.34), Vector3(bx, lv, bz), m_shelf, 0.6)
 		if lv > 2.0:
 			continue
+		# each board also gets a book run and two stacks, so it is not one thin row
+		_books(Vector3(bx - 0.40, lv + 0.028, bz + 0.03), rng.randi_range(6, 10), false)
+		_flat_stack(Vector3(bx - 0.16, lv + 0.028, bz + 0.03), rng.randi_range(4, 7))
+		_flat_stack(Vector3(bx + 0.20, lv + 0.028, bz + 0.03), rng.randi_range(3, 6))
 		var lx := bx - 0.44
 		while lx < bx + 0.44:
 			var n := rng.randi_range(6, 14)
@@ -821,6 +846,7 @@ func _clutter() -> void:
 			bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 			lx2 += 0.0135
 	add_child(Cassette.multi(bxf, bcl))
+	_prop(A_POT2, Vector3(-2.30, 0.0, -3.02), 0.80, 22)
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted
@@ -857,8 +883,8 @@ func _clutter() -> void:
 		hz += rng.randf_range(0.03, 0.09)
 	add_child(Cassette.multi(hxf, hcl))
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
-	_prop(A_HANG, Vector3(-3.40, 2.45, -1.20), 0.62, 0, "top")
-	_prop(A_HANG, Vector3(-3.40, 2.40, -0.10), 0.54, 0, "top")
+	_green_prop(A_HANG, Vector3(-1.30, 2.44, -ROOM_Z + 0.28), 0.66, 0.0)
+	_green_prop(A_HANG, Vector3(1.16, 2.38, -ROOM_Z + 0.24), 0.58, 0.0)
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
 
@@ -968,6 +994,8 @@ func _wall_dress() -> void:
 		Vector3(0, 105, 0), 1.0, [m_grip, m_grip, m_steel, m_steel])
 	# framed print above that shelf so the wall right of the window is not bare
 	_poster(Vector3(1.95, 2.34, -ROOM_Z + 0.06), Vector3.ZERO, "poster_a.png", Vector2(0.54, 0.7))
+	_poster(Vector3(-2.42, 2.38, -ROOM_Z + 0.13), Vector3.ZERO, "poster_a.png", Vector2(0.46, 0.60))
+	_poster(Vector3(1.28, 2.40, -ROOM_Z + 0.13), Vector3.ZERO, "poster_c.png", Vector2(0.46, 0.60))
 	_poster(Vector3(1.32, 2.26, -ROOM_Z + 0.06), Vector3.ZERO, "poster_c.png", Vector2(0.44, 0.58))
 	_poster(Vector3(2.5, 2.2, -ROOM_Z + 0.06), Vector3.ZERO, "poster_b.png", Vector2(0.4, 0.52))
 	# wall shelf with plants to the right of it

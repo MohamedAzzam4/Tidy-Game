@@ -56,7 +56,7 @@ static func mesh() -> ArrayMesh:
 			if verts.size() <= 8:
 				# the sticker: 2 triangles, never tinted by the instance colour
 				_stickers.append(idx)
-				out.surface_set_material(idx, Style.toon(Color.WHITE, "cassette_face.png", 1.0,
+				out.surface_set_material(idx, Style.toon(Color(0.74, 0.74, 0.74), "cassette_face.png", 1.0,
 					{"alpha_scissor": true, "outline": 0.0}))
 			else:
 				out.surface_set_material(idx, Style.toon(Color(0.78, 0.78, 0.78), "cassette_side.png", 1.0,
