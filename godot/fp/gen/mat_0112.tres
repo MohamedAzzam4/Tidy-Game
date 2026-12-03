@@ -2,26 +2,26 @@
 
 [ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_d4n7l"]
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_nwb0s"]
-[ext_resource type="Texture2D" path="res://fp/tex/poster_c.png" id="3_6x4x6"]
+[ext_resource type="Texture2D" path="res://fp/tex/cardboard.png" id="3_6x4x6"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_w70ly"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
 render_priority = 0
 shader = ExtResource("1_d4n7l")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.432
+shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_w70ly")
+next_pass = SubResource("ShaderMaterial_3o47d")
 shader = ExtResource("2_nwb0s")
-shader_parameter/albedo = Color(0.67954254, 0.43965715, 0.25015828, 1)
+shader_parameter/albedo = Color(0.07818741, 0.2541521, 0.09758735, 1)
 shader_parameter/tex = ExtResource("3_6x4x6")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = 1.0
+shader_parameter/tex_scale = 0.8
 shader_parameter/shade_floor = 0.0
-shader_parameter/emission_color = Color(0.67954254, 0.43965715, 0.25015828, 1)
-shader_parameter/emission_strength = 0.1
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
 shader_parameter/unlit = null
 shader_parameter/ambient_floor = null

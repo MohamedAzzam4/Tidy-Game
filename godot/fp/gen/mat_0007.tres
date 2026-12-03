@@ -1,7 +1,17 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_a5ad5"]
 
 [resource]
-resource_name = "795548"
-albedo_color = Color(0.47312066, 0.33183005, 0.2716998, 1)
-roughness = 0.90392154
-emission_enabled = true
+render_priority = 0
+shader = ExtResource("1_a5ad5")
+shader_parameter/albedo = Color(0.14702725, 0.06847817, 0.03560131, 1)
+shader_parameter/use_tex = null
+shader_parameter/use_instance_color = false
+shader_parameter/alpha_scissor = false
+shader_parameter/tex_scale = null
+shader_parameter/shade_floor = 0.0
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
+shader_parameter/unlit = null
+shader_parameter/ambient_floor = null

@@ -5,7 +5,7 @@
 [resource]
 render_priority = 0
 shader = ExtResource("1_qxq5t")
-shader_parameter/albedo = Color(0.22565345, 0.029671328, 0.015836878, 1)
+shader_parameter/albedo = Color(0.30856958, 0.18215379, 0.029671328, 1)
 shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false

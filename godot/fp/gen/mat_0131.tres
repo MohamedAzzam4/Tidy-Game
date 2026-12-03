@@ -1,13 +1,17 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/ink_depth.gdshader" id="1_qgmke"]
 
 [resource]
-resource_name = "Flower2FlowerPot3"
-albedo_color = Color(0.37532693, 0.12472315, 0.205919, 1)
-metallic = 0.4
-roughness = 0.27216554
-metadata/extras = {
-"fromFBX": {
-"isTruePBR": false,
-"shadingModel": "Phong"
-}
-}
+render_priority = 127
+shader = ExtResource("1_qgmke")
+shader_parameter/ink = null
+shader_parameter/thickness = null
+shader_parameter/depth_low = null
+shader_parameter/depth_high = null
+shader_parameter/lum_weight = null
+shader_parameter/strength = null
+shader_parameter/saturation = null
+shader_parameter/contrast = null
+shader_parameter/lum_gate_lo = null
+shader_parameter/lum_gate_hi = null

@@ -1,12 +1,12 @@
 [gd_resource type="ShaderMaterial" format=3]
 
 [ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_tbvfe"]
-[ext_resource type="Texture2D" path="res://fp/tex/cassette_side.png" id="2_u7d4f"]
+[ext_resource type="Texture2D" path="res://fp/tex/cassette_label.png" id="2_u7d4f"]
 
 [resource]
 render_priority = 0
 shader = ExtResource("1_tbvfe")
-shader_parameter/albedo = Color(0.028426038, 0.21223073, 0.2746773, 1)
+shader_parameter/albedo = Color(0.8879232, 0.80695224, 0.64447975, 1)
 shader_parameter/tex = ExtResource("2_u7d4f")
 shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false

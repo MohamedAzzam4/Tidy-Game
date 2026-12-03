@@ -5,7 +5,7 @@
 [resource]
 render_priority = 0
 shader = ExtResource("1_aga32")
-shader_parameter/albedo = Color(0.049706563, 0.2541521, 0.084376216, 1)
+shader_parameter/albedo = Color(0.58407843, 0.35153264, 0.025186857, 1)
 shader_parameter/use_tex = null
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false

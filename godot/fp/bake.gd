@@ -25,25 +25,15 @@ var mat_paths := {}
 var mesh_n := 0
 var mat_n := 0
 
+var mesh_objs := {}
+
 func _share_mesh(m: Mesh) -> Mesh:
 	var k := _mesh_key(m)
-	if mesh_paths.has(k):
-		return load(mesh_paths[k])
-	# keep the surface materials, they do not survive a bare mesh save
-	var mats: Array = []
-	for si in m.get_surface_count():
-		mats.append(m.surface_get_material(si))
-	var p := "res://fp/gen/mesh_%04d.tres" % mesh_n
+	if mesh_objs.has(k):
+		return mesh_objs[k]
+	mesh_objs[k] = m
 	mesh_n += 1
-	ResourceSaver.save(m, p)
-	mesh_paths[k] = p
-	var back: Mesh = load(p)
-	if back is ArrayMesh:
-		var am: ArrayMesh = back
-		for si in mats.size():
-			if mats[si] != null and si < am.get_surface_count():
-				am.surface_set_material(si, _share_mat(mats[si]))
-	return back
+	return m
 
 func _share_mat(m: Material) -> Material:
 	if m == null:

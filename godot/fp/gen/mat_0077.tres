@@ -1,23 +1,25 @@
 [gd_resource type="ShaderMaterial" format=3]
 
-[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_bmvkm"]
-[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_ok7h4"]
+[ext_resource type="Shader" path="res://fp/sh/outline.gdshader" id="1_ok7h4"]
+[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="2_qq67b"]
+[ext_resource type="Texture2D" path="res://fp/tex/wood_shelf.png" id="3_q21id"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_00yh4"]
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_3o47d"]
 render_priority = 0
-shader = ExtResource("1_bmvkm")
+shader = ExtResource("1_ok7h4")
 shader_parameter/color = Color(0.02415763, 0.01032982, 0.0060488316, 1)
-shader_parameter/width = 0.096
+shader_parameter/width = 0.12
 
 [resource]
 render_priority = 0
-next_pass = SubResource("ShaderMaterial_00yh4")
-shader = ExtResource("2_ok7h4")
-shader_parameter/albedo = Color(0.010000001, 0.010000001, 0.010000001, 1)
-shader_parameter/use_tex = null
+next_pass = SubResource("ShaderMaterial_3o47d")
+shader = ExtResource("2_qq67b")
+shader_parameter/albedo = Color(0.06847817, 0.025186857, 0.011612245, 1)
+shader_parameter/tex = ExtResource("3_q21id")
+shader_parameter/use_tex = true
 shader_parameter/use_instance_color = false
 shader_parameter/alpha_scissor = false
-shader_parameter/tex_scale = null
+shader_parameter/tex_scale = 0.7
 shader_parameter/shade_floor = 0.0
 shader_parameter/emission_color = null
 shader_parameter/emission_strength = null

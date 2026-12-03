@@ -1,7 +1,17 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://fp/sh/toon.gdshader" id="1_u8ddi"]
 
 [resource]
-resource_name = "4CAF50"
-albedo_color = Color(0.29337206, 0.694361, 0.3133042, 1)
-roughness = 0.90392154
-emission_enabled = true
+render_priority = 0
+shader = ExtResource("1_u8ddi")
+shader_parameter/albedo = Color(0.07818741, 0.2541521, 0.04231141, 1)
+shader_parameter/use_tex = null
+shader_parameter/use_instance_color = false
+shader_parameter/alpha_scissor = false
+shader_parameter/tex_scale = null
+shader_parameter/shade_floor = 0.0
+shader_parameter/emission_color = null
+shader_parameter/emission_strength = null
+shader_parameter/unlit = null
+shader_parameter/ambient_floor = null
