@@ -42,7 +42,7 @@ var m_frame: ShaderMaterial
 func _ready() -> void:
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	m_floor = Style.toon(Color("#d8b078"), "wood_painted.png", 0.55)
+	m_floor = Style.toon(Color("#c2ae98"), "wood_floor_soft.png", 0.20)
 	var wm := ShaderMaterial.new()
 	wm.shader = load("res://fp/sh/wall.gdshader")
 	wm.set_shader_parameter("albedo", Color("#f7e7c6").srgb_to_linear())
@@ -52,10 +52,10 @@ func _ready() -> void:
 	wm.next_pass = Style.outline(0.34)
 	m_wall = wm
 	m_cream = Style.toon(Color.WHITE, "cream.png", 0.6)
-	m_wood = Style.toon(Color.WHITE, "wood_furniture.png", 0.55)
-	m_shelf = Style.toon(Color.WHITE, "wood_shelf.png", 0.6)
+	m_wood = Style.toon(Color.WHITE, "wood_furniture_grain.png", 0.55)
+	m_shelf = Style.toon(Color.WHITE, "wood_shelf_grain.png", 0.6)
 	m_back = Style.toon(Color("#8a6244"), "wood_shelf.png", 0.7)
-	m_card = Style.toon(Color.WHITE, "cardboard.png", 0.9)
+	m_card = Style.toon(Color("#d8c4a8"), "cardboard_kraft.png", 0.9)
 	m_mat = Style.toon(Color.WHITE, "mat.png", 1.0)
 	m_dark = Style.toon(Color("#3a2620"), "", 1.0)
 	m_metal = Style.toon(Color("#b9b3a2"), "", 1.0)
@@ -64,7 +64,7 @@ func _ready() -> void:
 	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	tm.albedo_color = Color("#743b2d")
 	m_terra = tm
-	m_frame = Style.toon(Color.WHITE, "wood_shelf.png", 0.6)
+	m_frame = Style.toon(Color.WHITE, "wood_shelf_grain.png", 0.6)
 	m_frame.next_pass = Style.outline(0.6)
 	var sm := StandardMaterial3D.new()
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -110,6 +110,14 @@ func _ready() -> void:
 	_ao_quad(Vector3(3.62, 0.008, -0.5), 0.9, 4.4, 0.5)
 	_ao_quad(Vector3(-3.5, 0.008, 0.3), 1.0, 3.6, 0.5)
 	_ao_quad(Vector3(2.7, 0.008, -3.2), 1.3, 0.8, 0.45)
+	# fill over the sorting table: the hero tapes must not read black
+	var tfill := OmniLight3D.new()
+	tfill.light_color = Color("#ffe3bd")
+	tfill.light_energy = 0.75
+	tfill.omni_range = 3.2
+	tfill.shadow_enabled = false
+	tfill.position = Vector3(-1.35, 1.75, -1.05)
+	add_child(tfill)
 	_overlay()
 	_hud()
 	_spawn_player()
@@ -117,8 +125,8 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- helpers
 ## Plant props from glb render black: give them our leaf/pot materials.
-func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0) -> void:
-	var wrap := _prop(path, pos, target, yaw, "top")
+func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "top") -> void:
+	var wrap := _prop(path, pos, target, yaw, anchor)
 	if wrap == null:
 		return
 	var ms: Array = []
@@ -128,7 +136,8 @@ func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0) -> void:
 	for i in ms.size():
 		var m: MeshInstance3D = ms[i]
 		for si in m.mesh.get_surface_count():
-			m.set_surface_override_material(si, m_terra if i == 0 else (leaf_a if i % 2 == 0 else leaf_b))
+			var is_pot: bool = ms.size() >= 2 and i == 0
+			m.set_surface_override_material(si, m_terra if is_pot else (leaf_a if i % 2 == 0 else leaf_b))
 
 ## Invisible collision box: the player must not fall through the room.
 func _solid(size: Vector3, pos: Vector3) -> void:
@@ -187,6 +196,8 @@ func _environment() -> void:
 	sun.shadow_blur = 3.0
 	sun.light_angular_distance = 2.2
 	sun.directional_shadow_max_distance = 9.0
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 2.5
 	sun.rotation_degrees = Vector3(-38, 168, 0)
 	add_child(sun)
 
@@ -775,7 +786,7 @@ func _left_shelf() -> void:
 	var cz := (z0 + z1) * 0.5
 	var h := 2.35
 	# solid carcass: back, sides, top, so it reads as furniture and not a floating frame
-	_box(Vector3(0.05, h, len), Vector3(x - 0.19, h * 0.5, cz), Style.toon(Color("#8f6a49"), "wood_shelf.png", 0.8), 0.6)
+	_box(Vector3(0.05, h, len), Vector3(x - 0.19, h * 0.5, cz), Style.toon(Color("#6b4a30"), "wood_shelf.png", 0.8), 0.6)
 	_box(Vector3(0.4, h, 0.05), Vector3(x, h * 0.5, z0), m_shelf, 0.6)
 	_box(Vector3(0.4, h, 0.05), Vector3(x, h * 0.5, z1), m_shelf, 0.6)
 	_box(Vector3(0.42, 0.06, len + 0.1), Vector3(x, h + 0.02, cz), m_shelf, 0.6)
@@ -841,25 +852,17 @@ func _clutter() -> void:
 		_flat_stack(Vector3(bx + 0.20, lv + 0.028, bz + 0.03), rng.randi_range(3, 6))
 		var lx := bx - 0.44
 		while lx < bx + 0.44:
-			var n := rng.randi_range(6, 14)
+			var n := rng.randi_range(2, 4)
 			for k in n:
 				bxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
 					Vector3(lx, lv + 0.03 + Cassette.W * 0.5, bz - 0.01)))
 				bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-				lx += 0.0135
+				lx += rng.randf_range(0.030, 0.042)
 				if lx >= bx + 0.4:
 					break
-			lx += rng.randf_range(0.004, 0.02)
-	# deterministic fill pass: the rows must read as full, not sparse
-	for lv2 in [0.06, 0.6, 1.14, 1.68]:
-		var lx2 := bx - 0.43
-		while lx2 < bx + 0.43:
-			bxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
-				Vector3(lx2, lv2 + 0.03 + Cassette.W * 0.5, bz - 0.01)))
-			bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-			lx2 += 0.0135
+			lx += rng.randf_range(0.03, 0.06)
 	add_child(Cassette.multi(bxf, bcl))
-	_green_prop(A_POT2, Vector3(0.24, 0.0, -2.05), 0.88, 18)
+	_green_prop(A_POT2, Vector3(-0.12, 0.0, -2.86), 0.92, 14, "bottom")
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted

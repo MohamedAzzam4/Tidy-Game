@@ -12,6 +12,10 @@ func _run() -> void:
 	cam.look_at(sh["look"], Vector3.UP)
 	cam.fov = 62.0
 	await process_frame
-	for p in [Vector3(2.7,1.5,-3.3), Vector3(0.75,1.5,-3.3), Vector3(-1.62,1.03,-3.24), Vector3(1.35,0.8,-2.05)]:
-		print("P ", p, " -> ", cam.unproject_position(p).round(), " behind=", cam.is_position_behind(p))
+	for p in [Vector3(0.55,0.45,-3.00), Vector3(0.75,0.45,-2.95), Vector3(0.55,0.45,-2.70),
+			Vector3(-0.60,0.45,-3.00), Vector3(-1.05,0.45,-2.90), Vector3(0.35,0.45,-2.85),
+			Vector3(0.20,0.45,-2.60), Vector3(-0.35,0.45,-2.60)]:
+		print("P ", p, " -> ", cam.unproject_position(p).round())
+	print("DESK_TOP ", cam.unproject_position(Vector3(0.42,0.86,-2.30)).round(), " ", cam.unproject_position(Vector3(0.85,0.86,-2.55)).round(), " ", cam.unproject_position(Vector3(0.10,0.86,-2.55)).round())
+	print("SHELF_R ", cam.unproject_position(Vector3(1.60,1.20,-3.10)).round())
 	quit()

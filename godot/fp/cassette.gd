@@ -72,7 +72,7 @@ static func single(color: Color) -> Node3D:
 	var n := Node3D.new()
 	var body := MeshInstance3D.new()
 	body.mesh = MeshLib.box(Vector3(W, H, D))
-	body.material_override = Style.toon(color, "cassette_side.png", 1.0, {"outline": 1.6})
+	body.material_override = Style.toon(color, "cassette_side.png", 1.0, {"outline": 0.0})
 	n.add_child(body)
 	# a slightly darker spine band, so the shell reads as a moulded cassette
 	var band := MeshInstance3D.new()
@@ -80,6 +80,13 @@ static func single(color: Color) -> Node3D:
 	band.material_override = Style.toon(color.darkened(0.35), "", 1.0, {"outline": 0.0})
 	band.position = Vector3(0, -H * 0.28, 0)
 	n.add_child(band)
+	# the box top face is wound the wrong way and culls: paint the top with a quad
+	var top := MeshInstance3D.new()
+	top.mesh = MeshLib.plane(Vector2(W, D))
+	top.material_override = Style.toon(color, "", 1.0, {"outline": 0.0})
+	top.position = Vector3(0, H * 0.5 + 0.0004, 0)
+	top.rotation_degrees = Vector3(-90, 0, 0)
+	n.add_child(top)
 	# cream label strip across the back half of the face
 	var label := MeshInstance3D.new()
 	label.mesh = MeshLib.plane(Vector2(W * 0.84, D * 0.40))
@@ -87,13 +94,18 @@ static func single(color: Color) -> Node3D:
 	label.position = Vector3(0, H * 0.5 + 0.0012, -D * 0.24)
 	label.rotation_degrees = Vector3(-90, 0, 0)
 	n.add_child(label)
-	# two dark reels, moulded into the shell
+	# two reels: a dark window with a cream hub so they read at a distance
 	for sx in [-1.0, 1.0]:
-		var reel := MeshInstance3D.new()
-		reel.mesh = MeshLib.cylinder(W * 0.095, 0.0016, 16, 1.0)
-		reel.material_override = Style.toon(Color("#2a1a12"), "", 1.0, {"outline": 0.0})
-		reel.position = Vector3(sx * W * 0.17, H * 0.5 + 0.0010, D * 0.20)
-		n.add_child(reel)
+		var win := MeshInstance3D.new()
+		win.mesh = MeshLib.cylinder(W * 0.105, 0.0014, 16, 1.0)
+		win.material_override = Style.toon(Color("#241610"), "", 1.0, {"outline": 0.0})
+		win.position = Vector3(sx * W * 0.17, H * 0.5 + 0.0009, D * 0.20)
+		n.add_child(win)
+		var hub := MeshInstance3D.new()
+		hub.mesh = MeshLib.cylinder(W * 0.050, 0.0014, 14, 1.0)
+		hub.material_override = Style.toon(Color("#efe6cf"), "", 1.0, {"outline": 0.0})
+		hub.position = Vector3(sx * W * 0.17, H * 0.5 + 0.0017, D * 0.20)
+		n.add_child(hub)
 	return n
 
 
