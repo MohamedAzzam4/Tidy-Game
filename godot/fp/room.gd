@@ -316,7 +316,26 @@ func _sorting_table() -> void:
 	# apron
 	_box(Vector3(2.5, 0.09, 0.06), c + Vector3(0, 0.7, 0.53), m_wood, 0.55)
 	_box(Vector3(2.5, 0.09, 0.06), c + Vector3(0, 0.7, -0.53), m_wood, 0.55)
-	_pile(c + Vector3(0, 0.82, -0.05), 2.45, 0.7, 6, 4, 6, 10)
+	# Desk edge to edge: rows receding toward the shelves, stack heights 1-8,
+	# with small irregular gaps so it reads as sorting work, not a solid block.
+	var dxf: Array = []
+	var dcl: Array = []
+	var dz := -0.54
+	while dz < 0.30:
+		var dx := -1.24
+		while dx < 1.24:
+			if rng.randf() > 0.07:
+				var h := rng.randi_range(1, 8)
+				var yaw := rng.randf_range(-0.45, 0.45)
+				for k in h:
+					dxf.append(Transform3D(Basis(Vector3.UP, yaw + rng.randf_range(-0.08, 0.08)),
+						Vector3(c.x + dx + rng.randf_range(-0.010, 0.010),
+							0.82 + Cassette.H * 0.5 + Cassette.H * 1.03 * k,
+							c.z + dz + rng.randf_range(-0.010, 0.010))))
+					dcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
+			dx += Cassette.W + rng.randf_range(0.006, 0.024)
+		dz += Cassette.D * 0.95 + rng.randf_range(0.004, 0.016)
+	add_child(Cassette.multi(dxf, dcl))
 	# six loose hero tapes on the open front of the table, faces up and readable
 	for i in 6:
 		var t := Cassette.single(HERO_COLORS[i % HERO_COLORS.size()])
