@@ -66,6 +66,12 @@ func _ready() -> void:
 			for c in n.get_children():
 				stack.push_back(c)
 		cam = player.cam if player != null else _find_cam()
+		# Sprint 1 gameplay layer: registers tapes, shelf rows, interaction,
+		# audio and HUD wiring on top of the baked scene. Visuals untouched.
+		var game: Node = load("res://fp/gameplay.gd").new()
+		game.name = "Gameplay"
+		add_child(game)
+		game.setup(self, player, cam)
 		return
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA

@@ -5,6 +5,10 @@ extends SceneTree
 
 func _own(n: Node, root: Node) -> void:
 	for c in n.get_children():
+		# runtime-built picking bodies are recreated by cassette_node.gd on load;
+		# packing them would only bloat the scene file
+		if c.name == "PickBody":
+			continue
 		c.owner = root
 		_own(c, root)
 

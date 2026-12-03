@@ -50,6 +50,12 @@ static func glyph(p: Control, kind: String) -> void:
 				b.size = Vector2(18, 3.5) if i == 0 else Vector2(3.5, 18)
 				b.position = c - b.size * 0.5
 				p.add_child(b)
+		"minus":
+			var b := ColorRect.new()
+			b.color = ink
+			b.size = Vector2(18, 3.5)
+			b.position = c - b.size * 0.5
+			p.add_child(b)
 		"left", "right":
 			var d := -1.0 if kind == "left" else 1.0
 			var tri := Polygon2D.new()
@@ -118,30 +124,43 @@ static func button(size: float, kind: String) -> Panel:
 	return b
 
 static func build(root: Control, vs: Vector2, collected: int, total: int) -> void:
+	root.name = "HudRoot"
 	var home := button(56, "home")
+	home.name = "HomeButton"
 	home.position = Vector2(22, 18)
 	root.add_child(home)
 	var srch := button(56, "search")
+	srch.name = "SearchButton"
 	srch.position = Vector2(88, 18)
 	root.add_child(srch)
 
+	var minus := button(56, "minus")
+	minus.name = "ZoomOutButton"
+	minus.position = Vector2(vs.x - 22.0 - 56.0 * 4.0 - 30.0, 18)
+	root.add_child(minus)
 	var plus := button(56, "plus")
+	plus.name = "ZoomIn"
 	plus.position = Vector2(vs.x - 22.0 - 56.0 * 3.0 - 20.0, 18)
 	root.add_child(plus)
 	var lf := button(56, "left")
+	lf.name = "StationLeft"
 	lf.position = Vector2(vs.x - 22.0 - 56.0 * 2.0 - 10.0, 18)
 	root.add_child(lf)
 	var rt := button(56, "right")
+	rt.name = "StationRight"
 	rt.position = Vector2(vs.x - 22.0 - 56.0, 18)
 	root.add_child(rt)
 
 	var track := panel(430, 46, TRACK, 13, 3)
+	track.name = "ProgressTrack"
 	track.position = Vector2((vs.x - 430.0) * 0.5, 22)
 	root.add_child(track)
 	var fill := panel((430.0 - 12.0) * float(collected) / float(total), 34, FILL, 9, 0)
+	fill.name = "Fill"
 	fill.position = Vector2(6, 6)
 	track.add_child(fill)
 	var lab := Label.new()
+	lab.name = "CountLabel"
 	lab.text = "%d/%d" % [collected, total]
 	lab.add_theme_font_size_override("font_size", 25)
 	lab.add_theme_color_override("font_color", CREAM)
