@@ -29,10 +29,13 @@ var m_cream: ShaderMaterial
 var m_wood: ShaderMaterial
 var m_shelf: ShaderMaterial
 var m_card: ShaderMaterial
+var m_card_flat: ShaderMaterial
+var m_vine: ShaderMaterial
+var m_vleaf: ShaderMaterial
+var m_leaf: ShaderMaterial
 var m_mat: ShaderMaterial
 var m_dark: ShaderMaterial
 var m_metal: ShaderMaterial
-var m_leaf: ShaderMaterial
 var m_terra: Material
 var m_glow: Material
 var m_sky: Material
@@ -42,7 +45,7 @@ var m_frame: ShaderMaterial
 func _ready() -> void:
 	rng.seed = 20261203
 	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
-	m_floor = Style.toon(Color("#c2ae98"), "wood_floor_soft.png", 0.20)
+	m_floor = Style.toon(Color("#b2b6cd"), "wood_floor_honey.png", 0.20)
 	var wm := ShaderMaterial.new()
 	wm.shader = load("res://fp/sh/wall.gdshader")
 	wm.set_shader_parameter("albedo", Color("#f7e7c6").srgb_to_linear())
@@ -56,14 +59,14 @@ func _ready() -> void:
 	m_shelf = Style.toon(Color.WHITE, "wood_shelf_grain.png", 0.6)
 	m_back = Style.toon(Color("#8a6244"), "wood_shelf.png", 0.7)
 	m_card = Style.toon(Color("#d8c4a8"), "cardboard_kraft.png", 0.9)
+	m_card_flat = Style.toon(Color("#b09a80"), "", 1.0, {"outline": 0.6})
+	m_vine = Style.toon(Color("#4f8a3a"), "", 1.0, {"outline": 0.0})
+	m_vleaf = Style.toon(Color("#7fb04a"), "", 1.0, {"outline": 0.0})
 	m_mat = Style.toon(Color.WHITE, "mat.png", 1.0)
 	m_dark = Style.toon(Color("#3a2620"), "", 1.0)
 	m_metal = Style.toon(Color("#b9b3a2"), "", 1.0)
 	m_leaf = Style.toon(Color("#4f7a4a"), "", 1.0)
-	var tm := StandardMaterial3D.new()
-	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	tm.albedo_color = Color("#743b2d")
-	m_terra = tm
+	m_terra = Style.toon(Color("#b8623c"), "", 1.0, {"outline": 0.5})
 	m_frame = Style.toon(Color.WHITE, "wood_shelf_grain.png", 0.6)
 	m_frame.next_pass = Style.outline(0.6)
 	var sm := StandardMaterial3D.new()
@@ -125,6 +128,41 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- helpers
 ## Plant props from glb render black: give them our leaf/pot materials.
+func _vine(from: Vector3, out: Vector3, segs: int, step: float) -> void:
+	var p := from
+	for i in segs:
+		var seg := _cyl(0.009, step * 1.2, p + Vector3(0, -step * 0.5, 0), m_vine, Vector3.ZERO, 0.0)
+		p += Vector3(out.x * 0.010, -step, out.z * 0.010)
+		if i % 2 == 1:
+			_box(Vector3(0.058, 0.010, 0.036), p + Vector3(rng.randf_range(-0.035, 0.035), 0.015, rng.randf_range(-0.035, 0.035)),
+				m_vleaf, 1.0, Vector3(rng.randf_range(-30, 30), rng.randf_range(0, 360), rng.randf_range(-30, 30)), 0.0)
+
+
+func _dispenser(pos: Vector3) -> void:
+	var shell := Style.toon(Color("#4a4a52"), "", 1.0, {"outline": 0.0})
+	var cream := Style.toon(Color("#efe3c8"), "", 1.0, {"outline": 0.0})
+	_box(Vector3(0.22, 0.045, 0.13), pos + Vector3(0, 0.022, 0), shell, 1.0, Vector3.ZERO, 0.0)
+	_box(Vector3(0.028, 0.17, 0.10), pos + Vector3(0.085, 0.105, 0), shell, 1.0, Vector3.ZERO, 0.0)
+	_box(Vector3(0.06, 0.012, 0.10), pos + Vector3(0.075, 0.19, 0), shell, 1.0, Vector3.ZERO, 0.0)
+	_cyl(0.055, 0.042, pos + Vector3(-0.02, 0.085, 0), cream, Vector3(0, 0, 90), 0.0)
+	_cyl(0.022, 0.048, pos + Vector3(-0.02, 0.085, 0), Style.toon(Color("#b98f4e"), "", 1.0, {"outline": 0.0}), Vector3(0, 0, 90), 0.0)
+	_box(Vector3(0.14, 0.006, 0.05), pos + Vector3(0.02, 0.048, 0), cream, 1.0, Vector3(0, 0, -6), 0.0)
+
+
+func _extra_leaves(center: Vector3, r: float, n: int) -> void:
+	var a := Style.toon(Color("#4f8a3a"), "", 1.0, {"outline": 0.4})
+	var b := Style.toon(Color("#7fb04a"), "", 1.0, {"outline": 0.4})
+	var dk := Style.toon(Color("#35632a"), "", 1.0, {"outline": 0.0})
+	for i in n:
+		var ang := TAU * float(i) / float(n) + rng.randf_range(-0.35, 0.35)
+		var dir := Vector3(cos(ang), rng.randf_range(0.35, 0.9), sin(ang)).normalized()
+		var p := center + dir * rng.randf_range(r * 0.35, r * 0.85)
+		var size := Vector3(0.115, 0.012, 0.072)
+		var rot := Vector3(rng.randf_range(-38, 38), rad_to_deg(ang), rng.randf_range(-38, 38))
+		_box(size, p, (a if i % 2 == 0 else b), 1.0, rot, 0.4)
+		_box(size * Vector3(0.92, 0.5, 0.92), p - Vector3(0, 0.013, 0), dk, 1.0, rot, 0.0)
+
+
 func _green_prop(path: String, pos: Vector3, target: float, yaw := 0.0, anchor := "top") -> void:
 	var wrap := _prop(path, pos, target, yaw, anchor)
 	if wrap == null:
@@ -209,6 +247,13 @@ func _environment() -> void:
 	sky.rotation_degrees = Vector3(-22, 172, 0)
 	add_child(sky)
 
+	# low lift inside the left bookcase so the back panel reads brown, not black
+	var lift := OmniLight3D.new()
+	lift.light_color = Color("#ffe0bb")
+	lift.light_energy = 0.34
+	lift.omni_range = 2.4
+	lift.position = Vector3(-3.15, 1.35, -1.55)
+	add_child(lift)
 	# fill in front of the bookcases: shelf interiors must never read black
 	var fill := OmniLight3D.new()
 	fill.light_color = Color("#ffd9b0")
@@ -277,8 +322,8 @@ func _window() -> void:
 	# sill
 	_box(Vector3(2.16, 0.07, 0.22), Vector3(x, 1.0, z + 0.12), m_frame, 0.6)
 	var spill := SpotLight3D.new()
-	spill.light_color = Color("#ffd39a")
-	spill.light_energy = 0.42
+	spill.light_color = Color("#ffc97a")
+	spill.light_energy = 0.95
 	spill.spot_range = 7.0
 	spill.spot_angle = 54.0
 	spill.spot_angle_attenuation = 0.6
@@ -369,6 +414,7 @@ func _side_table() -> void:
 	_desk_lamp_light(c + Vector3(-0.52, 0.80, -0.30))
 	_bin_tapes(c + Vector3(0.05, 0.95, 0.24), 0.36, 0.26)
 	_boombox(Vector3(0.42, 0.805, -2.30))
+	_dispenser(Vector3(0.78, 0.80, -1.80))
 
 func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	var xforms: Array = []
@@ -380,7 +426,7 @@ func _bin_tapes(center: Vector3, w: float, d: float) -> void:
 	add_child(Cassette.multi(xforms, colors))
 
 func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
-	var b := _box(size, pos + Vector3(0, size.y * 0.5, 0), m_card, 2.6, Vector3(0, rad_to_deg(yaw), 0))
+	var b := _box(size, pos + Vector3(0, size.y * 0.5, 0), m_card_flat, 1.0, Vector3(0, rad_to_deg(yaw), 0))
 	# a thin rim instead of flaps: flaps read as loose planks from a distance
 	for f in [
 		[Vector3(size.x + 0.02, 0.018, 0.014), Vector3(0, size.y * 0.5, -size.z * 0.5)],
@@ -390,7 +436,7 @@ func _open_box(pos: Vector3, size: Vector3, yaw: float) -> void:
 	]:
 		var rim := MeshInstance3D.new()
 		rim.mesh = MeshLib.box(f[0], 0.9)
-		rim.material_override = m_card
+		rim.material_override = Style.toon(Color("#8f6438"), "", 1.0, {"outline": 0.0})
 		rim.position = f[1]
 		b.add_child(rim)
 		rim.add_child(Style.outline_node(rim.mesh, 0, 8.0))
@@ -453,7 +499,10 @@ func _boombox(pos: Vector3) -> void:
 	_box(Vector3(0.34, 0.16, 0.12), pos + Vector3(0, 0.08, 0), m_dark, 1.0)
 	for s in [-1.0, 1.0]:
 		_cyl(0.055, 0.03, pos + Vector3(s * 0.1, 0.08, 0.065), m_metal, Vector3(90, 0, 0))
-	_box(Vector3(0.06, 0.06, 0.02), pos + Vector3(0, 0.1, 0.065), m_cream, 1.0)
+	_box(Vector3(0.15, 0.095, 0.008), pos + Vector3(0, 0.085, 0.061), Style.toon(Color("#22222a"), "", 1.0, {"outline": 0.0}), 1.0, Vector3.ZERO, 0.0)
+	_box(Vector3(0.10, 0.05, 0.010), pos + Vector3(0, 0.085, 0.064), m_cream, 1.0, Vector3.ZERO, 0.0)
+	_cyl(0.017, 0.012, pos + Vector3(0.125, 0.115, 0.062), Style.toon(Color("#d8cbb0"), "", 1.0, {"outline": 0.0}), Vector3(90, 0, 0), 0.0)
+	_box(Vector3(0.05, 0.055, 0.02), pos + Vector3(0, 0.1, 0.065), m_cream, 1.0)
 	_box(Vector3(0.18, 0.02, 0.02), pos + Vector3(0, 0.19, 0), m_dark, 1.0)
 
 func _workbench() -> void:
@@ -786,7 +835,7 @@ func _left_shelf() -> void:
 	var cz := (z0 + z1) * 0.5
 	var h := 2.35
 	# solid carcass: back, sides, top, so it reads as furniture and not a floating frame
-	_box(Vector3(0.05, h, len), Vector3(x - 0.19, h * 0.5, cz), Style.toon(Color("#6b4a30"), "wood_shelf.png", 0.8), 0.6)
+	_box(Vector3(0.05, h, len), Vector3(x - 0.19, h * 0.5, cz), Style.toon(Color("#8a7050"), "", 1.0, {"emission": 0.10, "outline": 0.0}), 0.6)
 	_box(Vector3(0.4, h, 0.05), Vector3(x, h * 0.5, z0), m_shelf, 0.6)
 	_box(Vector3(0.4, h, 0.05), Vector3(x, h * 0.5, z1), m_shelf, 0.6)
 	_box(Vector3(0.42, 0.06, len + 0.1), Vector3(x, h + 0.02, cz), m_shelf, 0.6)
@@ -852,17 +901,23 @@ func _clutter() -> void:
 		_flat_stack(Vector3(bx + 0.20, lv + 0.028, bz + 0.03), rng.randi_range(3, 6))
 		var lx := bx - 0.44
 		while lx < bx + 0.44:
-			var n := rng.randi_range(2, 4)
+			var n := rng.randi_range(3, 5)
 			for k in n:
 				bxf.append(Transform3D(Basis(Vector3.FORWARD, PI * 0.5).rotated(Vector3.UP, PI * 0.5),
 					Vector3(lx, lv + 0.03 + Cassette.W * 0.5, bz - 0.01)))
 				bcl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
-				lx += rng.randf_range(0.030, 0.042)
+				lx += rng.randf_range(0.026, 0.034)
 				if lx >= bx + 0.4:
 					break
 			lx += rng.randf_range(0.03, 0.06)
 	add_child(Cassette.multi(bxf, bcl))
+	# every board at least 60% full: bin, box, stacks
+	_box(Vector3(0.17, 0.13, 0.15), Vector3(bx + 0.26, 0.69, bz + 0.03), Style.toon(Color("#4d7fa8"), "", 1.0, {"outline": 0.6}), 1.0, Vector3(0, 12, 0), 0.6)
+	_box(Vector3(0.20, 0.15, 0.17), Vector3(bx - 0.24, 1.29, bz + 0.03), m_card_flat, 1.0, Vector3(0, -9, 0), 0.6)
+	_flat_stack(Vector3(bx - 0.16, 1.71, bz + 0.03), 9)
+	_flat_stack(Vector3(bx + 0.22, 1.71, bz + 0.03), 6)
 	_green_prop(A_POT2, Vector3(-0.12, 0.0, -2.86), 0.92, 14, "bottom")
+	_extra_leaves(Vector3(-0.12, 0.60, -2.86), 0.24, 5)
 	_plant(Vector3(2.35, 0.0, -3.05))
 	_plant(Vector3(1.85, 0.0, -3.15))
 	# loose stacks on the floor waiting to be sorted
@@ -900,7 +955,11 @@ func _clutter() -> void:
 	add_child(Cassette.multi(hxf, hcl))
 	_flat_stack(Vector3(-ROOM_X + 0.2, hy + 0.025, -0.2), 7)
 	_green_prop(A_HANG, Vector3(-2.02, 2.50, -ROOM_Z + 0.20), 0.60, 0.0)
+	_vine(Vector3(-1.94, 2.42, -3.30), Vector3(0.5, 0, 0.3), 8, 0.075)
+	_vine(Vector3(-2.10, 2.40, -3.24), Vector3(-0.6, 0, 0.2), 7, 0.070)
 	_green_prop(A_HANG, Vector3(1.14, 2.12, -ROOM_Z + 0.22), 0.56, 0.0)
+	_vine(Vector3(1.06, 2.04, -3.26), Vector3(0.7, 0, 0.2), 9, 0.080)
+	_vine(Vector3(1.22, 2.02, -3.20), Vector3(-0.4, 0, 0.3), 6, 0.072)
 
 	# CC0 wall clock on the back wall, left of the window where the hero camera sees it
 
@@ -914,7 +973,7 @@ func _back_shelf() -> void:
 	var len := z1 - z0
 	var cz := (z0 + z1) * 0.5
 	var h := 2.45
-	_box(Vector3(0.05, h, len), Vector3(x - 0.22, h * 0.5, cz), Style.toon(Color("#7a4a30"), "wood_shelf.png", 0.7), 0.7)
+	_box(Vector3(0.05, h, len), Vector3(x - 0.22, h * 0.5, cz), Style.toon(Color("#8a7050"), "", 1.0, {"emission": 0.10, "outline": 0.0}), 0.7)
 	_box(Vector3(0.46, h, 0.05), Vector3(x, h * 0.5, z0), m_shelf, 0.6)
 	_box(Vector3(0.46, h, 0.05), Vector3(x, h * 0.5, z1), m_shelf, 0.6)
 	_box(Vector3(0.5, 0.06, len + 0.1), Vector3(x, h + 0.02, cz), m_shelf, 0.6)
@@ -985,14 +1044,17 @@ func _wall_dress() -> void:
 		for gx in 11:
 			_cyl(0.006, 0.004, Vector3(px - 0.40 + float(gx) * 0.08, 1.20 + float(gy) * 0.16, -ROOM_Z + 0.132),
 				Style.toon(Color("#5a3a26"), "", 1.0), Vector3(90, 0, 0), 0.0)
-	for i in 8:
-		var tx := px - 0.28 + float(i) * 0.08
+	var m_orange := Style.toon(Color("#c8752c"), "", 1.0, {"outline": 0.8})
+	var m_red := Style.toon(Color("#b0483a"), "", 1.0, {"outline": 0.8})
+	for i in 7:
+		var tx := px - 0.33 + float(i) * 0.11
 		if i % 3 == 0:
-			_cyl(0.026, 0.20, Vector3(tx, 1.40, -ROOM_Z + 0.155), m_metal, Vector3(0, 0, 90), 1.2)
+			_cyl(0.013, 0.24, Vector3(tx, 1.44, -ROOM_Z + 0.155), m_metal, Vector3(0, 0, 90), 1.2)
+			_box(Vector3(0.10, 0.055, 0.055), Vector3(tx - 0.16, 1.44, -ROOM_Z + 0.155), m_orange, 1.0, Vector3(0, 0, 0), 1.2)
 		elif i % 3 == 1:
-			_box(Vector3(0.05, 0.19, 0.035), Vector3(tx, 1.38, -ROOM_Z + 0.155), Style.toon(Color("#b0483a"), "", 1.0), 1.0, Vector3(0, 0, rng.randf_range(-8, 8)), 1.2)
+			_box(Vector3(0.075, 0.285, 0.05), Vector3(tx, 1.40, -ROOM_Z + 0.155), m_red, 1.0, Vector3(0, 0, rng.randf_range(-8, 8)), 1.2)
 		else:
-			_cyl(0.045, 0.16, Vector3(tx, 1.42, -ROOM_Z + 0.155), Style.toon(Color("#4d7fa8"), "", 1.0), Vector3(90, 0, 0), 1.2)
+			_cyl(0.068, 0.24, Vector3(tx, 1.44, -ROOM_Z + 0.155), Style.toon(Color("#4d7fa8"), "", 1.0), Vector3(90, 0, 0), 1.2)
 	# small wooden shelf left of the window, on two wall brackets so it reads supported
 	var sh_y := 1.02
 	_box(Vector3(0.92, 0.045, 0.22), Vector3(px, sh_y, -ROOM_Z + 0.14), m_shelf, 0.6)
