@@ -62,7 +62,7 @@ func _ready() -> void:
 	m_leaf = Style.toon(Color("#4f7a4a"), "", 1.0)
 	var tm := StandardMaterial3D.new()
 	tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	tm.albedo_color = Color("#743b2d")
+	tm.albedo_color = Color("#be6941")
 	m_terra = tm
 	m_frame = Style.toon(Color.WHITE, "wood_shelf_grain.png", 0.6)
 	m_frame.next_pass = Style.outline(0.6)
@@ -95,7 +95,6 @@ func _ready() -> void:
 	_ao_quad(Vector3(-2.35, 0.012, 0.55), 0.7, 0.7, 0.45)
 	_ao_quad(Vector3(-1.1, 0.012, -0.15), 0.55, 0.55, 0.4)
 	_ao_quad(Vector3(1.35, 0.012, 0.35), 0.5, 0.5, 0.35)
-	_poster(Vector3(1.62, 1.92, -ROOM_Z + 0.06), Vector3.ZERO, "poster_b.png", Vector2(0.42, 0.56))
 	_box(Vector3(0.62, 0.04, 0.2), Vector3(1.62, 1.24, -ROOM_Z + 0.14), m_shelf, 0.6)
 	_books(Vector3(1.38, 1.265, -ROOM_Z + 0.16), 11)
 	# contact shadows: under the table, the stool, the floor piles, the shelf
@@ -492,14 +491,14 @@ func _workbench() -> void:
 
 func _props() -> void:
 	# posters on the left wall
-	_poster(Vector3(-ROOM_X + 0.11, 1.85, -1.4), Vector3(0, 90, 0), "poster_a.png", Vector2(0.62, 0.82))
-	_poster(Vector3(-ROOM_X + 0.11, 1.62, -0.5), Vector3(0, 90, 0), "poster_b.png", Vector2(0.5, 0.66))
-	_poster(Vector3(-ROOM_X + 0.11, 2.05, 1.35), Vector3(0, 90, 0), "poster_c.png", Vector2(0.58, 0.76))
-	_poster(Vector3(-ROOM_X + 0.11, 1.5, 2.35), Vector3(0, 90, 0), "poster_a.png", Vector2(0.46, 0.6))
+					# posters: Saturn and the striped print near the window, sunset cassette on the right wall
+	_poster(Vector3(-2.86, 2.30, -ROOM_Z + 0.15), Vector3.ZERO, "poster_a.png", Vector2(0.50, 0.64))
+	_poster(Vector3(-2.86, 1.58, -ROOM_Z + 0.15), Vector3.ZERO, "poster_b.png", Vector2(0.46, 0.60))
+	_poster(Vector3(ROOM_X - 0.12, 2.52, -0.90), Vector3(0, -90, 0), "poster_c.png", Vector2(0.52, 0.68))
 	# clock: CC0 ring behind, drawn cream face + hands in front so it reads
-	var cpos := Vector3(-3.05, 2.02, -ROOM_Z + 0.115)
-	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.52, -90, "center", true)
-	_cyl(0.212, 0.012, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
+	var cpos := Vector3(0.06, 1.72, -ROOM_Z + 0.115)
+	_prop(A_CLOCK, cpos + Vector3(0, 0, -0.01), 0.44, -90, "center", true)
+	_cyl(0.178, 0.012, cpos, Style.toon(Color("#f3e6c4"), "", 1.0, {"unlit": true, "outline": 0.0}), Vector3(90, 0, 0), 0.0)
 	_box(Vector3(0.012, 0.095, 0.006), cpos + Vector3(0, 0.040, 0.012), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
 	_box(Vector3(0.012, 0.006, 0.075), cpos + Vector3(0, 0.0, 0.050), Style.toon(Color("#241610"), "", 1.0), 1.0, Vector3.ZERO, 0.0)
 	_cyl(0.014, 0.02, cpos + Vector3(0, 0, 0.016), Style.toon(Color("#241610"), "", 1.0), Vector3(90, 0, 0), 0.0)
@@ -972,54 +971,13 @@ func _back_right() -> void:
 		add_child(Cassette.multi(xf, cl))
 		_books(Vector3(x + 0.14, lv + 0.025, bz - 0.02), rng.randi_range(8, 12), false)
 		_flat_stack(Vector3(x - 0.1, lv + 0.025, bz - 0.02), rng.randi_range(6, 12))
-	_poster(Vector3(x + 0.95, 1.75, -ROOM_Z + 0.06), Vector3.ZERO, "poster_a.png", Vector2(0.46, 0.6))
-	_poster(Vector3(x - 0.95, 1.9, -ROOM_Z + 0.06), Vector3.ZERO, "poster_c.png", Vector2(0.4, 0.54))
-
+		
 
 func _wall_dress() -> void:
-	# pegboard of tools on the bare back wall, as in the concept
-	var px := -2.95
-	var pz := -ROOM_Z + 0.05
-	_box(Vector3(0.9, 0.64, 0.03), Vector3(px, 1.42, -ROOM_Z + 0.115), Style.toon(Color("#e8dcc8"), "wood_shelf.png", 0.8), 0.9)
-	for gy in 4:
-		for gx in 11:
-			_cyl(0.006, 0.004, Vector3(px - 0.40 + float(gx) * 0.08, 1.20 + float(gy) * 0.16, -ROOM_Z + 0.132),
-				Style.toon(Color("#5a3a26"), "", 1.0), Vector3(90, 0, 0), 0.0)
-	for i in 8:
-		var tx := px - 0.28 + float(i) * 0.08
-		if i % 3 == 0:
-			_cyl(0.026, 0.20, Vector3(tx, 1.40, -ROOM_Z + 0.155), m_metal, Vector3(0, 0, 90), 1.2)
-		elif i % 3 == 1:
-			_box(Vector3(0.05, 0.19, 0.035), Vector3(tx, 1.38, -ROOM_Z + 0.155), Style.toon(Color("#b0483a"), "", 1.0), 1.0, Vector3(0, 0, rng.randf_range(-8, 8)), 1.2)
-		else:
-			_cyl(0.045, 0.16, Vector3(tx, 1.42, -ROOM_Z + 0.155), Style.toon(Color("#4d7fa8"), "", 1.0), Vector3(90, 0, 0), 1.2)
-	# small wooden shelf left of the window, on two wall brackets so it reads supported
-	var sh_y := 1.02
-	_box(Vector3(0.92, 0.045, 0.22), Vector3(px, sh_y, -ROOM_Z + 0.14), m_shelf, 0.6)
-	_box(Vector3(0.03, 0.17, 0.03), Vector3(px - 0.36, sh_y - 0.105, -ROOM_Z + 0.055), m_shelf, 0.6)
-	_box(Vector3(0.03, 0.17, 0.03), Vector3(px + 0.36, sh_y - 0.105, -ROOM_Z + 0.055), m_shelf, 0.6)
-	_books(Vector3(px - 0.40, sh_y + 0.025, -ROOM_Z + 0.16), 12)
-	_flat_stack(Vector3(px + 0.33, sh_y + 0.025, -ROOM_Z + 0.16), 4)
-	# authored tools resting on the shelf
-	var m_handle := Style.toon(Color("#b0483a"), "", 1.0, {"outline": 0.8})
-	var m_steel := Style.toon(Color("#9fa8b0"), "", 1.0, {"outline": 0.6})
-	_tool("res://fp/assets/tools_screwdriver.glb", Vector3(px + 0.02, sh_y + 0.055, -ROOM_Z + 0.17),
-		Vector3(0, 8, 90), 1.0, [m_handle, m_steel, m_steel])
-	var m_grip := Style.toon(Color("#2f4f6f"), "", 1.0, {"outline": 0.8})
-	_tool("res://fp/assets/tools_pliers.glb", Vector3(px - 0.26, sh_y + 0.028, -ROOM_Z + 0.175),
-		Vector3(0, 105, 0), 1.0, [m_grip, m_grip, m_steel, m_steel])
-	# framed print above that shelf so the wall right of the window is not bare
-	_poster(Vector3(1.95, 2.34, -ROOM_Z + 0.06), Vector3.ZERO, "poster_a.png", Vector2(0.54, 0.7))
-	_poster(Vector3(-2.42, 2.38, -ROOM_Z + 0.13), Vector3.ZERO, "poster_a.png", Vector2(0.46, 0.60))
-	_poster(Vector3(1.28, 2.40, -ROOM_Z + 0.13), Vector3.ZERO, "poster_c.png", Vector2(0.46, 0.60))
-	_poster(Vector3(1.32, 2.26, -ROOM_Z + 0.06), Vector3.ZERO, "poster_c.png", Vector2(0.44, 0.58))
-	_poster(Vector3(2.5, 2.2, -ROOM_Z + 0.06), Vector3.ZERO, "poster_b.png", Vector2(0.4, 0.52))
-	# wall shelf with plants to the right of it
-	_box(Vector3(0.82, 0.05, 0.26), Vector3(1.95, 1.7, -ROOM_Z + 0.17), m_shelf, 0.6)
-	_prop(A_POT, Vector3(1.52, 1.725, -ROOM_Z + 0.17), 0.26, -15)
-	_prop(A_POT2, Vector3(1.02, 0.805, -2.58), 0.24, 30)
-	# framed art moved to the left wall, the clock took its place on the back wall
-	_poster(Vector3(-ROOM_X + 0.07, 2.05, 0.62), Vector3(0, 90, 0), "poster_b.png", Vector2(0.44, 0.58))
+	# The tool rack used to hang here, wedged against the cabinet. It was removed:
+	# the only clear wall in the hero view is the strip left of the window, and
+	# that strip is now the two posters.
+	pass
 
 
 func _hanging_plant(pos: Vector3) -> void:
@@ -1083,6 +1041,31 @@ func _floor_pile(center: Vector3, radius: float, stacks: int) -> void:
 					pz + rng.randf_range(-0.008, 0.008))))
 			cl.append(Style.SHELL_RICH[rng.randi_range(0, Style.SHELL_RICH.size() - 1)])
 	add_child(Cassette.multi(xf, cl))
+
+
+## First-person hands holding a cassette. Parented to the player camera, so the
+## rig sits at a fixed place in the frame and follows the view in game.
+func _part(parent: Node3D, size: Vector3, pos: Vector3, rot: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshLib.box(size, 1.0)
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+func _capsule(parent: Node3D, r: float, h: float, pos: Vector3, rot: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshLib.cylinder(r, h, 12, 1.0)
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
 
 # ---------------------------------------------------------------- shots
 func shots() -> Array:
