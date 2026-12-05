@@ -142,6 +142,61 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   desk.position.set(-1.7, 0.79, -1.5);
   scene.add(desk);
 
+  // Baked contact AO quads: soft dark gradients where a prop meets the floor,
+  // the "contact shadows" of room.gd:142-143. No SSAO anywhere in this build.
+  const aoTexture = (() => {
+    const size = 128;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2d context unavailable');
+    const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size * 0.5);
+    gradient.addColorStop(0, 'rgba(0,0,0,1)');
+    gradient.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, size, size);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.NoColorSpace;
+    return texture;
+  })();
+
+  // Alpha 0 keeps these in the lit path: the ink pass tone-maps them with the
+  // floor they darken, and the art test never mistakes them for a label.
+  const aoMaterial = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: aoTexture }, uStrength: { value: 0.3 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      uniform float uStrength;
+      varying vec2 vUv;
+      void main() {
+        float a = texture2D(uMap, vUv).a * uStrength;
+        gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+
+  const contactShadow = (cx: number, cz: number, sx: number, sz: number): void => {
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), aoMaterial);
+    quad.rotation.x = -Math.PI / 2;
+    quad.position.set(cx, 0.004, cz);
+    scene.add(quad);
+  };
+  contactShadow(-1.7, -1.5, 3.2, 1.7); // under the sorting table
+  contactShadow(-3.15, -1.1, 1.1, 3.4); // base of the left shelf wall
+  contactShadow(3.55, -0.9, 1.1, 3.4); // base of the right shelf wall
+
   // Shelf boards, one per bay, every position derived from the layout.
   const boardGeometry = new THREE.BoxGeometry(0.34, BOARD_TOP, ROW_LEN + 0.1);
   const boards = new THREE.InstancedMesh(boardGeometry, toonMaterial({ color: '#7a4a30' }), BAYS.length);
