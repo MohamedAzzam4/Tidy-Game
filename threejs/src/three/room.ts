@@ -244,27 +244,41 @@ export function plasterTexture(base = ROOM_COLOURS.wall, seed = 23): THREE.DataT
   });
 }
 
-/** A drawn sunset for the window, used when the photo is not loaded yet. */
+/**
+ * A drawn sunset for the window, used when the photo is not loaded yet.
+ *
+ * It has to read as a sunset, not as a blank pane: the first version sat at
+ * cream and, through the glass at shipped settings, came out white, which made
+ * a missing photo look like a look decision. Three bands (dusk, amber, orange
+ * at the horizon), a low sun with its glow, and two cloud streaks.
+ */
 export function sunsetTexture(): THREE.DataTexture {
   const size = 128;
-  const sky = hexToRgb('#f7e3bb');
-  const warm = hexToRgb('#f0b478');
-  const haze = hexToRgb('#e9c9a2');
+  const dusk = hexToRgb('#c08a5e');
+  const amber = hexToRgb('#e2a05c');
+  const horizon = hexToRgb('#cf6f2c');
+  const sun = hexToRgb('#ffe3a4');
+  const cloud = hexToRgb('#9c6236');
+  const at = (a: number, b: number, k: number) => a + (b - a) * k;
   return dataTexture(size, (x, y) => {
     const v = y / size;
-    const band = v < 0.55 ? 0 : (v - 0.55) / 0.45;
-    const sun = Math.hypot((x - size * 0.62) / size, (y - size * 0.34) / size);
-    const glow = Math.max(0, 1 - sun * 2.6);
-    const cloud = Math.sin(v * 22 + x * 0.03) > 0.86 ? 0.18 : 0;
-    const mix = Math.min(1, band * 0.8 + glow * 0.7);
-    const warmR = sky[0] * (1 - mix) + warm[0] * mix + cloud * 20;
-    const warmG = sky[1] * (1 - mix) + warm[1] * mix + cloud * 18;
-    const warmB = sky[2] * (1 - mix) + warm[2] * mix + cloud * 14;
-    return [
-      clamp255(warmR * 0.92 + haze[0] * 0.08),
-      clamp255(warmG * 0.92 + haze[1] * 0.08),
-      clamp255(warmB * 0.92 + haze[2] * 0.08),
-    ];
+    // Dusk at the top of the frame, orange along the sill.
+    const lower = Math.min(1, Math.max(0, (v - 0.15) / 0.5));
+    const upper = Math.max(0, (v - 0.65) / 0.35);
+    let r = at(at(dusk[0], amber[0], lower), horizon[0], upper);
+    let g = at(at(dusk[1], amber[1], lower), horizon[1], upper);
+    let b = at(at(dusk[2], amber[2], lower), horizon[2], upper);
+    const d = Math.hypot((x - size * 0.62) / size, (y - size * 0.42) / size);
+    const glow = Math.max(0, 1 - d * 1.8);
+    const disc = Math.max(0, 1 - d / 0.13);
+    r = r * (1 - glow * 0.45) + sun[0] * glow * 0.45 + disc * 70;
+    g = g * (1 - glow * 0.45) + sun[1] * glow * 0.45 + disc * 60;
+    b = b * (1 - glow * 0.45) + sun[2] * glow * 0.45 + disc * 30;
+    const streak = Math.sin(v * 26 + x * 0.035) > 0.86 ? 0.3 : 0;
+    r = r * (1 - streak) + cloud[0] * streak;
+    g = g * (1 - streak) + cloud[1] * streak;
+    b = b * (1 - streak) + cloud[2] * streak;
+    return [clamp255(r), clamp255(g), clamp255(b)];
   });
 }
 

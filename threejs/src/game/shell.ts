@@ -66,6 +66,8 @@ export interface Shell {
    * the tape did not come back but not whether the input layer was still in
    * drag mode, which is the half that broke.
    */
+  /** Redraw every instance from the model, for a state a test set up. */
+  resync: () => void;
   input(): InputState;
   dispose(): void;
 }
@@ -86,6 +88,28 @@ export function bootGame(options: ShellOptions): Shell {
 
   const room = buildRoomScene({ atlas: buildAtlas() });
   scene.add(room.group);
+
+  // The window backdrop: the same approved sunset photo the probe uses,
+  // swapped in over the drawn fallback. The game page used to keep the drawn
+  // one, which reads near-white through the glass, so the warm light the whole
+  // room is graded around was missing on the page the player sees.
+  const skyMesh = room.group.getObjectByName('window-sky') as THREE.Mesh | undefined;
+  const sky = new Promise<void>((resolve) => {
+    new THREE.TextureLoader().load(
+      '/room/window_sunset.jpg',
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const material = skyMesh?.material as THREE.MeshBasicMaterial | undefined;
+        if (material) {
+          material.map = texture;
+          material.needsUpdate = true;
+        }
+        resolve();
+      },
+      undefined,
+      () => resolve(),
+    );
+  });
 
   // The board: the model's truth, generated once from the seed.
   const board = generateBoard(seed);
@@ -260,6 +284,9 @@ export function bootGame(options: ShellOptions): Shell {
       return [loose.x, loose.y, loose.z];
     },
     drag: () => interaction.dragState(),
+    resync: () => {
+      for (const tape of board.tapes) syncInstance(tape.id);
+    },
     beginDrag: (x, y) => interaction.beginDrag(x, y),
     updateDrag: (x, y) => interaction.updateDrag(x, y),
     endDrag: () => interaction.endDrag(),
@@ -320,6 +347,10 @@ export function bootGame(options: ShellOptions): Shell {
 
   (window as unknown as { __shell: Shell }).__shell = handle;
   (window as unknown as { __booted: boolean }).__booted = true;
-  handle.ready = true;
+  // Ready once the window is the real one, so no capture or measurement lands
+  // on a half-built window (LESSONS 6).
+  void sky.then(() => {
+    handle.ready = true;
+  });
   return handle;
 }
