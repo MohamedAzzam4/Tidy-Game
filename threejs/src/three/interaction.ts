@@ -1,4 +1,16 @@
 import * as THREE from 'three';
+import {
+  beginGrab,
+  deskYaw,
+  dragPosition,
+  nearestSlot,
+  returnPose,
+  settleFrame,
+  slotOf,
+  type GrabState,
+} from './drag';
+import { ROWS, TAPE_D, TAPE_H, TAPE_W, rowChannel, slotWorld, type Row } from './layout';
+import type { Sfx, SoundName } from '../audio/sfx';
 
 /**
  * T2.2 — picking and hover. The rules live in pure functions; the DOM wiring is
@@ -13,6 +25,17 @@ import * as THREE from 'three';
  * Hover is display-only: +0.015 m lift and 1.05x scale over 0.08 s
  * (`interaction.gd:171-186`). It writes the instance matrix and never touches
  * model state, so hovering cannot file, move or unload anything.
+ *
+ * T2.3 adds the drag lifecycle on the same pool: `beginDrag`, `updateDrag`,
+ * `endDrag`, `cancelDrag`. The rules are `drag.ts`; this file owns the pointer,
+ * the instance matrix and the settle clock. Two properties are structural, not
+ * cosmetic:
+ *  - grab-point fidelity: the drag plane is the grabbed support's plane, and
+ *    the offset from the ray hit to the tape origin is fixed, so the same
+ *    material point stays under the cursor for the whole drag;
+ *  - the return path is a rule: a drop with no valid target restores the exact
+ *    matrix the tape had when it was grabbed, immediately, and the glide is
+ *    only the picture of that. An interrupted glide changes nothing.
  */
 
 export interface TapeProxy {
@@ -114,6 +137,57 @@ export interface InteractionOptions {
   reducedMotion?: boolean;
   onHover?: (id: number | null) => void;
   onPick?: (id: number | null) => void;
+  /** T2.3: sounds on a drop. Omitted in unit tests and in reduced-motion runs. */
+  sfx?: Sfx;
+  /** The rows a drop may seat into. Defaults to the layout's rows. */
+  rows?: readonly Row[];
+  /** The desk, as a drop surface: yaw snaps to 15 degrees, rest height stacks. */
+  desk?: { centre: { x: number; y: number; z: number }; half: { x: number; z: number } };
+  /**
+   * A slot accepts the tape when it is free. The tape's own slot is always
+   * free to it: picking a tape up and putting it back is not a conflict.
+   */
+  isSlotFree?: (row: number, slot: number, from: { row: number; slot: number } | null) => boolean;
+  onDrop?: (drop: DropResult) => void;
+}
+
+export interface DropResult {
+  kind: 'slot' | 'desk' | 'return';
+  row?: number;
+  slot?: number;
+  /** Where the drop was evaluated, in world space. */
+  point: [number, number, number];
+}
+
+/**
+ * What a drag is doing right now. This is the state a test polls: the harness
+ * lesson from T2.2 is that nothing in a headless run may be measured by
+ * sleeping, because frames there are sparse.
+ */
+export interface DragState {
+  phase: 'idle' | 'dragging' | 'settling' | 'returning';
+  tape: number | null;
+  /** Milliseconds since the current settle or return started. */
+  elapsedMs: number;
+  /** 0..1 through the whole settle (0.12 + 0.05 + 0.07 s). */
+  progress: number;
+  /** Vertical offset above the destination, in metres. */
+  yOffset: number;
+  position: [number, number, number] | null;
+  /** The point on the drag plane the ray hit: the point under the cursor. */
+  grabPoint: [number, number, number] | null;
+  /** Height of the drag plane: the grabbed support's plane. */
+  planeY: number | null;
+  drop: DropResult | null;
+  /** Every sound the drag asked for, in order. */
+  sounds: SoundName[];
+  /**
+   * The authoritative pose. For a return this is the exact matrix the tape had
+   * when it was grabbed, from the moment the drop is decided.
+   */
+  pose: number[] | null;
+  /** How many settles were cut short. */
+  interruptions: number;
 }
 
 export interface Interaction {
@@ -127,6 +201,15 @@ export interface Interaction {
   setPointer(x: number, y: number): void;
   /** Raycast now, without a DOM event. */
   pickAt(x: number, y: number): number | null;
+  /** T2.3: start a drag on whatever the pointer is over. False when nothing is. */
+  beginDrag(x: number, y: number): boolean;
+  /** Move the held tape. No-op unless a drag is live. */
+  updateDrag(x: number, y: number): void;
+  /** Drop it: seat, rest on the desk, or return it. */
+  endDrag(): DropResult | null;
+  /** Esc or a lost pointer: restore the pose now, whatever the glide was doing. */
+  cancelDrag(): void;
+  dragState(): DragState;
   dispose(): void;
 }
 
@@ -160,6 +243,236 @@ export function installInteraction(options: InteractionOptions): Interaction {
     proxiesAt = performance.now();
   };
 
+  // ------------------------------------------------------------------ T2.3
+  const rows = options.rows ?? ROWS;
+  const desk = options.desk ?? null;
+  const isSlotFree =
+    options.isSlotFree ?? ((_row: number, _slot: number, _from: { row: number; slot: number } | null) => true);
+
+  let grab: GrabState | null = null;
+  let from: { row: number; slot: number } | null = null;
+  let settleStart = new THREE.Vector3();
+  let settleDest = new THREE.Matrix4();
+  let settleT0 = 0;
+  const sounds: SoundName[] = [];
+  let interruptions = 0;
+  const drag: DragState = {
+    phase: 'idle',
+    tape: null,
+    elapsedMs: 0,
+    progress: 0,
+    yOffset: 0,
+    position: null,
+    grabPoint: null,
+    planeY: null,
+    drop: null,
+    sounds,
+    pose: null,
+    interruptions: 0,
+  };
+
+  const play = (name: SoundName): void => {
+    sounds.push(name);
+    options.sfx?.play(name);
+  };
+
+  const writeMatrix = (id: number, matrix: THREE.Matrix4): void => {
+    tapes.setMatrixAt(id, matrix);
+    tapes.instanceMatrix.needsUpdate = true;
+  };
+
+  const setPosition = (id: number, base: THREE.Matrix4, position: THREE.Vector3): void => {
+    const matrix = base.clone();
+    matrix.setPosition(position);
+    writeMatrix(id, matrix);
+  };
+
+  const ndc = (x: number, y: number): THREE.Vector2 => new THREE.Vector2(x, y);
+
+  const aim = (x: number, y: number): THREE.Ray => {
+    camera.updateMatrixWorld(true);
+    raycaster.setFromCamera(ndc(x, y), camera);
+    return raycaster.ray.clone();
+  };
+
+  /**
+   * Rest height for a desk drop: the approved build stacks a tape on top of any
+   * tape whose footprint it overlaps (`interaction.gd:250-260`), so a drop onto
+   * the pile rests on it instead of sinking through.
+   */
+  const deskRest = (point: THREE.Vector3, skip: number): number => {
+    let top = (desk ? desk.centre.y : 0.82) + TAPE_H / 2 + 0.001;
+    const matrix = new THREE.Matrix4();
+    const other = new THREE.Vector3();
+    for (let id = 0; id < tapes.count; id += 1) {
+      if (id === skip) continue;
+      tapes.getMatrixAt(id, matrix);
+      const scale = matrix.elements[0] ** 2 + matrix.elements[1] ** 2 + matrix.elements[2] ** 2;
+      if (scale < 1e-12) continue;
+      other.setFromMatrixPosition(matrix);
+      if (Math.abs(other.x - point.x) < TAPE_W * 0.6 && Math.abs(other.z - point.z) < TAPE_D * 0.6) {
+        top = Math.max(top, other.y + TAPE_H / 2);
+      }
+    }
+    return top;
+  };
+
+  const overDesk = (point: THREE.Vector3): boolean => {
+    if (!desk) return false;
+    // `interaction.gd:244`: inside the desk footprint and below 1.6 m.
+    return (
+      Math.abs(point.x - desk.centre.x) < desk.half.x &&
+      Math.abs(point.z - desk.centre.z) < desk.half.z &&
+      point.y < 1.6
+    );
+  };
+
+  const dropTarget = (point: THREE.Vector3): DropResult => {
+    const at: [number, number, number] = [point.x, point.y, point.z];
+    for (const row of rows) {
+      // The row channel, inflated by half a tape, is what a drop tests against.
+      const channel = rowChannel(row);
+      if (
+        point.x < channel.min.x ||
+        point.x > channel.max.x ||
+        point.y < channel.min.y ||
+        point.y > channel.max.y ||
+        point.z < channel.min.z ||
+        point.z > channel.max.z
+      ) {
+        continue;
+      }
+      const hit = nearestSlot(point, [row], (r, s) => isSlotFree(r, s, from));
+      if (hit) return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
+    }
+    if (overDesk(point)) return { kind: 'desk', point: at };
+    return { kind: 'return', point: at };
+  };
+
+  const beginDrag = (x: number, y: number): boolean => {
+    if (drag.phase !== 'idle') cancelDrag();
+    const id = pickAt(x, y);
+    if (id === null) return false;
+    setHover(null);
+    const base = new THREE.Matrix4();
+    tapes.getMatrixAt(id, base);
+    const origin = new THREE.Vector3().setFromMatrixPosition(base);
+    const ray = aim(x, y);
+    grab = beginGrab(ray, origin, base, origin.y);
+    from = slotOf(origin, rows);
+    drag.phase = 'dragging';
+    drag.tape = id;
+    drag.elapsedMs = 0;
+    drag.progress = 0;
+    drag.yOffset = 0;
+    drag.position = [origin.x, origin.y, origin.z];
+    drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
+    drag.planeY = grab.planeY;
+    drag.drop = null;
+    drag.pose = base.elements.slice();
+    return true;
+  };
+
+  const updateDrag = (x: number, y: number): void => {
+    if (drag.phase !== 'dragging' || !grab || drag.tape === null) return;
+    const ray = aim(x, y);
+    const position = dragPosition(ray, grab);
+    setPosition(drag.tape, grab.base, position);
+    const point = position.clone().sub(grab.offset);
+    drag.position = [position.x, position.y, position.z];
+    drag.grabPoint = [point.x, point.y, point.z];
+  };
+
+  const endDrag = (): DropResult | null => {
+    if (drag.phase !== 'dragging' || !grab || drag.tape === null) return null;
+    const tape = drag.tape;
+    const position = new THREE.Vector3(...(drag.position ?? [0, 0, 0]));
+    const drop = dropTarget(position);
+    drag.drop = drop;
+    options.onDrop?.(drop);
+
+    if (drop.kind === 'return') {
+      // The rule, not the animation: the pose is back before the glide starts,
+      // and the glide only moves the instance on its way to that pose.
+      drag.phase = 'returning';
+      drag.pose = returnPose(grab).elements.slice();
+      settleStart = position.clone();
+      settleDest = returnPose(grab);
+      settleT0 = performance.now();
+      drag.elapsedMs = 0;
+      drag.progress = 0;
+      play('invalid');
+      return drop;
+    }
+
+    if (drop.kind === 'slot') {
+      const world = slotWorld(rows.find((row) => row.index === drop.row)!, drop.slot!);
+      settleDest = new THREE.Matrix4().compose(
+        new THREE.Vector3(world.x, world.y, world.z),
+        new THREE.Quaternion().setFromRotationMatrix(grab.base),
+        new THREE.Vector3(1, 1, 1),
+      );
+    } else {
+      const yaw = deskYaw(new THREE.Euler().setFromRotationMatrix(grab.base, 'YXZ').y);
+      settleDest = new THREE.Matrix4().compose(
+        new THREE.Vector3(position.x, deskRest(position, tape), position.z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+        new THREE.Vector3(1, 1, 1),
+      );
+    }
+    drag.phase = 'settling';
+    settleStart = position.clone();
+    settleT0 = performance.now();
+    drag.elapsedMs = 0;
+    drag.progress = 0;
+    return drop;
+  };
+
+  const cancelDrag = (): void => {
+    const wasSettling = drag.phase === 'settling' || drag.phase === 'returning';
+    if (drag.tape !== null && grab) {
+      writeMatrix(drag.tape, grab.base);
+      drag.pose = grab.base.elements.slice();
+    }
+    if (wasSettling) {
+      interruptions += 1;
+      drag.interruptions = interruptions;
+    }
+    grab = null;
+    from = null;
+    drag.phase = 'idle';
+    drag.tape = null;
+    drag.elapsedMs = 0;
+    drag.progress = 0;
+    drag.yOffset = 0;
+    drag.drop = null;
+  };
+
+  /** One frame of a settle or a return. Driven by `update`, never by a timer. */
+  const advance = (nowMs: number): void => {
+    if (!grab || drag.tape === null) return;
+    const elapsed = nowMs - settleT0;
+    const frame = settleFrame(elapsed);
+    drag.elapsedMs = elapsed;
+    drag.progress = frame.progress;
+    drag.yOffset = frame.y;
+    const destination = new THREE.Vector3().setFromMatrixPosition(settleDest);
+    const position = settleStart.clone().lerp(destination, frame.eased);
+    position.y = destination.y + frame.y;
+    drag.position = [position.x, position.y, position.z];
+    if (frame.phase === 'done') {
+      writeMatrix(drag.tape, settleDest);
+      drag.pose = settleDest.elements.slice();
+      if (drag.phase === 'settling') play('tuck');
+      drag.phase = 'idle';
+      drag.tape = null;
+      grab = null;
+      from = null;
+      return;
+    }
+    setPosition(drag.tape, settleDest, position);
+  };
+
   const pickAt = (x: number, y: number): number | null => {
     if (proxiesAt < 0) refresh();
     pointer = new THREE.Vector2(x, y);
@@ -186,25 +499,44 @@ export function installInteraction(options: InteractionOptions): Interaction {
     options.onHover?.(id);
   };
 
-  const onPointerMove = (event: PointerEvent): void => {
+  const pointerNdc = (event: PointerEvent): [number, number] => {
     const rect = dom.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    // Read the rect on every event: a window resize mid-drag must not leave the
+    // drag mapped through the old viewport.
+    return [
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    ];
+  };
+
+  const onPointerMove = (event: PointerEvent): void => {
+    const [x, y] = pointerNdc(event);
+    if (drag.phase === 'dragging') {
+      updateDrag(x, y);
+      return;
+    }
     if (proxiesAt < 0 || performance.now() - proxiesAt > 250) refresh();
     setHover(pickAt(x, y));
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    const rect = dom.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    const [x, y] = pointerNdc(event);
     options.onPick?.(pickAt(x, y));
+    beginDrag(x, y);
   };
 
-  const onPointerLeave = (): void => setHover(null);
+  const onPointerUp = (): void => {
+    if (drag.phase === 'dragging') endDrag();
+  };
+
+  const onPointerLeave = (): void => {
+    setHover(null);
+    if (drag.phase === 'dragging') endDrag();
+  };
 
   dom.addEventListener('pointermove', onPointerMove);
   dom.addEventListener('pointerdown', onPointerDown);
+  dom.addEventListener('pointerup', onPointerUp);
   dom.addEventListener('pointerleave', onPointerLeave);
 
   return {
@@ -213,7 +545,24 @@ export function installInteraction(options: InteractionOptions): Interaction {
       setHover(pickAt(x, y));
     },
     pickAt,
+    beginDrag,
+    updateDrag,
+    endDrag,
+    cancelDrag,
+    dragState: () => ({
+      ...drag,
+      position: drag.position ? ([...drag.position] as [number, number, number]) : null,
+      grabPoint: drag.grabPoint ? ([...drag.grabPoint] as [number, number, number]) : null,
+      planeY: drag.planeY,
+      pose: drag.pose ? [...drag.pose] : null,
+      sounds: [...sounds],
+    }),
     update: (nowMs) => {
+      if (drag.phase === 'settling' || drag.phase === 'returning') {
+        advance(nowMs);
+        return;
+      }
+      if (drag.phase === 'dragging') return;
       if (hoveredId === null || reducedMotion) return;
       const offset = nudgeOffset(hoverProgress(nowMs - hoverStart));
       writes += 1;
@@ -232,6 +581,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     dispose: () => {
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerdown', onPointerDown);
+      dom.removeEventListener('pointerup', onPointerUp);
       dom.removeEventListener('pointerleave', onPointerLeave);
     },
   };

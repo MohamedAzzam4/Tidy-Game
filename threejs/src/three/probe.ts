@@ -3,13 +3,15 @@ import { InkPass } from './ink';
 import { applyToneMapping, createLightingRig } from './lighting';
 import { buildRoomScene } from './room';
 import { CassettePools } from './cassettes';
-import { installInteraction } from './interaction';
+import { installInteraction, type DragState, type DropResult } from './interaction';
+import { createSfx } from '../audio/sfx';
 import { applyPreset } from './cameras';
 import { installDebug } from './debug';
 import { GAME_COLORS, SHELL, buildAtlas, loadAtlas, shellColor, shellForColorId } from './materials';
 import {
   DIAGNOSTIC_CAMERAS,
   ROWS,
+  SURFACES,
   SLOT_PITCH,
   SLOTS_PER_ROW,
   TAPE_D,
@@ -76,6 +78,26 @@ export interface ProbeHandle {
   hoverAt(x: number, y: number): number | null;
   hovered(): number | null;
   nudge(): { hovered: number | null; writes: number; lastLift: number; lastScale: number; reducedMotion: boolean };
+  /** T2.3 drag lifecycle, driven from the pointer or straight from a test. */
+  beginDrag(x: number, y: number): boolean;
+  updateDrag(x: number, y: number): void;
+  endDrag(): DropResult | null;
+  cancelDrag(): void;
+  drag(): DragState;
+  /** One instance matrix straight off the mesh. */
+  tapeMatrix(index: number): number[];
+  /** The aim ray at a pointer position, for independent geometry checks. */
+  rayAt(x: number, y: number): { origin: [number, number, number]; direction: [number, number, number] };
+  /** World point to NDC, so a test can aim at a slot without guessing pixels. */
+  project(x: number, y: number, z: number): [number, number];
+  /** The layout's rows, so a test can pick a visible one instead of guessing. */
+  rows(): Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
+  /** A slot's world centre. */
+  slotPoint(row: number, slot: number): [number, number, number] | null;
+  /** Client pixels to NDC through the current canvas rect. */
+  toNdc(clientX: number, clientY: number): [number, number];
+  /** Park a slot's tape and mark the slot free, for a seating test. */
+  vacateSlot(row: number, slot: number): number;
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
@@ -242,11 +264,20 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   // index is tape id in this scene, so the rule is a range check.
   const STACK_FIRST = ROWS.length * SLOTS_PER_ROW;
   const STACK_LAST = STACK_FIRST + stackLayers - 1;
+  // T2.3: slots the drag may seat into. The probe fills every slot, so only a
+  // slot a test has vacated is free - plus the held tape's own slot, which is
+  // always free to it.
+  const vacated = new Set<string>();
+  const slotKey = (row: number, slot: number): string => `${row}:${slot}`;
   const interaction = installInteraction({
     camera,
     dom: renderer.domElement,
     tapes,
     isLoaded: (id) => id >= STACK_FIRST && id < STACK_LAST,
+    sfx: createSfx(),
+    desk: { centre: SURFACES[0].centre, half: { x: SURFACES[0].half.x, z: SURFACES[0].half.z } },
+    isSlotFree: (row, slot, from) =>
+      (from !== null && from.row === row && from.slot === slot) || vacated.has(slotKey(row, slot)),
   });
   // Mask scene: tapes as flat white, no tint, no shading, so `1 - mask` is a
   // clean 0/1 tape footprint for the line pass to dilate.
@@ -897,6 +928,55 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     },
     hovered: () => interaction.hovered(),
     nudge: () => interaction.stats(),
+    beginDrag: (x: number, y: number) => interaction.beginDrag(x, y),
+    updateDrag: (x: number, y: number) => interaction.updateDrag(x, y),
+    endDrag: () => interaction.endDrag(),
+    cancelDrag: () => interaction.cancelDrag(),
+    drag: () => interaction.dragState(),
+    tapeMatrix: (index: number) => {
+      const matrix = new THREE.Matrix4();
+      tapes.getMatrixAt(index, matrix);
+      return matrix.elements.slice();
+    },
+    rayAt: (x: number, y: number) => {
+      camera.updateMatrixWorld(true);
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+      return {
+        origin: raycaster.ray.origin.toArray() as [number, number, number],
+        direction: raycaster.ray.direction.toArray() as [number, number, number],
+      };
+    },
+    project: (x: number, y: number, z: number) => {
+      camera.updateMatrixWorld(true);
+      const point = new THREE.Vector3(x, y, z).project(camera);
+      return [point.x, point.y];
+    },
+    rows: () => ROWS.map((row) => ({ index: row.index, wall: row.wall, x: row.x, y: row.y, z0: row.z0 })),
+    slotPoint: (row: number, slot: number) => {
+      const found = ROWS.find((entry) => entry.index === row);
+      if (!found) return null;
+      const world = slotWorld(found, slot);
+      return [world.x, world.y, world.z];
+    },
+    toNdc: (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      return [
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1,
+      ];
+    },
+    vacateSlot: (row: number, slot: number) => {
+      const index = row * SLOTS_PER_ROW + slot;
+      const parked = new THREE.Matrix4().compose(
+        new THREE.Vector3(0, -10, 0),
+        new THREE.Quaternion(),
+        new THREE.Vector3(0, 0, 0),
+      );
+      pools.writeMatrix(index, parked);
+      vacated.add(slotKey(row, slot));
+      return index;
+    },
     meanColor,
     inkStrength: () => ink.strength,
     tapeSample,
