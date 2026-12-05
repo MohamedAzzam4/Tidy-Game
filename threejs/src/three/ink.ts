@@ -16,6 +16,7 @@ export interface InkOptions {
   edgeLow?: number;
   edgeHigh?: number;
   exposure?: number;
+  background?: string;
 }
 
 /** A raw display-space (sRGB) colour, never converted to the linear working space. */
@@ -68,6 +69,7 @@ export class InkPass {
   private quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
   private size = new THREE.Vector2(1, 1);
+  private readonly background: THREE.Color;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -76,6 +78,7 @@ export class InkPass {
     options: InkOptions = {},
   ) {
     this.size.set(width, height);
+    this.background = new THREE.Color(options.background ?? '#e8d6b4');
     this.sceneTarget = new THREE.WebGLRenderTarget(width, height, {
       depthBuffer: true,
       depthTexture: new THREE.DepthTexture(width, height),
@@ -88,6 +91,7 @@ export class InkPass {
     this.gradeMaterial = new THREE.ShaderMaterial({
       uniforms: {
         tScene: { value: this.sceneTarget.texture },
+        tSceneDepth: { value: this.sceneTarget.depthTexture },
         exposure: { value: options.exposure ?? 0.8 },
         gradeSaturation: { value: options.gradeSaturation ?? 1.02 },
         gradeContrast: { value: options.gradeContrast ?? 1.08 },
@@ -95,6 +99,7 @@ export class InkPass {
       vertexShader: VERTEX,
       fragmentShader: /* glsl */ `
         uniform sampler2D tScene;
+        uniform sampler2D tSceneDepth;
         uniform float exposure;
         uniform float gradeSaturation;
         uniform float gradeContrast;
@@ -132,13 +137,17 @@ export class InkPass {
 
         void main() {
           vec4 scene = texture2D(tScene, vUv);
+          float sceneDepth = texture2D(tSceneDepth, vUv).x;
           // Printed art carries alpha 1 and is already the display colour.
-          vec3 display = scene.a > 0.5 ? scene.rgb : toSRGB(acesFilmic(scene.rgb));
+          // The cleared background also carries alpha 1 but sits at the far
+          // plane, so depth separates it from real printed art.
+          bool art = scene.a > 0.5 && sceneDepth < 0.9999;
+          vec3 display = art ? scene.rgb : toSRGB(acesFilmic(scene.rgb));
           // Grade in display space: a linear-space contrast clamps every
           // channel below 0.037 to zero and crushes #2C1B15 to black.
           vec3 graded = mix(vec3(lum(display)), display, gradeSaturation);
           graded = clamp((graded - 0.5) * gradeContrast + 0.5, 0.0, 1.0);
-          gl_FragColor = vec4(scene.a > 0.5 ? display : graded, scene.a);
+          gl_FragColor = vec4(art ? display : graded, art ? 1.0 : 0.0);
         }
       `,
     });
@@ -295,8 +304,10 @@ export class InkPass {
     scene.overrideMaterial = null;
     normalMaterial.dispose();
 
+    // The background is cleared at alpha 1 like printed art, so the grade
+    // pass tells them apart by depth: background sits at the far plane.
     renderer.setRenderTarget(this.sceneTarget);
-    renderer.setClearColor(0x000000, 1);
+    renderer.setClearColor(this.background, 1);
     renderer.clear();
     renderer.render(scene, camera);
 

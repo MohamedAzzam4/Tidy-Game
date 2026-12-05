@@ -69,14 +69,61 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#e8d6b4');
+  // No scene.background: the ink pass clears the scene target with the room
+  // colour at alpha 0, so the background is tone-mapped like every surface.
+  scene.background = null;
   const tapeScene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.02, 60);
 
-  const sun = new THREE.DirectionalLight('#ffd9a0', 3.2);
-  sun.position.set(-2.2, 3.4, 2.4);
+  // Lighting rig ported from room.gd:246-292 (the approved build), one
+  // shadowed sun plus the fill lights that keep shelf interiors readable.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const sun = new THREE.DirectionalLight('#ffeecb', 3.0);
+  sun.position.set(1.64, 6.16, -7.71); // Godot rotation (-38, 168, 0)
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  // The ortho frustum must cover the whole room projected along the light, or
+  // its edge shows up as a hard shadow boundary across a wall.
+  sun.shadow.camera.left = -8;
+  sun.shadow.camera.right = 8;
+  sun.shadow.camera.top = 8;
+  sun.shadow.camera.bottom = -8;
+  sun.shadow.camera.near = 0.5;
+  sun.shadow.camera.far = 30;
+  sun.shadow.bias = -0.0004; // Godot shadow_bias 0.04
+  sun.shadow.normalBias = 0.02; // Godot shadow_normal_bias 2.5, in metres here
   scene.add(sun);
-  scene.add(new THREE.AmbientLight('#c08a3e', 1.35));
+
+  const sky = new THREE.DirectionalLight('#dfd4c4', 0.9);
+  sky.position.set(-2.0, 5.0, -6.0);
+  scene.add(sky);
+
+  const cool = new THREE.DirectionalLight('#a8bcd6', 0.7);
+  cool.position.set(-4.0, 2.5, 3.0);
+  scene.add(cool);
+
+  const bounce = new THREE.DirectionalLight('#ffc79a', 0.5);
+  bounce.position.set(0.5, -3.0, 1.5);
+  scene.add(bounce);
+
+  const shelfFill = new THREE.PointLight('#ffd9b0', 4.0, 3.6, 2);
+  shelfFill.position.set(-3.0, 1.5, -1.1);
+  scene.add(shelfFill);
+
+  const shelfFillRight = new THREE.PointLight('#ffd9b0', 3.2, 3.2, 2);
+  shelfFillRight.position.set(2.6, 1.6, -2.6);
+  scene.add(shelfFillRight);
+
+  const tableFill = new THREE.PointLight('#ffe3bd', 4.5, 3.2, 2);
+  tableFill.position.set(-1.35, 1.75, -1.05);
+  scene.add(tableFill);
+
+  // Low warm ambient so no surface reads near black. The approved build gets
+  // its brightness on the back wall from the window itself, which this probe
+  // does not have yet (T1.6); until then the ambient carries it.
+  scene.add(new THREE.AmbientLight('#e8d6b4', 0.42));
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
   floor.rotation.x = -Math.PI / 2;
@@ -184,7 +231,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   maskTapes.instanceColor = null;
   tapeScene.add(maskTapes);
 
-  const ink = new InkPass(renderer, window.innerWidth, window.innerHeight);
+  const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#e8d6b4' });
 
   const setCamera = (name: string): void => {
     const preset = DIAGNOSTIC_CAMERAS.find((entry) => entry.name === name) ?? DIAGNOSTIC_CAMERAS[0];
