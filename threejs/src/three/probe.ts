@@ -80,7 +80,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const sun = new THREE.DirectionalLight('#ffeecb', 3.0);
+  const sun = new THREE.DirectionalLight('#ffeecb', 2.35);
   sun.position.set(1.64, 6.16, -7.71); // Godot rotation (-38, 168, 0)
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -96,15 +96,22 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   sun.shadow.normalBias = 0.02; // Godot shadow_normal_bias 2.5, in metres here
   scene.add(sun);
 
-  const sky = new THREE.DirectionalLight('#dfd4c4', 0.9);
+  const sky = new THREE.DirectionalLight('#dfd4c4', 1.7);
   sky.position.set(-2.0, 5.0, -6.0);
   scene.add(sky);
+
+  // Room-side warm fill: the back wall faces +z and nothing else in the rig
+  // reaches it until the window exists (T1.6). Without this the wall reads far
+  // darker than the approved render and the sun's pool looks like a spotlight.
+  const roomFill = new THREE.DirectionalLight('#ffe9c9', 0.62);
+  roomFill.position.set(-0.5, 2.6, 4.0);
+  scene.add(roomFill);
 
   const cool = new THREE.DirectionalLight('#a8bcd6', 0.7);
   cool.position.set(-4.0, 2.5, 3.0);
   scene.add(cool);
 
-  const bounce = new THREE.DirectionalLight('#ffc79a', 0.5);
+  const bounce = new THREE.DirectionalLight('#ffc79a', 0.3);
   bounce.position.set(0.5, -3.0, 1.5);
   scene.add(bounce);
 
@@ -116,14 +123,14 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   shelfFillRight.position.set(2.6, 1.6, -2.6);
   scene.add(shelfFillRight);
 
-  const tableFill = new THREE.PointLight('#ffe3bd', 4.5, 3.2, 2);
+  const tableFill = new THREE.PointLight('#ffe3bd', 1.3, 3.2, 2);
   tableFill.position.set(-1.35, 1.75, -1.05);
   scene.add(tableFill);
 
   // Low warm ambient so no surface reads near black. The approved build gets
   // its brightness on the back wall from the window itself, which this probe
   // does not have yet (T1.6); until then the ambient carries it.
-  scene.add(new THREE.AmbientLight('#e8d6b4', 0.42));
+  scene.add(new THREE.AmbientLight('#e8d6b4', 0.55));
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
   floor.rotation.x = -Math.PI / 2;
