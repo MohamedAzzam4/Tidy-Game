@@ -19,6 +19,7 @@ type Probe = {
   setCamera: (name: string) => void;
   setInkStrength: (value: number) => void;
   inkStrength: () => number;
+  setExposure: (value: number) => void;
   inkStats: () => {
     darkest: [number, number, number];
     inkLikePixels: number;
@@ -173,6 +174,32 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
   expect(silhouette.left.worst, 'no ink on the tape silhouette (left edge)').toBeGreaterThan(2);
   expect(silhouette.right.worst, 'no ink on the tape silhouette (right edge)').toBeGreaterThan(2);
 
+  // The line exists and is continuous: pixels at the ink colour that are not
+  // printed art on a label. Before this pass it was 0 at the shipped strength.
+  for (const camera of CAMERAS) {
+    const linePixels = shots[camera].stats.inkExactPixels - shots[camera].labelInk.count;
+    expect(linePixels, `drawn line pixels at ${camera}`).toBeGreaterThan(300);
+  }
+
+  // ACES is live: halving the exposure must change the frame. Before the
+  // pipeline carried a tone curve this changed 0 of 1,024,000 pixels.
+  const exposureAb = await page.evaluate(() => {
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    probe.setCamera('01_room');
+    const before = probe.paletteSample()[0].rgb;
+    probe.setExposure(0.4);
+    const after = probe.paletteSample()[0].rgb;
+    probe.setExposure(0.8);
+    const restored = probe.paletteSample()[0].rgb;
+    return { before, after, restored };
+  });
+  const exposureDelta = Math.max(
+    Math.abs(exposureAb.before[0] - exposureAb.after[0]),
+    Math.abs(exposureAb.before[1] - exposureAb.after[1]),
+    Math.abs(exposureAb.before[2] - exposureAb.after[2]),
+  );
+  expect(exposureDelta, 'ACES exposure is live (0.80 vs 0.40 changes the frame)').toBeGreaterThan(8);
+
   // T-PALETTE: the eight shells, sampled from rendered pixels through the
   // shipping pipeline, are pairwise >= 8 apart.
   const palette = await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.paletteSample());
@@ -223,7 +250,8 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
   }
   const legibility = Object.fromEntries(CAMERAS.map((camera) => [camera, shots[camera].legibility]));
 
-  const dir = path.resolve('tests/visual/shots/t1.2');
+  const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
+  const dir = path.resolve(`tests/visual/shots/t1.2/${viewport.width}x${viewport.height}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const camera of CAMERAS) {
     await page.evaluate((name: string) => (window as unknown as { __probe: Probe }).__probe.setCamera(name), camera);
@@ -238,6 +266,7 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     silhouette,
     palette,
     paletteMinDeltaE2000: minPair,
+    exposureAb,
     gradeOnly: { inkExactPixels: gradeOnly.stats.inkExactPixels, artPixels: gradeOnly.art.count, cherry: cherry.rgb },
     legibility,
     errors,

@@ -268,6 +268,10 @@ export class InkPass {
     this.lineMaterial.uniforms.strength.value = value;
   }
 
+  setExposure(value: number): void {
+    this.gradeMaterial.uniforms.exposure.value = value;
+  }
+
   get strength(): number {
     return this.lineMaterial.uniforms.strength.value as number;
   }

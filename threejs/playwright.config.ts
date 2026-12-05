@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 60_000,
+  timeout: 120_000,
   fullyParallel: false,
   reporter: [['list']],
   use: {
@@ -22,6 +22,6 @@ export default defineConfig({
     command: 'npm run dev',
     url: 'http://localhost:3100',
     reuseExistingServer: false,
-    timeout: 60_000,
+    timeout: 120_000,
   },
 });

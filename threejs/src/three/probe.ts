@@ -38,6 +38,7 @@ export interface ProbeHandle {
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
+  setExposure(value: number): void;
   debugScene(): { boards: number; tapes: number; tags: number; tail: number[][]; board0: number[] };
   readPixels(step?: number): { width: number; height: number; data: number[] };
   inkStats(): {
@@ -432,21 +433,28 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       Math.abs(buffer[i + 2] - target[2]) <= tol;
     let count = 0;
     let first: [number, number] | null = null;
-    for (let y = 2; y < height - 2; y += 1) {
-      for (let x = 2; x < width - 2; x += 1) {
-        const i = (y * width + x) * 4;
-        if (!near(i, ink, tolerance)) continue;
-        let creamNear = false;
-        for (let dy = -2; dy <= 2 && !creamNear; dy += 1) {
-          for (let dx = -2; dx <= 2; dx += 1) {
-            const j = ((y + dy) * width + (x + dx)) * 4;
-            if (near(j, cream, 6)) { creamNear = true; break; }
-          }
-        }
-        if (!creamNear) continue;
-        count += 1;
-        if (!first) first = [x, y];
+    // Two passes: collect ink-exact pixels first (few thousand), then check
+    // only their neighbourhoods. A full 5x5 scan of every pixel is too slow at
+    // 1080p to finish inside a test timeout.
+    const hits: number[] = [];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (near((y * width + x) * 4, ink, tolerance)) hits.push(y * width + x);
       }
+    }
+    for (const index of hits) {
+      const x = index % width;
+      const y = (index - x) / width;
+      if (x < 2 || y < 2 || x >= width - 2 || y >= height - 2) continue;
+      let creamNear = false;
+      for (let dy = -2; dy <= 2 && !creamNear; dy += 1) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          if (near(((y + dy) * width + (x + dx)) * 4, cream, 6)) { creamNear = true; break; }
+        }
+      }
+      if (!creamNear) continue;
+      count += 1;
+      if (!first) first = [x, y];
     }
     const rect = first
       ? { x: Math.max(0, first[0] - 6), y: Math.max(0, first[1] - 6), w: 13, h: 13 }
@@ -491,12 +499,21 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     };
   };
 
+  const onResize = (): void => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    ink.setSize(window.innerWidth, window.innerHeight);
+  };
+  window.addEventListener('resize', onResize);
+
   renderer.setAnimationLoop(() => renderFrame());
 
   const handle: ProbeHandle = {
     cameras: DIAGNOSTIC_CAMERAS.map((entry) => entry.name),
     setCamera,
     setInkStrength: (value: number) => ink.setStrength(value),
+    setExposure: (value: number) => ink.setExposure(value),
     legibility,
     paletteSample,
     labelInkStats,
