@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
-import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, toonMaterial } from './materials';
+import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, shellForColorId, toonMaterial } from './materials';
 import {
   BAYS,
   BOARD_TOP,
@@ -29,6 +29,20 @@ export interface Legibility {
   rect: { x: number; y: number; w: number; h: number };
 }
 
+/**
+ * One lit tape face measured from rendered pixels. The shell is the instance
+ * colour the tape was given; `rect` is where its centre landed on screen, so a
+ * reader can reproduce the sample; `flatness` is the largest channel spread
+ * inside the 3x3 window, which catches an edge or an occluder.
+ */
+export interface TapeSample {
+  shell: string;
+  rect: { x: number; y: number; w: number; h: number };
+  rgb: [number, number, number];
+  pxHeight: number;
+  flatness: number;
+}
+
 export interface ProbeHandle {
   cameras: string[];
   setCamera(name: string): void;
@@ -36,6 +50,7 @@ export interface ProbeHandle {
   legibility(cameraName: string): Legibility;
   readingDistance(): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
+  tapeSample(cameraName?: string): TapeSample[];
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
@@ -260,7 +275,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       scale,
     );
     tapes.setMatrixAt(index, matrix);
-    tapes.setColorAt(index, shellColor((layer + 2) % 8));
+    tapes.setColorAt(index, shellForColorId((layer + 2) % 8));
     index += 1;
   }
   for (let i = 0; i < standing; i += 1) {
@@ -270,7 +285,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       scale,
     );
     tapes.setMatrixAt(index, matrix);
-    tapes.setColorAt(index, shellColor((i + 5) % 8));
+    tapes.setColorAt(index, shellForColorId((i + 5) % 8));
     index += 1;
   }
 
@@ -366,6 +381,74 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
         h: Math.round(Math.max(...ys) - Math.min(...ys)),
       },
     };
+  };
+
+  /**
+   * The eight gameplay shells as they actually render: for each shell, the
+   * largest on-screen tape face carrying it, sampled at the face centre.
+   *
+   * T-PALETTE and T-LIGHT must measure lit surfaces, not a ShaderMaterial card
+   * that emits `uColor` - a gate that measures the colour you typed is not
+   * measuring the render. This projects real tape instances instead, so the
+   * number that comes back has been through the rig, the tone curve and the
+   * grade exactly like the picture.
+   */
+  const tapeSample = (cameraName?: string): TapeSample[] => {
+    if (cameraName) setCamera(cameraName);
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const scaleX = width / window.innerWidth;
+    const scaleY = height / window.innerHeight;
+    const m = new THREE.Matrix4();
+    const colour = new THREE.Color();
+    const centre = new THREE.Vector3();
+    const top = new THREE.Vector3();
+    const bottom = new THREE.Vector3();
+    const best = new Map<string, TapeSample>();
+    for (let i = 0; i < tapes.count; i += 1) {
+      tapes.getMatrixAt(i, m);
+      centre.setFromMatrixPosition(m);
+      tapes.getColorAt(i, colour);
+      const shell = `#${colour.getHexString()}`;
+      const at = centre.clone().project(camera);
+      if (at.z > 1) continue;
+      top.copy(centre).add(new THREE.Vector3(0, TAPE_W / 2, 0)).project(camera);
+      bottom.copy(centre).add(new THREE.Vector3(0, -TAPE_W / 2, 0)).project(camera);
+      const pxHeight = Math.abs(top.y - bottom.y) * 0.5 * height;
+      if (pxHeight < 8) continue;
+      const px = Math.round((at.x * 0.5 + 0.5) * window.innerWidth * scaleX);
+      const py = Math.round((-at.y * 0.5 + 0.5) * window.innerHeight * scaleY);
+      if (px < 4 || py < 4 || px >= width - 4 || py >= height - 4) continue;
+      let sum = [0, 0, 0];
+      let lo = [255, 255, 255];
+      let hi = [0, 0, 0];
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const i4 = ((height - 1 - (py + dy)) * width + (px + dx)) * 4;
+          for (let c = 0; c < 3; c += 1) {
+            sum[c] += buffer[i4 + c];
+            lo[c] = Math.min(lo[c], buffer[i4 + c]);
+            hi[c] = Math.max(hi[c], buffer[i4 + c]);
+          }
+        }
+      }
+      const flatness = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+      if (flatness > 4) continue;
+      const previous = best.get(shell);
+      if (previous && previous.pxHeight >= pxHeight) continue;
+      best.set(shell, {
+        shell,
+        rect: { x: px, y: py, w: 3, h: 3 },
+        rgb: [Math.round(sum[0] / 9), Math.round(sum[1] / 9), Math.round(sum[2] / 9)] as [number, number, number],
+        pxHeight: Math.round(pxHeight * 10) / 10,
+        flatness,
+      });
+    }
+    return [...best.values()];
   };
 
   const debugScene = () => {
@@ -701,6 +784,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     labelInkStats,
     meanColor,
     inkStrength: () => ink.strength,
+    tapeSample,
     debugScene,
     readPixels,
     inkStats,

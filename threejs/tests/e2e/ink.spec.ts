@@ -40,6 +40,13 @@ type Probe = {
   };
   readingDistance: () => { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   paletteSample: () => { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
+  tapeSample: (camera?: string) => {
+    shell: string;
+    rect: { x: number; y: number; w: number; h: number };
+    rgb: [number, number, number];
+    pxHeight: number;
+    flatness: number;
+  }[];
   labelInkStats: (tolerance?: number) => { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor: (rect: { x: number; y: number; w: number; h: number }) => { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
 };
@@ -254,6 +261,18 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
   );
   const legibility = Object.fromEntries(CAMERAS.map((camera) => [camera, shots[camera].legibility]));
 
+  // Every gameplay shell must render on a real lit tape face. The probe's desk
+  // stack used to pass a colour id straight to `shellColor`, which takes a
+  // group id, so it silently rendered shells 0 and 1 only and the other six
+  // shells existed nowhere on the desk.
+  const tapeSamples = await page.evaluate(
+    () => (window as unknown as { __probe: Probe }).__probe.tapeSample('02_pile'),
+  );
+  expect(
+    tapeSamples.length,
+    `eight gameplay shells on lit tape faces (${JSON.stringify(tapeSamples.map((s) => [s.shell, s.rgb]))})`,
+  ).toBe(8);
+
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
   const dir = path.resolve(`tests/visual/shots/t1.2/${viewport.width}x${viewport.height}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -274,6 +293,7 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     reading,
     gradeOnly: { inkExactPixels: gradeOnly.stats.inkExactPixels, artPixels: gradeOnly.art.count, cherry: cherry.rgb },
     legibility,
+    tapeSamples,
     errors,
   };
   fs.writeFileSync(path.join(dir, 'measurements.json'), JSON.stringify(measurements, null, 2));

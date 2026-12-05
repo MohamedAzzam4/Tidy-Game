@@ -24,8 +24,18 @@ export const INK = {
  * a colour id share a shell: a colour unit is four symbols, one shell.
  */
 export function shellColor(group: number): THREE.Color {
-  const colorId = Math.floor(group / 4) % GAME_COLORS.length;
-  return new THREE.Color(SHELL[GAME_COLORS[colorId]]);
+  return shellForColorId(Math.floor(group / 4) % GAME_COLORS.length);
+}
+
+/**
+ * Shell colour for a gameplay colour id (0..7, `GAME_COLORS` order).
+ *
+ * Use this, not `shellColor(id)`: `shellColor` takes a *group* id, so passing
+ * a colour id 0..7 silently collapses to colour ids 0 and 1 (floor(id / 4)).
+ * That is how the probe's desk stack came to show two shells out of eight.
+ */
+export function shellForColorId(colorId: number): THREE.Color {
+  return new THREE.Color(SHELL[GAME_COLORS[colorId % GAME_COLORS.length]]);
 }
 
 /** Three-band gradient map: shade floor, mid, lit (`toon.gdshader` 0.48 / 0.52). */
