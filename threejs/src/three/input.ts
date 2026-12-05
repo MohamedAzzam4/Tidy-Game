@@ -84,7 +84,7 @@ export const INPUT_MATRIX: readonly MatrixRow[] = [
   { id: 'walk-locked.wasd', mode: 'walk + locked', action: 'WASD', result: 'walk (collision keeps player in room)', status: 'live' },
   { id: 'walk-locked.escape', mode: 'walk + locked', action: 'Esc', result: 'browser releases lock => free cursor; also cancels drag', status: 'live' },
   { id: 'drag.releaseRow', mode: 'drag (any)', action: 'release over row channel', result: 'seat nearest free slot', status: 'live' },
-  { id: 'drag.releaseElsewhere', mode: 'drag (any)', action: 'release elsewhere', result: 'glide back to prior pose', status: 'live' },
+  { id: 'drag.releaseElsewhere', mode: 'drag (any)', action: 'click on empty air', result: 'nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05)', status: 'live' },
   { id: 'drag.escape', mode: 'drag (any)', action: 'Esc', result: 'cancel: return to prior pose', status: 'live' },
   { id: 'drag.powerExpires', mode: 'drag (any)', action: 'power expires', result: 'no effect on drag', status: 'live' },
   { id: 'bench.r', mode: 'bench', action: 'R on damaged tape', result: 'enter repair (camera glide)', status: 'later', task: 'T3.2' },

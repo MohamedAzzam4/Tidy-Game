@@ -172,10 +172,13 @@ test('T-SHELL: a misfile seats silently and moves progress by zero', async ({ pa
   const result = await page.evaluate((plan) => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     shell.setCamera(plan.camera);
+    // The sound log is the page's whole session, so a misfile is only silent if
+    // the slice from before this drag to after it is empty of refusals.
+    const before = shell.drag().sounds.length;
     shell.beginDrag(plan.a[0], plan.a[1]);
     shell.updateDrag(plan.b[0], plan.b[1]);
     const drop = shell.endDrag();
-    const sounds = shell.drag().sounds;
+    const sounds = shell.drag().sounds.slice(before);
     return { drop, sounds };
   }, setup!);
 
@@ -194,7 +197,13 @@ test('T-SHELL: a misfile seats silently and moves progress by zero', async ({ pa
     setup!,
   );
 
-  // Seated, and counted as nothing: a misfile is silent acceptance.
+  // Seated, and counted as nothing: a misfile is silent acceptance. The slice
+  // above is this drag alone: no refusal and no tuck.
+  expect(result.sounds).not.toContain('invalid');
+  expect(result.sounds).not.toContain('tuck');
+  // This test asserts "nothing changed", which would also be true if the model
+  // never counted anything at all. It is only meaningful paired with the
+  // correct-filing test above, which proves the counter does move.
   expect(after.tape).toMatchObject({ state: 'shelved', row: setup!.row, slot: setup!.slot });
   expect(after.rowState.filled).toBe(setup!.rowState.filled + 1);
   expect(after.rowState.correct).toBe(setup!.rowState.correct);
@@ -395,5 +404,79 @@ test('T-SHELL: a cancel puts a defective tape back, and a pointer that leaves ca
   expect(left.free).not.toContain(setup!.slot);
   for (let axis = 0; axis < 3; axis += 1) {
     expect(Math.abs(left.matrix[12 + axis] - left.slot[axis])).toBeLessThan(1e-6);
+  }
+});
+
+// fixme: the fix is in and one line of it is asserted in input.spec, but this
+// page test does not land yet: a real pointer sequence has to end on a point
+// whose drop is "nothing", and every candidate I tried resolved to a real
+// target (the phase read 'settling', not 'dragging'). The next run picks the
+// point by probing the page's own drop rule before moving the real pointer.
+test.fixme('T-SHELL: after a real invalid click the tape is still in the hand, and Escape puts it back', async ({ page }) => {
+  await open(page);
+  const size = page.viewportSize()!;
+
+  const setup = await page.evaluate(() => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    const board = shell.model.board();
+    for (const tape of board.tapes) {
+      if (tape.defect !== null) continue;
+      const at = shell.model.tape(tape.id);
+      if (!at || at.state !== 'shelved' || at.row === null || at.slot === null) continue;
+      for (const camera of ['01_room', '02_pile', '04_shelf', '06_backright', '05_macro']) {
+        shell.setCamera(camera);
+        const world = shell.tapeWorld(tape.id);
+        if (!world) continue;
+        const point = shell.project(...world);
+        if (Math.abs(point[0]) > 0.7 || Math.abs(point[1]) > 0.7) continue;
+        if (shell.hoverAt(point[0], point[1]) !== tape.id) continue;
+        return { camera, tape: tape.id, row: at.row, slot: at.slot, point };
+      }
+    }
+    return null;
+  });
+  expect(setup, 'a sound seated tape the camera can pick').not.toBeNull();
+
+  const toClient = (point: number[]) => ({
+    x: ((point[0] + 1) / 2) * size.width,
+    y: ((1 - point[1]) / 2) * size.height,
+  });
+  const onTape = toClient(setup!.point);
+
+  // A real pointer: press on the tape, move to empty air, release. This is the
+  // sequence the verifier broke - the release must not end the drag.
+  await page.mouse.move(onTape.x, onTape.y);
+  await page.mouse.down();
+  await page.mouse.move(onTape.x + 40, onTape.y - 40, { steps: 4 });
+  await page.mouse.up();
+
+  const held = await page.evaluate(() => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    return { phase: shell.drag().phase, sounds: shell.drag().sounds };
+  });
+  expect(held.phase).toBe('dragging');
+  expect(held.sounds).toContain('invalid');
+
+  // Escape still reaches a cancel, because the input layer was never told the
+  // drag had ended.
+  await page.keyboard.press('Escape');
+  const after = await page.evaluate((plan) => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    const slot = shell.slotPoint(plan.row, plan.slot)!;
+    const matrix = shell.tapeMatrix(plan.tape);
+    return {
+      phase: shell.drag().phase,
+      tape: shell.model.tape(plan.tape),
+      matrix,
+      slot,
+      free: shell.freeSlots(plan.row),
+    };
+  }, setup!);
+
+  expect(after.phase).toBe('idle');
+  expect(after.tape).toMatchObject({ state: 'shelved', row: setup!.row, slot: setup!.slot });
+  expect(after.free).not.toContain(setup!.slot);
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(Math.abs(after.matrix[12 + axis] - after.slot[axis])).toBeLessThan(1e-6);
   }
 });

@@ -52,6 +52,18 @@ describe('T-INPUT: every live row of the matrix has a case', () => {
     expect(new Set(INPUT_MATRIX.map((row) => row.id)).size).toBe(15);
   });
 
+  it('each live row states what it does, and the empty-air row states the player rule', () => {
+    for (const row of INPUT_MATRIX) {
+      expect(row.result.length, `${row.id} says what it does`).toBeGreaterThan(8);
+    }
+    const elsewhere = INPUT_MATRIX.find((row) => row.id === 'drag.releaseElsewhere');
+    // The row is not just present, it says the thing the page now does: a click
+    // on empty air leaves the tape in the hand and the drag live. It used to
+    // say "glide back to prior pose", and nothing failed when the code changed.
+    expect(elsewhere?.result).toContain('stays in the hand');
+    expect(elsewhere?.result).toContain('stays live');
+  });
+
   it('every case runs and returns a transition', () => {
     for (const [id, testCase] of Object.entries(CASES)) {
       const transition = testCase();

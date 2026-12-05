@@ -213,7 +213,7 @@ keeps that vocabulary and adds rendered-mesh geometry reads.
 | walk + locked | WASD | walk (collision keeps player in room) |
 | walk + locked | Esc | browser releases lock => free cursor; also cancels drag |
 | drag (any) | release over row channel | seat nearest free slot |
-| drag (any) | release elsewhere | glide back to prior pose |
+| drag (any) | click on empty air | nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05) |
 | drag (any) | Esc | cancel: return to prior pose |
 | drag (any) | power expires | no effect on drag |
 | bench | R on damaged tape | enter repair (camera glide) |
