@@ -14,9 +14,45 @@ export const SFX = {
   tuck: { durationMs: 220, fromHz: 1150, toHz: 360, gain: 0.32, q: 0.9 },
   tuckTick: { delayMs: 20, durationMs: 100, fromHz: 2200, toHz: 820, gain: 0.045, q: 2 },
   invalid: { durationMs: 90, fromHz: 120, toHz: 80, gain: 0.09 },
+  /**
+   * Row completion, T2.6. The 2D build's Tiny Chime, unchanged:
+   * `origin/tidy-tapes:src/game/audio.ts` case 'chime' - a 0.22 s 659.25 Hz
+   * (E5) sine with a 0.18 s 987.77 Hz (B5) sine at +0.06 s, gains 0.08 / 0.04.
+   */
+  chime: {
+    durationMs: 240,
+    first: { atMs: 0, durationMs: 220, hz: 659.25, gain: 0.08 },
+    second: { atMs: 60, durationMs: 180, hz: 987.77, gain: 0.04 },
+  },
+  /**
+   * Combo completion, T2.6. The 2D build has no separate combo sound: its one
+   * melodic figure is the cabinet arpeggio (case 'cabinet', C4 E4 G4 C5 at
+   * 0.1 s spacing, 0.42 s triangle notes, gain 0.085). The combo gets that
+   * figure without the 130.81 Hz sine body, which is the only division the 2D
+   * constants support; the cabinet keeps the body and is therefore the fuller
+   * of the two. Recorded in the T2.6 row rather than invented a third time.
+   */
+  arpeggio: {
+    durationMs: 460,
+    stepMs: 100,
+    noteMs: 420,
+    notes: [261.63, 329.63, 392, 523.25],
+    gain: 0.085,
+  },
+  /** Cabinet completion, T2.6: the same four notes plus the 130.81 Hz body. */
+  cabinet: {
+    durationMs: 520,
+    stepMs: 100,
+    noteMs: 420,
+    notes: [261.63, 329.63, 392, 523.25],
+    gain: 0.085,
+    body: { durationMs: 500, hz: 130.81, gain: 0.05 },
+  },
+  /** Pencil ratchet, T2.6: a 0.03 s noise tick, 2600 -> 1400 Hz, gain 0.05. */
+  ratchet: { durationMs: 30, fromHz: 2600, toHz: 1400, gain: 0.05 },
 } as const;
 
-export type SoundName = 'tuck' | 'invalid';
+export type SoundName = 'tuck' | 'invalid' | 'chime' | 'arpeggio' | 'cabinet' | 'ratchet';
 
 /** A rendered buffer plus the facts a test can assert about it. */
 export interface RenderedSound {
@@ -79,16 +115,20 @@ const sweepTone = (
   fromHz: number,
   toHz: number,
   gain: number,
+  startMs = 0,
+  shape: 'sine' | 'triangle' = 'sine',
 ): void => {
+  const start = Math.floor((startMs / 1000) * sampleRate);
   const length = Math.floor((durationMs / 1000) * sampleRate);
   let phase = 0;
   for (let i = 0; i < length; i += 1) {
     const p = i / length;
     const hz = fromHz + (toHz - fromHz) * p;
     phase += (2 * Math.PI * hz) / sampleRate;
-    const index = i;
+    const index = start + i;
     if (index >= samples.length) break;
-    samples[index] += Math.sin(phase) * gain * envelope(i / sampleRate, durationMs / 1000);
+    const wave = shape === 'sine' ? Math.sin(phase) : (2 / Math.PI) * Math.asin(Math.sin(phase));
+    samples[index] += wave * gain * envelope(i / sampleRate, durationMs / 1000);
   }
 };
 
@@ -117,8 +157,38 @@ const measure = (name: SoundName, samples: Float32Array, sampleRate: number): Re
 
 /** Render a sound offline. Deterministic: same name and rate, same samples. */
 export function renderSound(name: SoundName, sampleRate = 48000): RenderedSound {
-  const totalMs = name === 'tuck' ? SFX.tuck.durationMs : SFX.invalid.durationMs;
+  const totalMs =
+    name === 'tuck'
+      ? SFX.tuck.durationMs
+      : name === 'invalid'
+        ? SFX.invalid.durationMs
+        : name === 'chime'
+          ? SFX.chime.durationMs
+          : name === 'arpeggio'
+            ? SFX.arpeggio.durationMs
+            : name === 'cabinet'
+              ? SFX.cabinet.durationMs
+              : SFX.ratchet.durationMs;
   const samples = new Float32Array(Math.ceil((totalMs / 1000) * sampleRate));
+  if (name === 'chime') {
+    sweepTone(samples, sampleRate, SFX.chime.first.durationMs, SFX.chime.first.hz, SFX.chime.first.hz, SFX.chime.first.gain, SFX.chime.first.atMs);
+    sweepTone(samples, sampleRate, SFX.chime.second.durationMs, SFX.chime.second.hz, SFX.chime.second.hz, SFX.chime.second.gain, SFX.chime.second.atMs);
+    return measure(name, samples, sampleRate);
+  }
+  if (name === 'arpeggio' || name === 'cabinet') {
+    const figure = name === 'arpeggio' ? SFX.arpeggio : SFX.cabinet;
+    figure.notes.forEach((hz, index) => {
+      sweepTone(samples, sampleRate, figure.noteMs, hz, hz, figure.gain, index * figure.stepMs, 'triangle');
+    });
+    if (name === 'cabinet') {
+      sweepTone(samples, sampleRate, SFX.cabinet.body.durationMs, SFX.cabinet.body.hz, SFX.cabinet.body.hz, SFX.cabinet.body.gain);
+    }
+    return measure(name, samples, sampleRate);
+  }
+  if (name === 'ratchet') {
+    sweepNoise(samples, sampleRate, 0, SFX.ratchet.durationMs, SFX.ratchet.fromHz, SFX.ratchet.toHz, SFX.ratchet.gain);
+    return measure(name, samples, sampleRate);
+  }
   if (name === 'tuck') {
     sweepNoise(samples, sampleRate, 0, SFX.tuck.durationMs, SFX.tuck.fromHz, SFX.tuck.toHz, SFX.tuck.gain);
     sweepNoise(

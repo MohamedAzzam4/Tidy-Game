@@ -76,3 +76,57 @@ describe('the invalid hint is a 0.09 s low thud, distinct from the tuck', () => 
     expect(rate(invalid)).toBeLessThan(rate(tuck) / 2);
   });
 });
+
+describe('T2.6 milestone sounds', () => {
+  // Constants are the 2D build's (`origin/tidy-tapes:src/game/audio.ts`), so
+  // these assert the envelope the constants produce, not that a name exists.
+  it('the chime is the 2D Tiny Chime: E5 then B5 at +0.06 s, inside 0.24 s', () => {
+    const chime = renderSound('chime');
+    expect(chime.durationMs).toBeCloseTo(SFX.chime.durationMs, 6);
+    expect(chime.onsetMs).toBeLessThan(5);
+    expect(chime.releaseMs).toBeGreaterThan(SFX.chime.first.atMs + SFX.chime.first.durationMs - 20);
+    expect(chime.peak).toBeGreaterThan(0.07);
+    expect(chime.peak).toBeLessThan(0.13);
+  });
+
+  it('the arpeggio is four triangle notes and the cabinet is the same figure with a body under it', () => {
+    const arpeggio = renderSound('arpeggio');
+    const cabinet = renderSound('cabinet');
+    expect(arpeggio.durationMs).toBeCloseTo(SFX.arpeggio.durationMs, 6);
+    expect(cabinet.durationMs).toBeCloseTo(SFX.cabinet.durationMs, 6);
+    // Same notes, same gain: the body is what makes the cabinet fuller. Peak is
+    // the wrong measure for that - the body sums into the notes and can cancel a
+    // fraction of one peak sample - so fullness is compared as energy.
+    expect(SFX.cabinet.notes).toEqual(SFX.arpeggio.notes);
+    const rms = (samples: Float32Array): number => {
+      let sum = 0;
+      for (const value of samples) sum += value * value;
+      return Math.sqrt(sum / samples.length);
+    };
+    expect(rms(cabinet.samples)).toBeGreaterThan(rms(arpeggio.samples));
+    // Both are louder than the row chime, which is the quietest milestone.
+    expect(arpeggio.peak).toBeGreaterThan(renderSound('chime').peak);
+    expect(arpeggio.onsetMs).toBeLessThan(5);
+    expect(cabinet.onsetMs).toBeLessThan(5);
+  });
+
+  it('the ratchet is a short noise tick, distinct from every melodic milestone', () => {
+    const ratchet = renderSound('ratchet');
+    expect(ratchet.durationMs).toBeCloseTo(SFX.ratchet.durationMs, 6);
+    expect(ratchet.peak).toBeGreaterThan(0.02);
+    expect(ratchet.peak).toBeLessThan(0.08);
+    expect(ratchet.durationMs).toBeLessThan(renderSound('chime').durationMs / 4);
+  });
+
+  it('every sound is deterministic and every name renders a different buffer length', () => {
+    const names = ['tuck', 'invalid', 'chime', 'arpeggio', 'cabinet', 'ratchet'] as const;
+    const lengths = new Set<number>();
+    for (const name of names) {
+      const first = renderSound(name);
+      const second = renderSound(name);
+      expect(Array.from(first.samples.slice(0, 64))).toEqual(Array.from(second.samples.slice(0, 64)));
+      lengths.add(first.samples.length);
+    }
+    expect(lengths.size).toBe(names.length);
+  });
+});

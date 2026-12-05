@@ -330,6 +330,21 @@ overall count moves from 28 to 29.
 - **Verify**: T-ROWCOMPLETE, T-MILESTONE: each milestone fires once, has
   distinct audio id and visual class; reload with granted milestones grants
   nothing.
+- **State, 2026-12-05 (checkpoint in progress)**: the model side is already
+  proven and was not built here - `tests/unit/model.spec.ts` covers a row
+  firing once and surviving a return and a refill, a combo once per group, a
+  cabinet once per block, and a fresh model granting nothing. Built in this
+  task so far: the four sounds (`chime` row, `arpeggio` combo, `cabinet`,
+  `ratchet`) with the 2D build's constants and envelope tests, the HUD banner
+  with one class per kind, and the page wiring that plays the sound and shows
+  the banner from `file()`'s milestone list. **Sound naming, decided
+  (2026-12-05, main):** the 2D game has one melodic figure and no separate
+  combo sound, so the combo gets the four-note arpeggio without the 130.81 Hz
+  body and the cabinet keeps the body; the cabinet is the fuller of the two.
+  No third sound was invented to match a name. Still to do: the row ripple
+  (0.045 s stagger, +0.022 m lift, 0.09 up / 0.12 down, `tape_manager.gd:242-245`),
+  reduced-motion variants, and `tests/e2e/rowcomplete.spec.ts` (T-ROWCOMPLETE,
+  T-MILESTONE).
 - **First cabinet ripple (from T2.1, 2026-12-05)**: a right-wall cabinet block
   can cross a shelf level boundary - blocks are four consecutive bays in shelf
   order and the right wall has seven windows per level (see the T2.1 row and

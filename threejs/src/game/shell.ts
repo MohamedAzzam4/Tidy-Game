@@ -149,6 +149,14 @@ export function bootGame(options: ShellOptions): Shell {
     onFile: (id, row, slot) => {
       const outcome = model.file(id, row, slot);
       if (outcome.ok) syncInstance(id);
+      // T2.6: the model decides that a milestone happened; the page only says
+      // so. Each kind has its own sound and its own banner class, and the model
+      // records each one once (model.ts `recordMilestones`), so a row cannot
+      // chime twice however often it is broken and rebuilt.
+      for (const kind of outcome.milestones) {
+        hud.milestone(kind);
+        sfx.play(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : 'cabinet');
+      }
       return outcome.ok;
     },
     onTrayChange: (state) => hud.tray(state, (id) => String(id)),

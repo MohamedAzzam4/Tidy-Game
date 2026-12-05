@@ -9,12 +9,24 @@ import { TRAY_SLOTS, type TrayState } from './tray';
  * reads the slots and the hint, not a colour.
  */
 
+/** The four milestone kinds the model records, `model.ts` `recordMilestones`. */
+export type MilestoneKind = 'row' | 'combo' | 'cabinet' | 'job';
+
 export interface Hud {
   /** Paint the tray's five slots from the rules' state. */
   tray(state: TrayState, label?: (tapeId: number) => string): void;
   /** Show a hint line; null clears it. */
   hint(text: string | null): void;
   hintText(): string | null;
+  /**
+   * Show a milestone banner. Each kind carries its own class, so a test can
+   * tell a row from a combo from a cabinet from the job without reading colour.
+   */
+  milestone(kind: MilestoneKind): void;
+  /** What the banner says right now, or null when none is up. */
+  milestoneText(): string | null;
+  /** The banner's class right now, or null. Distinct per kind. */
+  milestoneClass(): string | null;
   /** The element a header drag starts from. */
   header(): HTMLElement;
   root(): HTMLElement;
@@ -24,10 +36,13 @@ export interface Hud {
 export interface HudOptions {
   /** How long a hint stays up, in ms. */
   hintMs?: number;
+  /** How long a milestone banner stays up, in ms. */
+  bannerMs?: number;
 }
 
 export function installHud(container: HTMLElement, options: HudOptions = {}): Hud {
   const hintMs = options.hintMs ?? 1600;
+  const bannerMs = options.bannerMs ?? 2200;
   const root = document.createElement('div');
   root.id = 'hud';
   root.style.cssText = 'position:absolute;left:50%;bottom:16px;transform:translateX(-50%);font:12px/1.4 system-ui;color:#2C1B15;pointer-events:none;';
@@ -50,6 +65,11 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
     slotEls.push(slot);
   }
 
+  const bannerEl = document.createElement('div');
+  bannerEl.className = 'banner';
+  bannerEl.style.cssText = 'margin-top:8px;text-align:center;min-height:18px;font-weight:600;opacity:0;transition:opacity 140ms linear;';
+  root.append(bannerEl);
+
   const hintEl = document.createElement('div');
   hintEl.className = 'hint';
   hintEl.style.cssText = 'margin-top:6px;text-align:center;min-height:16px;';
@@ -69,6 +89,17 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
       hintTimer = null;
     }
   };
+
+  const MILESTONE_TEXT: Record<MilestoneKind, string> = {
+    row: 'row complete',
+    combo: 'combo complete',
+    cabinet: 'cabinet complete',
+    job: 'job complete',
+  };
+
+  let bannerTimer: number | null = null;
+  let bannerText: string | null = null;
+  let bannerClass: string | null = null;
 
   return {
     tray: (state, label) => {
@@ -90,10 +121,27 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
       }, hintMs);
     },
     hintText: () => text,
+    milestone: (kind) => {
+      if (bannerTimer !== null) clearTimeout(bannerTimer);
+      bannerText = MILESTONE_TEXT[kind];
+      bannerClass = `banner banner-${kind}`;
+      bannerEl.className = bannerClass;
+      bannerEl.textContent = bannerText;
+      bannerEl.style.opacity = '1';
+      bannerTimer = window.setTimeout(() => {
+        bannerEl.style.opacity = '0';
+        bannerText = null;
+        bannerClass = null;
+        bannerTimer = null;
+      }, bannerMs);
+    },
+    milestoneText: () => bannerText,
+    milestoneClass: () => bannerClass,
     header: () => headerEl,
     root: () => root,
     dispose: () => {
       clearHint();
+      if (bannerTimer !== null) clearTimeout(bannerTimer);
       root.remove();
     },
   };
