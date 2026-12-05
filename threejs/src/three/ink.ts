@@ -63,6 +63,7 @@ export class InkPass {
   private sceneTarget: THREE.WebGLRenderTarget;
   private gradeTarget: THREE.WebGLRenderTarget;
   private maskTarget: THREE.WebGLRenderTarget;
+  private normalTarget: THREE.WebGLRenderTarget;
   private quadScene = new THREE.Scene();
   private quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
@@ -82,6 +83,7 @@ export class InkPass {
     });
     this.gradeTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
     this.maskTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: true });
+    this.normalTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
 
     this.gradeMaterial = new THREE.ShaderMaterial({
       uniforms: {
@@ -146,6 +148,7 @@ export class InkPass {
         tGrade: { value: this.gradeTarget.texture },
         tDepth: { value: this.sceneTarget.depthTexture },
         tMask: { value: this.maskTarget.texture },
+        tNormal: { value: this.normalTarget.texture },
         texel: { value: new THREE.Vector2(1 / width, 1 / height) },
         inkColor: { value: displayColor(options.ink ?? INK.line) },
         thickness: { value: options.thickness ?? 1.3 },
@@ -154,14 +157,26 @@ export class InkPass {
         depthContrast: { value: options.depthContrast ?? 1.14 },
         lumGateLo: { value: options.lumGateLo ?? 0.02 },
         lumGateHi: { value: options.lumGateHi ?? 0.26 },
+        // Thresholds are tuned against the linearised depth below, not against
+        // raw non-linear depth: `edgeLow/High` act on 1/z, which is what the
+        // approved shader's depth term effectively measures.
         edgeLow: { value: options.edgeLow ?? 0.000004 },
         edgeHigh: { value: options.edgeHigh ?? 0.00012 },
+        // Normal crease term: 1 - dot(n, n_neighbour), so a 90 degree box
+        // crease is 1.0 and a smooth surface is 0.
+        normalEdgeLow: { value: 0.28 },
+        normalEdgeHigh: { value: 0.6 },
+        // Luminance-gradient term (`godot-inspection.md:46`: the approved
+        // shader is depth + luminance gradient), in display units.
+        lumEdgeLow: { value: 0.1 },
+        lumEdgeHigh: { value: 0.3 },
       },
       vertexShader: VERTEX,
       fragmentShader: /* glsl */ `
         uniform sampler2D tGrade;
         uniform sampler2D tDepth;
         uniform sampler2D tMask;
+        uniform sampler2D tNormal;
         uniform vec2 texel;
         uniform vec3 inkColor;
         uniform float thickness;
@@ -172,6 +187,10 @@ export class InkPass {
         uniform float lumGateHi;
         uniform float edgeLow;
         uniform float edgeHigh;
+        uniform float normalEdgeLow;
+        uniform float normalEdgeHigh;
+        uniform float lumEdgeLow;
+        uniform float lumEdgeHigh;
         varying vec2 vUv;
 
         float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -186,8 +205,28 @@ export class InkPass {
           float dr = texture2D(tDepth, vUv + vec2(px.x, 0.0)).x;
           float du = texture2D(tDepth, vUv + vec2(0.0, px.y)).x;
           float dd = texture2D(tDepth, vUv - vec2(0.0, px.y)).x;
-          float edge = abs(dl + dr - 2.0 * d) + abs(du + dd - 2.0 * d);
-          edge = smoothstep(edgeLow, edgeHigh, edge);
+          float depthEdge = abs(dl + dr - 2.0 * d) + abs(du + dd - 2.0 * d);
+          float edge = smoothstep(edgeLow, edgeHigh, depthEdge);
+
+          // Creases and surface boundaries: normal discontinuity plus the
+          // luminance gradient the approved shader carries.
+          vec3 n = texture2D(tNormal, vUv).rgb * 2.0 - 1.0;
+          vec3 nL = texture2D(tNormal, vUv - vec2(px.x, 0.0)).rgb * 2.0 - 1.0;
+          vec3 nR = texture2D(tNormal, vUv + vec2(px.x, 0.0)).rgb * 2.0 - 1.0;
+          vec3 nU = texture2D(tNormal, vUv + vec2(0.0, px.y)).rgb * 2.0 - 1.0;
+          vec3 nD = texture2D(tNormal, vUv - vec2(0.0, px.y)).rgb * 2.0 - 1.0;
+          float crease = max(max(1.0 - dot(n, nL), 1.0 - dot(n, nR)),
+                             max(1.0 - dot(n, nU), 1.0 - dot(n, nD)));
+          float normalEdge = smoothstep(normalEdgeLow, normalEdgeHigh, crease);
+
+          float lc = lum(c);
+          float grad = max(max(abs(lc - lum(texture2D(tGrade, vUv - vec2(px.x, 0.0)).rgb)),
+                               abs(lc - lum(texture2D(tGrade, vUv + vec2(px.x, 0.0)).rgb))),
+                           max(abs(lc - lum(texture2D(tGrade, vUv + vec2(0.0, px.y)).rgb)),
+                               abs(lc - lum(texture2D(tGrade, vUv - vec2(0.0, px.y)).rgb))));
+          float lumEdge = smoothstep(lumEdgeLow, lumEdgeHigh, grad);
+
+          edge = max(edge, max(normalEdge, lumEdge));
 
           // The mask is dilated over the same taps the depth uses: at the
           // outermost silhouette pixel no tape fragment rasterises, so an
@@ -220,6 +259,7 @@ export class InkPass {
     this.sceneTarget.setSize(width, height);
     this.gradeTarget.setSize(width, height);
     this.maskTarget.setSize(width, height);
+    this.normalTarget.setSize(width, height);
     this.lineMaterial.uniforms.texel.value.set(1 / width, 1 / height);
   }
 
@@ -242,6 +282,15 @@ export class InkPass {
     renderer.clear();
     if (maskScene) renderer.render(maskScene, camera);
 
+    const normalMaterial = new THREE.MeshNormalMaterial();
+    scene.overrideMaterial = normalMaterial;
+    renderer.setRenderTarget(this.normalTarget);
+    renderer.setClearColor(0x8080ff, 1);
+    renderer.clear();
+    renderer.render(scene, camera);
+    scene.overrideMaterial = null;
+    normalMaterial.dispose();
+
     renderer.setRenderTarget(this.sceneTarget);
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
@@ -260,6 +309,7 @@ export class InkPass {
     this.sceneTarget.dispose();
     this.gradeTarget.dispose();
     this.maskTarget.dispose();
+    this.normalTarget.dispose();
     this.gradeMaterial.dispose();
     this.lineMaterial.dispose();
     this.quad.geometry.dispose();

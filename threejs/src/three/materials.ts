@@ -18,72 +18,50 @@ export const INK = {
   label: '#f6ecd8',
 } as const;
 
-export function shellColor(gameIndex: number): THREE.Color {
-  return new THREE.Color(SHELL[GAME_COLORS[gameIndex % GAME_COLORS.length]]);
+/**
+ * Shell colour for a group id. `layout.ts` defines colorId = floor(group / 4)
+ * and symbolId = group % 4 (`config-2d.ts:206`), so the four groups that share
+ * a colour id share a shell: a colour unit is four symbols, one shell.
+ */
+export function shellColor(group: number): THREE.Color {
+  const colorId = Math.floor(group / 4) % GAME_COLORS.length;
+  return new THREE.Color(SHELL[GAME_COLORS[colorId]]);
 }
 
-const TOON_VERTEX = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
-  varying vec2 vUv;
-  varying vec3 vTint;
-  void main() {
-    vUv = uv;
-    #ifdef USE_INSTANCING_COLOR
-      vTint = instanceColor;
-    #else
-      vTint = vec3(1.0);
-    #endif
-    vec4 local = vec4(position, 1.0);
-    #ifdef USE_INSTANCING
-      local = instanceMatrix * local;
-    #endif
-    vec4 mv = modelViewMatrix * local;
-    vViewPosition = -mv.xyz;
-    vNormal = normalize(normalMatrix * normal);
-    gl_Position = projectionMatrix * mv;
-  }
-`;
-
-/** Two-band cel, ported from `toon.gdshader` (bands 0.48 / 0.52). */
-const TOON_FRAGMENT = /* glsl */ `
-  uniform vec3 uColor;
-  uniform vec3 uLightDirection;
-  uniform float uAmbient;
-  uniform float uShadeFloor;
-  varying vec3 vTint;
-  varying vec3 vNormal;
-  varying vec3 vViewPosition;
-  varying vec2 vUv;
-  void main() {
-    vec3 n = normalize(vNormal);
-    float ndl = dot(n, normalize(uLightDirection));
-    float band = smoothstep(-0.20, 0.02, ndl) * 0.48 + smoothstep(0.34, 0.50, ndl) * 0.52;
-    band = max(band, uShadeFloor);
-    vec3 base = uColor * vTint;
-    vec3 lit = base * (uAmbient + band * (1.0 - uAmbient));
-    gl_FragColor = vec4(lit, 0.0);
-  }
-`;
+/** Three-band gradient map: shade floor, mid, lit (`toon.gdshader` 0.48 / 0.52). */
+const GRADIENT = (() => {
+  const texture = new THREE.DataTexture(new Uint8Array([0, 122, 255]), 3, 1, THREE.RedFormat);
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
+  texture.needsUpdate = true;
+  return texture;
+})();
 
 export interface ToonOptions {
   color: THREE.ColorRepresentation;
-  ambient?: number;
-  shadeFloor?: number;
-  lightDirection?: THREE.Vector3;
 }
 
-export function toonMaterial(options: ToonOptions): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    vertexShader: TOON_VERTEX,
-    fragmentShader: TOON_FRAGMENT,
-    uniforms: {
-      uColor: { value: new THREE.Color(options.color) },
-      uAmbient: { value: options.ambient ?? 0.42 },
-      uShadeFloor: { value: options.shadeFloor ?? 0.0 },
-      uLightDirection: { value: (options.lightDirection ?? new THREE.Vector3(0.45, 0.8, 0.4)).clone().normalize() },
-    },
-  });
+/**
+ * Cel-shaded surface lit by the scene's real lights.
+ *
+ * This is three's `MeshToonMaterial` with a three-step gradient map, not a
+ * hand-written shader: a custom shader that shades from its own uniforms makes
+ * every `DirectionalLight` and `AmbientLight` in the scene inert, which is what
+ * happened in the first T1.2 pass. The engine material also handles
+ * `instanceColor` and receives shadows.
+ *
+ * Alpha 0 marks a lit surface: the ink pass tone-maps and grades those pixels,
+ * and leaves alpha-1 printed art (row tags) in display space.
+ */
+export function toonMaterial(options: ToonOptions): THREE.MeshToonMaterial {
+  const material = new THREE.MeshToonMaterial({ color: options.color, gradientMap: GRADIENT });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      '#include <opaque_fragment>\n\tgl_FragColor.a = 0.0;',
+    );
+  };
+  return material;
 }
 
 /** Cream label with an ink symbol, drawn procedurally at 64x40 per cell. */
@@ -136,8 +114,8 @@ export const ATLAS_ROWS = 4;
  * needs no binary assets; the approved PNGs stay the visual reference.
  */
 export function buildAtlas(): THREE.CanvasTexture {
-  const cellW = 128;
-  const cellH = 80;
+  const cellW = 256;
+  const cellH = 160;
   const canvas = document.createElement('canvas');
   canvas.width = cellW * ATLAS_COLS;
   canvas.height = cellH * ATLAS_ROWS;
@@ -164,7 +142,7 @@ export function buildAtlas(): THREE.CanvasTexture {
   // that must appear on screen (#2C1B15 ink on #f6ecd8 cream), so it is stored
   // raw and never colour-managed or tone-mapped.
   texture.colorSpace = THREE.NoColorSpace;
-  texture.magFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
 }

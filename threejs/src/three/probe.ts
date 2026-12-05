@@ -72,10 +72,10 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   const tapeScene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.02, 60);
 
-  const sun = new THREE.DirectionalLight('#ffd9a0', 2.6);
+  const sun = new THREE.DirectionalLight('#ffd9a0', 3.2);
   sun.position.set(-2.2, 3.4, 2.4);
   scene.add(sun);
-  scene.add(new THREE.AmbientLight('#c08a3e', 0.75));
+  scene.add(new THREE.AmbientLight('#c08a3e', 1.35));
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
   floor.rotation.x = -Math.PI / 2;
@@ -95,7 +95,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   scene.add(desk);
 
   // Shelf boards, one per bay, every position derived from the layout.
-  const boardGeometry = new THREE.BoxGeometry(0.2, BOARD_TOP, ROW_LEN + 0.1);
+  const boardGeometry = new THREE.BoxGeometry(0.34, BOARD_TOP, ROW_LEN + 0.1);
   const boards = new THREE.InstancedMesh(boardGeometry, toonMaterial({ color: '#7a4a30' }), BAYS.length);
   const boardMatrix = new THREE.Matrix4();
   const boardQuat = new THREE.Quaternion();
@@ -103,7 +103,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   BAYS.forEach((bay, i) => {
     const intoRoom = bay.wall === 'right' ? 1 : -1;
     boardMatrix.compose(
-      new THREE.Vector3(bay.x + intoRoom * 0.05, bay.y - TAPE_W / 2 - BOARD_TOP / 2, bay.z0 + ((SLOTS_PER_ROW - 1) * SLOT_PITCH) / 2),
+      new THREE.Vector3(bay.x - intoRoom * 0.02, bay.y - TAPE_W / 2 - BOARD_TOP / 2, bay.z0 + ((SLOTS_PER_ROW - 1) * SLOT_PITCH) / 2),
       boardQuat,
       unitScale,
     );
