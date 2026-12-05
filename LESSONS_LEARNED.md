@@ -311,3 +311,24 @@ repeat.
     reasonable, and nothing raises an error. Same family as #23 (a contaminated
     run is discarded, not explained) and #24 (the absent test), and the reason
     #22 matters: a plausible number is the one nobody re-checks.
+26. **A render target that feeds an edge detector needs a depth buffer, or the
+    edge detector sees through walls.**
+    (2026-12-05, the outline-line defect the user caught in `02_pile` and
+    `03_bench`) The normal target was created with `depthBuffer: false`. A pass
+    with no depth buffer has no depth *test* either: every object writes its
+    normals in draw order, so geometry hidden behind the desk, a shelf or a
+    wall still lands in the buffer and overwrites what is in front of it. The
+    line shader's crease term then finds a normal discontinuity along the
+    silhouette of a body that is not in the frame, and draws ink there. The
+    symptom is lines floating over bare desk top, and lines visible through
+    solid objects, with nothing under them: the ink pass was the only pass
+    affected, so the colour frame and the depth buffer both said "empty desk".
+    Guards: (a) every target that is read by a term comparing neighbouring
+    pixels gets a depth buffer; (b) when lines appear with no visible body
+    under them, dump the buffer the term reads before touching the shader -
+    the fault is usually in what the buffer contains, not in the threshold;
+    (c) a raycast through the artifact is the cheap discriminator: it hits only
+    the surface that is really there, so a hit list of "desk-top alone" rules
+    out every object and points at the buffers.
+    Same family as #23: the render completed, the frame looked plausible at a
+    glance, and nothing raised an error.

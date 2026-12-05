@@ -87,7 +87,12 @@ export class InkPass {
     });
     this.gradeTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, samples: 4 });
     this.maskTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: true, samples: 4 });
-    this.normalTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, samples: 4 });
+    // The normal target needs a depth buffer. Without one the normal pass has
+    // no depth test at all: every object writes its normals in draw order, so
+    // geometry hidden behind the desk or a wall still lands in the buffer and
+    // the crease term draws ink along the silhouette of a body that is not in
+    // the frame (lines floating over bare desk top, lines seen through walls).
+    this.normalTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: true, samples: 4 });
 
     this.gradeMaterial = new THREE.ShaderMaterial({
       uniforms: {
