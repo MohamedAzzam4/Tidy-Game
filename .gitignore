@@ -3,3 +3,9 @@ node_modules/
 dist/
 dev.log
 .env
+
+# threejs-experiment: untracked leftovers from other branches
+/godot/
+node_modules/
+!/.agents/skills/
+!/.agents/egm/skills/
