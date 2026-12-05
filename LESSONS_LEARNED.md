@@ -280,3 +280,34 @@ repeat.
     starts and ends with the outcome the player wanted, and it counts the outcome
     (here: `filed()` returns the tape, row and slot). When a journey is
     impossible to write, that is the finding - the rules do not compose.
+
+25. **The environment fails plausibly, and that costs more than a failing test.**
+    (2026-12-05, independent verifier's write-up, recorded in its words because it
+    found them) Five failure modes hit in one day. Every one produces a run that
+    completes with a number that looks reasonable, and nothing raises an error.
+    1. Stale dev server. A run that reuses an existing server can be serving a
+       different checkout, and every number comes back plausible. Guard: print
+       the shape of the state you read rather than only its value, and assert
+       the commit under test inside the run.
+    2. HMR mid-run. A suite long enough for a source edit to hot-reload produces
+       a mix of two builds inside one result. Guard: no edits during a run, and
+       prefer per-test invocations over one long suite.
+    3. A killed run holds port 3100. With reuseExistingServer false the next run
+       refuses to start and it looks like a config error; with true it silently
+       reuses whatever is on the port, which may be another tree. Guard: kill the
+       port at the start of a run, and never leave reuse on while switching
+       checkouts.
+    4. Full-page screenshots include DOM over the canvas. A cream panel at
+       518,727 over the frame made an ink count four times too large while
+       looking like real content. Guard: hide every element that is not the
+       canvas or an ancestor of it before capturing, then prove frame identity
+       against the probe's own mean colour over the probe's own rect.
+    5. Probe rects in bottom-up rows. `labelInkStats` returns its sample rect as
+       a buffer row, so the recorded rectangle is vertically mirrored and a
+       reader that treats it as top-down measures elsewhere and gets a plausible
+       number. Guard: never trust a recorded rect until a pixel at its centre
+       looks like what the rect claims to hold.
+    The common shape is the point: the run completes, the number looks
+    reasonable, and nothing raises an error. Same family as #23 (a contaminated
+    run is discarded, not explained) and #24 (the absent test), and the reason
+    #22 matters: a plausible number is the one nobody re-checks.
