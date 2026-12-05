@@ -412,6 +412,19 @@ Orchestrator. Nothing here requires talking to the author.
   counters describe the last pass, not the scene. `counts.instances` therefore
   cannot stand in for a pool-instance count; the T1.4 assertions read the pool
   meshes directly instead. Do not paper over it with a constant.
+- **Draw-call accounting (2026-12-05)**: four draw calls in the scene are
+  invisible to `state().counts.drawCalls`, so a budget check written against
+  that counter would pass while the real count sits four higher: the three
+  defect pools (`cassette-defect-*`, 56 zero-scale instances each,
+  `DEFECT_TOTAL`) and the label pool (`cassette-label`, one instance per tape,
+  parked at zero scale until its atlas lands). Plan §5 already budgets 3 draw
+  calls for defects; the label call is budgeted nowhere. Count from the pool
+  meshes, never from the counter.
+  Instance arithmetic for the probe scene, checked against the build rather than
+  quoted: 530 shell + 530 label + 3 x 56 defect = 1,228 instanced instances,
+  plus 66 shelf boards (`BAYS.length` = 6 x 7 right + 6 x 4 back) = 1,294, plus
+  the single held cassette `Mesh`, which is not instanced. An earlier figure of
+  2,650 for this scene was wrong and is corrected here.
 - **Gate G4 (user)**: final playtest + hardware FPS run recorded; the
   Orchestrator reports to main.
 
@@ -428,7 +441,7 @@ Orchestrator. Nothing here requires talking to the author.
 | T1.5 | [x] | b115c70 | Verify: tsc clean; playwright 3 passed at 1280x800 and 3 at 1920x1080; 530 tape boxes, worst box-centre drift 0.0000 mm (gate 0.1 mm), a 0.25 m instance move moves its box by 0.25 m, six presets differ in >= 38.9% of sampled pixels. Run out of plan order (before T1.4, on the Orchestrator's instruction) and verified against the probe's instances, not CassettePools: re-verified against the real pools at 8ea2eea: 530 boxes for 530 pool instances, drift 0.0000 mm, neighbours unchanged by a move, the write restored within 1 micron, boxes() proven to read the shell pool alone (five pool meshes in the scene), and the surface also proven on the game page. |
 | T1.6 | [ ] | | |
 | T1.7 | [x] | 08c4351 | Verify: tsc clean; vitest 35 passed in 6 files (rng 6, worldgen 11); T-MATH-CORE over 200 seeds: 16 per group, 512 total, 64 rows, a group's two rows never the same bay, stack chains terminate in <= 8 tapes, replay identical to 1e-6, 56 defects with all three types present, greedy constructive filing 512/512 with zero misfiles. Loose tapes are placed against the declared SURFACES list, not room geometry, so T1.6 can wire the real surfaces in without touching worldgen. |
-| T1.8 | [ ] | | Partial: SP-1, SP-2, SP-3 and SP-6 are built in tests/unit/spatial.spec.ts against the generated board and the declared SURFACES list (7 passed, 2 skipped) - support chains within 5 mm, no pair of tapes overlapping by more than 0.5 mm, seated spine gap 1.75 mm, bit-identical replay. Open: SP-4 approach corridors and SP-5 framing per preset need T1.6's room and the G1 look, and the SHOT set waits for the look verdict. SP-3's 4.6 mm was stale text: searched plan.md, look-godot-fp.md (approved pitch 0.0135, which was smaller than the tape), config-2d.ts (SLOT_PITCH 24 px) and the Godot source, and nothing produces 4.6 mm. The gap is derived: SLOT_PITCH 0.0175 - TAPE_H 0.01575 = 0.00175 m, and the gate text is corrected to that. |
+| T1.8 | [ ] | | Partial: SP-1, SP-2, SP-3 and SP-6 are built in tests/unit/spatial.spec.ts against the generated board and the declared SURFACES list (7 passed, 2 skipped) - support chains within 5 mm, no pair of tapes overlapping by more than 0.5 mm, seated spine gap 1.75 mm, bit-identical replay. Open: SP-4 approach corridors and SP-5 framing per preset need T1.6's room and the G1 look, and the SHOT set waits for the look verdict. SP-3's 4.6 mm was stale text: searched plan.md, look-godot-fp.md (approved pitch 0.0135, which was smaller than the tape), config-2d.ts (SLOT_PITCH 24 px) and the Godot source, and nothing produces 4.6 mm. The gap is derived: SLOT_PITCH 0.0175 - TAPE_H 0.01575 = 0.00175 m, and the gate text is corrected to that. Golden frames committed: `tests/visual/baseline/<viewport>/` holds 01_room, 02_pile, 04_shelf and 05_macro as captured at ca44a65 (the approved pre-T1.6 look), and `scripts/frame-diff.py` reports differing pixels and max channel delta per frame, `--write` to regenerate. Verified 0 differing pixels and max delta 0 on all four frames at both viewports against the shots it was built from; pointed at a deliberately wrong baseline the same command reports 503,496 differing pixels (max delta 216) and exits 1, so a zero means the frames match and not that the comparison stopped running. The baseline is expected to change at T1.6, which replaces the room shell; a diff before then that moves tape colour, ink or lighting is a regression, not the room. |
 | T2.1 | [ ] | | |
 | T2.2 | [ ] | | |
 | T2.3 | [ ] | | |
