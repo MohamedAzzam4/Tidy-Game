@@ -1,0 +1,266 @@
+import * as THREE from 'three';
+import { createModel, type Model } from './model';
+import { generateBoard } from './worldgen';
+import { buildRoomScene } from '../three/room';
+import { createLightingRig, applyToneMapping } from '../three/lighting';
+import { InkPass } from '../three/ink';
+import { CassettePools, poseFor } from '../three/cassettes';
+import { buildAtlas, shellColor } from '../three/materials';
+import { installInteraction, type DragState, type DropResult } from '../three/interaction';
+import { installInput } from '../three/input';
+import { installHud } from '../three/hud';
+import { applyPreset } from '../three/cameras';
+import { installDebug } from '../three/debug';
+import { ROWS, SLOTS_PER_ROW, slotWorld } from '../three/layout';
+import { createSfx } from '../audio/sfx';
+
+/**
+ * T2.7 — the game shell: the join. The game page boots the room, the pools and
+ * the model, and a drop calls `model.file`. That is the whole job.
+ *
+ * Before this file the model (T2.1) and the drag (T2.3) were both green and had
+ * never been run against each other: `progress()` was a number nothing fed, and
+ * a seated tape was a matrix nothing counted. Here the model is the truth and
+ * the pool is its view: every filing, unfiling and refusal goes through
+ * `createModel`, and the instance matrices follow the model's board.
+ *
+ * This page, not the probe, is the source of truth for what a player sees. The
+ * probe stays as a measurement harness.
+ */
+
+export interface ShellOptions {
+  seed?: number;
+  container: HTMLElement;
+}
+
+export interface Shell {
+  model: Model;
+  ready: boolean;
+  setCamera(name: string): void;
+  /** One instance matrix straight off the mesh. */
+  tapeMatrix(id: number): number[];
+  /** Where the model says a tape is, for a cross-check against the mesh. */
+  tapeWorld(id: number): [number, number, number] | null;
+  drag(): DragState;
+  beginDrag(x: number, y: number): boolean;
+  updateDrag(x: number, y: number): void;
+  endDrag(): DropResult | null;
+  cancelDrag(): void;
+  hoverAt(x: number, y: number): number | null;
+  project(x: number, y: number, z: number): [number, number];
+  rows(): Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
+  slotPoint(row: number, slot: number): [number, number, number] | null;
+  freeSlots(row: number): number[];
+  /** The tray, as the HUD sees it: tape ids in tray order, null for an empty slot. */
+  tray(): { slots: Array<number | null> };
+  /** The dblclick handler's own function: send a tape to the tray. */
+  trayLoad(id: number): 'loaded' | 'full' | 'already' | 'refused';
+  /** Start a drag on a tape sitting in the tray. */
+  trayDragOut(slot: number, x: number, y: number): boolean;
+  dispose(): void;
+}
+
+export function bootGame(options: ShellOptions): Shell {
+  const seed = options.seed ?? 1;
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  applyToneMapping(renderer);
+  options.container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = null;
+  const tapeScene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.02, 60);
+  createLightingRig(scene);
+
+  const room = buildRoomScene({ atlas: buildAtlas() });
+  scene.add(room.group);
+
+  // The board: the model's truth, generated once from the seed.
+  const board = generateBoard(seed);
+  const model = createModel(board);
+
+  const pools = new CassettePools({ capacity: board.totalTapes });
+  const tapes = pools.shell;
+  scene.add(pools.group);
+
+  /** Write every instance from the model's board. The pool is a view. */
+  const syncInstance = (id: number): void => {
+    const tape = model.tape(id);
+    if (!tape) return;
+    if (tape.state === 'shelved' && tape.row !== null && tape.slot !== null) {
+      const row = ROWS[tape.row];
+      const world = slotWorld(row, tape.slot);
+      pools.writeMatrix(id, poseFor('seated', { x: world.x, y: world.y, z: world.z }));
+    } else {
+      const loose = board.tapes[id];
+      pools.writeMatrix(id, poseFor('loose', { x: loose.x, y: loose.y, z: loose.z }, loose.yaw));
+    }
+  };
+
+  for (const tape of board.tapes) {
+    pools.writeColor(tape.id, shellColor(tape.group));
+    syncInstance(tape.id);
+  }
+  tapes.count = board.totalTapes;
+
+  const maskTapes = tapes.clone();
+  (maskTapes as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  maskTapes.instanceColor = null;
+  tapeScene.add(maskTapes);
+
+  const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#e8d6b4' });
+  const hud = installHud(options.container);
+  const sfx = createSfx();
+
+  const setCamera = (name: string): void => applyPreset(camera, name);
+  setCamera('01_room');
+
+  const slotFree = (row: number, slot: number, from: { row: number; slot: number } | null): boolean => {
+    if (from !== null && from.row === row && from.slot === slot) return true;
+    const view = model.board().rows[row];
+    return view !== undefined && view.slots[slot] === null;
+  };
+
+  const canFile = (id: number): boolean => {
+    const tape = model.tape(id);
+    // OQ-3: every defect blocks filing until it is repaired. The drag asks;
+    // the model owns the rule.
+    return tape !== null && (tape.defect === null || tape.repaired);
+  };
+
+  const interaction = installInteraction({
+    camera,
+    dom: renderer.domElement,
+    tapes,
+    // A tape with another resting on it is not pickable: the click lands on the
+    // stack. The board's stacks are the model's, read through the board.
+    isLoaded: (id) => board.tapes.some((other) => other.supportId === id),
+    sfx,
+    desk: { centre: { x: -1.7, y: 0.82, z: -1.5 }, half: { x: 1.35, z: 0.6 } },
+    isSlotFree: slotFree,
+    canFile,
+    onUnfile: (id) => {
+      // Spine-pull: the tape is loose the moment it is in the air, so the row
+      // it came from can be refilled while it is held.
+      model.unfile(id);
+    },
+    onFile: (id, row, slot) => {
+      const outcome = model.file(id, row, slot);
+      if (outcome.ok) syncInstance(id);
+      return outcome.ok;
+    },
+    onTrayChange: (state) => hud.tray(state, (id) => String(id)),
+    onTrayEnter: (id) => model.unfile(id),
+    onTrayHint: (text) => hud.hint(text),
+    trayCanFile: canFile,
+    onDragStart: () => input.send({ type: 'click', onTape: true }),
+    onDragEnd: () => input.send({ type: 'release', target: 'none' }),
+  });
+
+  const input = installInput({
+    dom: renderer.domElement,
+    requestLock: () => {
+      const target = renderer.domElement as HTMLElement & { requestPointerLock?: () => void };
+      target.requestPointerLock?.();
+    },
+    onEvent: (_event, transition) => {
+      if (transition.effects.includes('cancelDrag')) interaction.cancelDrag();
+    },
+  });
+
+  const onResize = (): void => {
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    ink.setSize(window.innerWidth, window.innerHeight);
+  };
+  window.addEventListener('resize', onResize);
+
+  renderer.setAnimationLoop(() => {
+    interaction.update(performance.now());
+    ink.render(scene, camera, tapeScene);
+  });
+
+  const handle: Shell = {
+    model,
+    ready: false,
+    setCamera,
+    tapeMatrix: (id) => {
+      const matrix = new THREE.Matrix4();
+      tapes.getMatrixAt(id, matrix);
+      return matrix.elements.slice();
+    },
+    tapeWorld: (id) => {
+      const tape = model.tape(id);
+      if (!tape) return null;
+      if (tape.state === 'shelved' && tape.row !== null && tape.slot !== null) {
+        const world = slotWorld(ROWS[tape.row], tape.slot);
+        return [world.x, world.y, world.z];
+      }
+      const loose = board.tapes[id];
+      return [loose.x, loose.y, loose.z];
+    },
+    drag: () => interaction.dragState(),
+    beginDrag: (x, y) => interaction.beginDrag(x, y),
+    updateDrag: (x, y) => interaction.updateDrag(x, y),
+    endDrag: () => interaction.endDrag(),
+    cancelDrag: () => interaction.cancelDrag(),
+    hoverAt: (x, y) => {
+      interaction.setPointer(x, y);
+      return interaction.hovered();
+    },
+    project: (x, y, z) => {
+      camera.updateMatrixWorld(true);
+      const point = new THREE.Vector3(x, y, z).project(camera);
+      return [point.x, point.y];
+    },
+    rows: () => ROWS.map((row) => ({ index: row.index, wall: row.wall, x: row.x, y: row.y, z0: row.z0 })),
+    slotPoint: (row, slot) => {
+      const found = ROWS.find((entry) => entry.index === row);
+      if (!found) return null;
+      const world = slotWorld(found, slot);
+      return [world.x, world.y, world.z];
+    },
+    tray: () => interaction.trayState(),
+    trayLoad: (id) => interaction.trayLoad(id),
+    trayDragOut: (slot, x, y) => interaction.trayDragOut(slot, x, y),
+    freeSlots: (row) => {
+      const view = model.board().rows[row];
+      if (!view) return [];
+      const out: number[] = [];
+      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) if (view.slots[slot] === null) out.push(slot);
+      return out;
+    },
+    dispose: () => {
+      renderer.setAnimationLoop(null);
+      window.removeEventListener('resize', onResize);
+      interaction.dispose();
+      input.dispose();
+      hud.dispose();
+      sfx.dispose();
+    },
+  };
+
+  // The debug surface reads the rendered mesh, never the layout config, so the
+  // game page reports the same boxes the probe does (LESSONS 19).
+  const boards = room.group.getObjectByName('shelf-boards') as THREE.InstancedMesh;
+  installDebug({
+    scene,
+    renderer,
+    camera,
+    tapes,
+    boards,
+    surfaces: new Map<string, THREE.Object3D>([
+      ['floor', room.group.getObjectByName('room-floor') as THREE.Object3D],
+      ['desk', room.group.getObjectByName('desk-top') as THREE.Object3D],
+    ]),
+    setCamera,
+  });
+
+  (window as unknown as { __shell: Shell }).__shell = handle;
+  (window as unknown as { __booted: boolean }).__booted = true;
+  handle.ready = true;
+  return handle;
+}

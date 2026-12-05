@@ -167,6 +167,8 @@ export interface InteractionOptions {
   onDragEnd?: () => void;
   /** T2.5: the tray changed, so the HUD can paint it. */
   onTrayChange?: (tray: TrayState) => void;
+  /** A tape entered the tray: the page unfiles it in the model. */
+  onTrayEnter?: (id: number) => void;
   /** A tray hint: "tray full" today. */
   onTrayHint?: (text: string) => void;
   /** May this tape file here? The defect rule lives in the model, not here. */
@@ -485,6 +487,11 @@ export function installInteraction(options: InteractionOptions): Interaction {
         trayState = { slots };
         announceTray();
       }
+      // A tape that came off a shelf goes back into its slot in the model as
+      // well as on screen. `onUnfile` fires at grab time, so without this the
+      // model says "loose" while the tape sits in its slot and the slot reads
+      // free to a second filing. Found building the swap journey, 2026-12-05.
+      if (drag.fromTray === null && from !== null) options.onFile?.(tape, from.row, from.slot);
       settleStart = position.clone();
       settleDest = returnPose(grab);
       settleT0 = performance.now();
@@ -550,6 +557,9 @@ export function installInteraction(options: InteractionOptions): Interaction {
         park(drag.tape);
         announceTray();
       }
+      // Cancel is a return: the model re-files a shelf tape into the slot the
+      // pose is already going back to, so the board and the view agree.
+      if (drag.fromTray === null && from !== null) options.onFile?.(drag.tape, from.row, from.slot);
       options.onDragEnd?.();
     }
     grab = null;
@@ -570,6 +580,9 @@ export function installInteraction(options: InteractionOptions): Interaction {
       trayState = result.tray;
       park(id);
       announceTray();
+      // A tape lifted off a shelf into the tray leaves its slot in the model as
+      // well as on screen, or the slot reads free to a second filing.
+      options.onTrayEnter?.(id);
     } else if (result.outcome === 'full') {
       // The tape stays where the player double-clicked it, with the hint and
       // the soft invalid sound - a refusal, not a queue.
