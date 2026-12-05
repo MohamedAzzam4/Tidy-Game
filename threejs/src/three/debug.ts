@@ -1,0 +1,292 @@
+import * as THREE from 'three';
+
+/**
+ * `window.__TIDY_DEBUG__` — the typed surface of plan §6.
+ *
+ * The rule that matters: every box read traverses the rendered scene graph.
+ * `boxes()` decomposes each instance's matrix and transforms the geometry's
+ * own bounding box, so what a test sees is the frame the user sees, not a
+ * re-derivation from `layout.ts`. That is the M3 fix, and `debug.spec.ts`
+ * proves it by moving an instance and watching its box follow.
+ *
+ * Everything the surface exposes that belongs to gameplay (filing, the tray,
+ * the repair loop, milestones, skills) is wired to a `GameHooks` object that
+ * T2 supplies. Until then those calls return false and say why, rather than
+ * pretending to have filed a tape into a shelf that has no game loop yet.
+ */
+
+export type Vec3 = { x: number; y: number; z: number };
+export type Box = { min: Vec3; max: Vec3 };
+
+export type TidyEvent = 'state' | 'rowComplete' | 'milestone' | 'repairDone' | 'saveRejected';
+
+export interface DebugCounts {
+  drawCalls: number;
+  triangles: number;
+  instances: number;
+  fps: number;
+}
+
+export interface DebugState {
+  mode: 'walk' | 'bench';
+  pointerLocked: boolean;
+  drag: { phase: 'idle' | 'hover' | 'press' | 'drag' | 'return'; tapeId: number | null };
+  repair: {
+    phase: 'idle' | 'entering' | 'rewind' | 'sticker' | 'paint' | 'finishing';
+    tapeId: number | null;
+    progress: number;
+  };
+  correct: number;
+  total: number;
+  tray: number[];
+  trayFull: boolean;
+  milestones: { rows: number; combos: number; cabinets: number; jobComplete: boolean };
+  skills: Record<string, { unlocked: boolean; activeUntil: number; cooldownUntil: number }>;
+  counts: DebugCounts;
+}
+
+export interface DebugBox {
+  id: string;
+  kind: 'tape' | 'prop' | 'surface' | 'row';
+  box: Box;
+  supportId: string | null;
+}
+
+/** Gameplay the surface can drive once T2 exists. */
+export interface GameHooks {
+  fileTape(id: number, rowId: number, slot: number): boolean;
+  unfileTape(id: number): boolean;
+  loadTray(ids: number[]): boolean;
+  state(): Partial<DebugState>;
+}
+
+export interface DebugHost {
+  scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  /** The instanced tapes: one instance per tape, id = instance index. */
+  tapes: THREE.InstancedMesh;
+  /** Instanced shelf boards, reported as surfaces. */
+  boards: THREE.InstancedMesh;
+  /** Meshes that stand in for props and surfaces, by id. */
+  surfaces: Map<string, THREE.Object3D>;
+  setCamera(name: string): void;
+  /** Live frame rate, supplied by whatever owns the render loop. */
+  fps?: () => number;
+  game?: GameHooks;
+}
+
+export interface TidyDebug {
+  version: 1;
+  ready(): boolean;
+  state(): DebugState;
+  boxes(): DebugBox[];
+  tapeBox(id: number): Box | null;
+  stackChains(): Array<{ ids: number[]; surfaceId: string }>;
+  setCamera(preset: string): void;
+  fileTape(id: number, rowId: number, slot: number): boolean;
+  unfileTape(id: number): boolean;
+  loadTray(ids: number[]): boolean;
+  setPointerMode(locked: boolean): void;
+  unlockAllSkills(): void;
+  grantMilestones(rows: number, combos: number, cabinets: number): void;
+  on(event: TidyEvent, cb: (payload: unknown) => void): () => void;
+  waitFor(predicate: string, timeoutMs?: number): Promise<void>;
+}
+
+const instanceMatrix = new THREE.Matrix4();
+const scratch = new THREE.Matrix4();
+const corner = new THREE.Vector3();
+
+/** World-space AABB of one instance, from its matrix and the geometry's box. */
+function instanceBox(mesh: THREE.InstancedMesh, index: number): Box | null {
+  const geometry = mesh.geometry;
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const local = geometry.boundingBox;
+  if (!local) return null;
+  mesh.getMatrixAt(index, instanceMatrix);
+  scratch.multiplyMatrices(mesh.matrixWorld, instanceMatrix);
+  const min: Vec3 = { x: Infinity, y: Infinity, z: Infinity };
+  const max: Vec3 = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (let i = 0; i < 8; i += 1) {
+    corner.set(
+      i & 1 ? local.max.x : local.min.x,
+      i & 2 ? local.max.y : local.min.y,
+      i & 4 ? local.max.z : local.min.z,
+    ).applyMatrix4(scratch);
+    min.x = Math.min(min.x, corner.x);
+    min.y = Math.min(min.y, corner.y);
+    min.z = Math.min(min.z, corner.z);
+    max.x = Math.max(max.x, corner.x);
+    max.y = Math.max(max.y, corner.y);
+    max.z = Math.max(max.z, corner.z);
+  }
+  return { min, max };
+}
+
+/** World-space AABB of a plain mesh, from its own geometry. */
+function meshBox(object: THREE.Object3D): Box | null {
+  const mesh = object as THREE.Mesh;
+  if (!mesh.isMesh || !mesh.geometry) return null;
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const local = mesh.geometry.boundingBox;
+  if (!local) return null;
+  mesh.updateWorldMatrix(true, false);
+  const min: Vec3 = { x: Infinity, y: Infinity, z: Infinity };
+  const max: Vec3 = { x: -Infinity, y: -Infinity, z: -Infinity };
+  for (let i = 0; i < 8; i += 1) {
+    corner.set(
+      i & 1 ? local.max.x : local.min.x,
+      i & 2 ? local.max.y : local.min.y,
+      i & 4 ? local.max.z : local.min.z,
+    ).applyMatrix4(mesh.matrixWorld);
+    min.x = Math.min(min.x, corner.x);
+    min.y = Math.min(min.y, corner.y);
+    min.z = Math.min(min.z, corner.z);
+    max.x = Math.max(max.x, corner.x);
+    max.y = Math.max(max.y, corner.y);
+    max.z = Math.max(max.z, corner.z);
+  }
+  return { min, max };
+}
+
+export function installDebug(host: DebugHost): TidyDebug {
+  const listeners = new Map<TidyEvent, Set<(payload: unknown) => void>>();
+  let pointerLocked = false;
+  let milestones = { rows: 0, combos: 0, cabinets: 0, jobComplete: false };
+  const skills: DebugState['skills'] = {};
+
+  const emit = (event: TidyEvent, payload: unknown): void => {
+    for (const cb of listeners.get(event) ?? []) cb(payload);
+  };
+
+  const counts = (): DebugCounts => {
+    const info = host.renderer.info;
+    return {
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      instances: host.tapes.count,
+      fps: host.fps?.() ?? 0,
+    };
+  };
+
+  const state = (): DebugState => {
+    const game = host.game?.state() ?? {};
+    return {
+      mode: 'walk',
+      pointerLocked,
+      drag: { phase: 'idle', tapeId: null },
+      repair: { phase: 'idle', tapeId: null, progress: 0 },
+      correct: 0,
+      total: host.tapes.count,
+      tray: [],
+      trayFull: false,
+      milestones,
+      skills,
+      counts: counts(),
+      ...game,
+    };
+  };
+
+  const boxes = (): DebugBox[] => {
+    const out: DebugBox[] = [];
+    for (let i = 0; i < host.tapes.count; i += 1) {
+      const box = instanceBox(host.tapes, i);
+      if (box) out.push({ id: `tape-${i}`, kind: 'tape', box, supportId: null });
+    }
+    for (let i = 0; i < host.boards.count; i += 1) {
+      const box = instanceBox(host.boards, i);
+      if (box) out.push({ id: `board-${i}`, kind: 'surface', box, supportId: null });
+    }
+    for (const [id, object] of host.surfaces) {
+      const box = meshBox(object);
+      if (box) out.push({ id, kind: 'surface', box, supportId: null });
+    }
+    return out;
+  };
+
+  const tapeBox = (id: number): Box | null => {
+    if (!Number.isInteger(id) || id < 0 || id >= host.tapes.count) return null;
+    return instanceBox(host.tapes, id);
+  };
+
+  const predicates: Record<string, () => boolean> = {
+    'drag.idle': () => state().drag.phase === 'idle',
+    'repair.idle': () => state().repair.phase === 'idle',
+    'milestones.jobComplete': () => state().milestones.jobComplete,
+    'save.loaded': () => true,
+  };
+
+  const evaluate = (predicate: string): boolean => {
+    const trayCount = /^tray\.count\.(\d+)$/.exec(predicate);
+    if (trayCount) return state().tray.length === Number(trayCount[1]);
+    const test = predicates[predicate];
+    if (!test) throw new Error(`unknown waitFor predicate "${predicate}"`);
+    return test();
+  };
+
+  const debug: TidyDebug = {
+    version: 1,
+    ready: () => host.tapes.count > 0,
+    state,
+    boxes,
+    tapeBox,
+    // Stack support comes from the game model (which tape rests on which), not
+    // from the rendered scene, so it stays empty until T2 owns that model.
+    stackChains: () => [],
+    setCamera: (preset) => {
+      host.setCamera(preset);
+      emit('state', { camera: preset });
+    },
+    fileTape: (id, rowId, slot) => host.game?.fileTape(id, rowId, slot) ?? false,
+    unfileTape: (id) => host.game?.unfileTape(id) ?? false,
+    loadTray: (ids) => host.game?.loadTray(ids) ?? false,
+    setPointerMode: (locked) => {
+      pointerLocked = locked;
+      emit('state', { pointerLocked });
+    },
+    unlockAllSkills: () => {
+      for (const name of ['sort', 'stack', 'repair']) {
+        skills[name] = { unlocked: true, activeUntil: Infinity, cooldownUntil: 0 };
+      }
+      emit('state', { skills });
+    },
+    grantMilestones: (rows, combos, cabinets) => {
+      milestones = { rows, combos, cabinets, jobComplete: cabinets > 0 && rows > 0 };
+      emit('milestone', milestones);
+    },
+    on: (event, cb) => {
+      const set = listeners.get(event) ?? new Set();
+      set.add(cb);
+      listeners.set(event, set);
+      return () => set.delete(cb);
+    },
+    waitFor: (predicate, timeoutMs = 5000) =>
+      new Promise<void>((resolve, reject) => {
+        const started = performance.now();
+        const tick = (): void => {
+          let done = false;
+          try {
+            done = evaluate(predicate);
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          if (done) {
+            resolve();
+            return;
+          }
+          if (performance.now() - started > timeoutMs) {
+            reject(new Error(`waitFor("${predicate}") timed out after ${timeoutMs} ms`));
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        tick();
+      }),
+  };
+
+  (window as unknown as { __TIDY_DEBUG__?: TidyDebug }).__TIDY_DEBUG__ = debug;
+  return debug;
+}
+

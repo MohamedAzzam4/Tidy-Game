@@ -1,0 +1,146 @@
+import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * T-DEBUG: the `window.__TIDY_DEBUG__` surface (plan §6).
+ *
+ * The three assertions that matter:
+ *
+ * 1. `boxes()` returns one box per tape and every box centre sits on the
+ *    rendered instance matrix, within 0.1 mm. That is what makes the surface a
+ *    read of the frame the user sees rather than a second opinion.
+ * 2. Moving one instance's matrix moves its reported box by the same offset.
+ *    This is the M3 fix made falsifiable: a surface that re-derived geometry
+ *    from `layout.ts` would keep reporting the old position.
+ * 3. All six camera presets render distinct frames, so a preset that silently
+ *    stopped applying cannot pass.
+ */
+
+type Vec3 = { x: number; y: number; z: number };
+type Box = { min: Vec3; max: Vec3 };
+
+type Debug = {
+  version: number;
+  ready: () => boolean;
+  boxes: () => Array<{ id: string; kind: string; box: Box; supportId: string | null }>;
+  tapeBox: (id: number) => Box | null;
+  setCamera: (preset: string) => void;
+  state: () => { total: number; counts: { drawCalls: number; triangles: number; instances: number } };
+  waitFor: (predicate: string, timeoutMs?: number) => Promise<void>;
+};
+
+type Probe = {
+  ready: boolean;
+  cameras: string[];
+  moveTapeInstance: (index: number, offset: [number, number, number]) => void;
+  tapeCentres: () => Array<[number, number, number]>;
+  debugScene: () => { tapes: number; boards: number };
+  readPixels: (step?: number) => { width: number; height: number; data: number[] };
+  setCamera: (name: string) => void;
+};
+
+const centreOf = (box: Box): Vec3 => ({
+  x: (box.min.x + box.max.x) / 2,
+  y: (box.min.y + box.max.y) / 2,
+  z: (box.min.z + box.max.z) / 2,
+});
+
+test('T-DEBUG: boxes read the rendered mesh, and the six presets render differently', async ({ page }, testInfo) => {
+  await page.goto('/?probe=1');
+  await page.waitForFunction(() => (window as unknown as { __probe?: Probe }).__probe?.ready === true);
+
+  const debugVersion = await page.evaluate(() => (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__.version);
+  expect(debugVersion, 'the debug surface is installed with the documented version').toBe(1);
+
+  const scene = await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.debugScene());
+  const report = await page.evaluate(() => {
+    const debug = (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__;
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    const boxes = debug.boxes().filter((entry) => entry.kind === 'tape');
+    const centres = probe.tapeCentres();
+    const drifts = boxes.map((entry, index) => {
+      const centre = {
+        x: (entry.box.min.x + entry.box.max.x) / 2,
+        y: (entry.box.min.y + entry.box.max.y) / 2,
+        z: (entry.box.min.z + entry.box.max.z) / 2,
+      };
+      const at = centres[index];
+      return Math.max(Math.abs(centre.x - at[0]), Math.abs(centre.y - at[1]), Math.abs(centre.z - at[2]));
+    });
+    return { boxCount: boxes.length, tapeCount: probe.debugScene().tapes, worstDrift: Math.max(...drifts), state: debug.state() };
+  });
+
+  // One box per tape, and every centre on its instance matrix within 0.1 mm.
+  expect(report.boxCount, 'one box per rendered tape').toBe(scene.tapes);
+  expect(report.worstDrift, `worst box-centre drift from the instance matrix (${report.worstDrift} m)`).toBeLessThanOrEqual(0.0001);
+  expect(report.state.total, 'state().total is the tape count').toBe(scene.tapes);
+  expect(report.state.counts.instances, 'state().counts.instances is the tape count').toBe(scene.tapes);
+
+  // Move one tape and prove the surface follows the mesh, not the config.
+  const moved = await page.evaluate(() => {
+    const debug = (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__;
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    const before = debug.tapeBox(3);
+    probe.moveTapeInstance(3, [0, 0.25, 0]);
+    const after = debug.tapeBox(3);
+    return { before, after };
+  });
+  expect(moved.before, 'tape 3 has a box').not.toBeNull();
+  expect(moved.after, 'tape 3 has a box after the move').not.toBeNull();
+  const before = centreOf(moved.before as Box);
+  const after = centreOf(moved.after as Box);
+  expect(after.y - before.y, 'the reported box followed a 0.25 m instance move').toBeCloseTo(0.25, 4);
+  expect(Math.abs(after.x - before.x), 'the move was vertical only').toBeLessThan(1e-6);
+  // Put it back, so the frames captured below are the shipped layout.
+  await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.moveTapeInstance(3, [0, -0.25, 0]));
+
+  // Six presets, six different pictures.
+  const frames = await page.evaluate(() => {
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    const out: Record<string, number[]> = {};
+    for (const camera of probe.cameras) {
+      probe.setCamera(camera);
+      out[camera] = probe.readPixels(12).data;
+    }
+    return out;
+  });
+  const names = Object.keys(frames);
+  expect(names.length, 'six approved camera presets').toBe(6);
+  for (let i = 0; i < names.length; i += 1) {
+    for (let j = i + 1; j < names.length; j += 1) {
+      const a = frames[names[i]];
+      const b = frames[names[j]];
+      let differing = 0;
+      for (let k = 0; k < a.length; k += 1) {
+        if (Math.abs(a[k] - b[k]) > 6) differing += 1;
+      }
+      const fraction = differing / a.length;
+      expect(fraction, `${names[i]} and ${names[j]} must render different frames`).toBeGreaterThan(0.05);
+    }
+  }
+
+  // Evidence for the checkpoint: one screenshot per preset, taken through
+  // `debug.setCamera`, so the frames come from the shipped surface rather than
+  // a test-only path.
+  const shotDir = path.resolve(`tests/visual/shots/t1.5/${testInfo.project.name}`);
+  fs.mkdirSync(shotDir, { recursive: true });
+  for (const camera of names) {
+    await page.evaluate((name) => (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__.setCamera(name), camera);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(shotDir, `${camera}.png`) });
+  }
+  const captured = fs.readdirSync(shotDir).filter((file) => file.endsWith('.png')).length;
+  expect(captured, 'six preset frames written for the checkpoint').toBeGreaterThanOrEqual(6);
+
+  // waitFor resolves on a predicate that is already true and rejects on junk.  await page.evaluate(() => (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__.waitFor('drag.idle', 1000));
+  const unknown = await page.evaluate(async () => {
+    try {
+      await (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__.waitFor('not.a.predicate', 200);
+      return 'resolved';
+    } catch (error) {
+      return String(error);
+    }
+  });
+  expect(unknown, 'an unknown predicate is an error, not a silent pass').toContain('unknown waitFor predicate');
+});

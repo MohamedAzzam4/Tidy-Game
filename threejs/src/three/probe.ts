@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
 import { applyToneMapping, createLightingRig } from './lighting';
+import { applyPreset } from './cameras';
+import { installDebug } from './debug';
 import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, shellForColorId, toonMaterial } from './materials';
 import {
   BAYS,
@@ -53,6 +55,13 @@ export interface ProbeHandle {
   readingDistance(): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
   tapeSample(cameraName?: string): TapeSample[];
+  /**
+   * Test hook for T-DEBUG: shift one tape instance so a test can prove the
+   * debug surface reads the rendered mesh and not the layout config.
+   */
+  moveTapeInstance(index: number, offset: [number, number, number]): void;
+  /** Instance centres straight off the mesh, for cross-checking the debug surface. */
+  tapeCentres(): Array<[number, number, number]>;
   perimeterInk(
     rect: { x: number; y: number; w: number; h: number },
     margin?: number,
@@ -270,13 +279,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
 
   const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#e8d6b4' });
 
-  const setCamera = (name: string): void => {
-    const preset = DIAGNOSTIC_CAMERAS.find((entry) => entry.name === name) ?? DIAGNOSTIC_CAMERAS[0];
-    camera.position.set(preset.position[0], preset.position[1], preset.position[2]);
-    camera.fov = preset.fov;
-    camera.updateProjectionMatrix();
-    camera.lookAt(new THREE.Vector3(preset.lookAt[0], preset.lookAt[1], preset.lookAt[2]));
-  };
+  // One implementation for every caller: the probe, the debug surface and (from
+  // T2) the game move the camera through `applyPreset`, so a preset cannot
+  // drift between them. An unknown name throws rather than silently framing
+  // the first shot.
+  const setCamera = (name: string): void => applyPreset(camera, name);
   setCamera('01_room');
 
   const renderFrame = (): void => ink.render(scene, camera, tapeScene);
@@ -844,6 +851,48 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
 
   renderer.setAnimationLoop(() => renderFrame());
 
+  /**
+   * Test hook: shift one tape's instance matrix. `debug.spec.ts` moves a tape
+   * and reads its box back through `__TIDY_DEBUG__.tapeBox()`, which can only
+   * change if the surface is reading the mesh.
+   */
+  const moveTapeInstance = (index: number, offset: [number, number, number]): void => {
+    const matrix = new THREE.Matrix4();
+    tapes.getMatrixAt(index, matrix);
+    const position = new THREE.Vector3().setFromMatrixPosition(matrix);
+    position.add(new THREE.Vector3(...offset));
+    matrix.setPosition(position);
+    tapes.setMatrixAt(index, matrix);
+    tapes.instanceMatrix.needsUpdate = true;
+  };
+
+  const tapeCentres = (): Array<[number, number, number]> => {
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const out: Array<[number, number, number]> = [];
+    for (let i = 0; i < tapes.count; i += 1) {
+      tapes.getMatrixAt(i, matrix);
+      position.setFromMatrixPosition(matrix);
+      out.push([position.x, position.y, position.z]);
+    }
+    return out;
+  };
+
+  installDebug({
+    scene,
+    renderer,
+    camera,
+    tapes,
+    boards,
+    surfaces: new Map<string, THREE.Object3D>([
+      ['floor', floor],
+      ['backWall', backWall],
+      ['rightWall', rightWall],
+      ['desk', desk],
+    ]),
+    setCamera,
+  });
+
   const handle: ProbeHandle = {
     cameras: DIAGNOSTIC_CAMERAS.map((entry) => entry.name),
     setCamera,
@@ -856,6 +905,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     meanColor,
     inkStrength: () => ink.strength,
     tapeSample,
+    moveTapeInstance,
+    tapeCentres,
     perimeterInk,
     bodyInk,
     debugScene,
