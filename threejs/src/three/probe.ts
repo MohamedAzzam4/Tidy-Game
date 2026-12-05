@@ -104,11 +104,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   // Room-side warm fill: the back wall faces +z and nothing else in the rig
   // reaches it until the window exists (T1.6). Without this the wall reads far
   // darker than the approved render and the sun's pool looks like a spotlight.
-  const roomFill = new THREE.DirectionalLight('#ffe9c9', 0.45);
+  const roomFill = new THREE.DirectionalLight('#ffe9c9', 0.3);
   roomFill.position.set(-0.5, 2.6, 4.0);
   scene.add(roomFill);
 
-  const cool = new THREE.DirectionalLight('#a8bcd6', 0.5);
+  const cool = new THREE.DirectionalLight('#a8bcd6', 0.85);
   cool.position.set(-4.0, 2.5, 3.0);
   scene.add(cool);
 
@@ -116,22 +116,22 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   bounce.position.set(0.5, -3.0, 1.5);
   scene.add(bounce);
 
-  const shelfFill = new THREE.PointLight('#ffd9b0', 2.8, 3.6, 2);
+  const shelfFill = new THREE.PointLight('#ffd9b0', 1.6, 3.6, 2);
   shelfFill.position.set(-3.0, 1.5, -1.1);
   scene.add(shelfFill);
 
-  const shelfFillRight = new THREE.PointLight('#ffd9b0', 2.2, 3.2, 2);
+  const shelfFillRight = new THREE.PointLight('#ffd9b0', 1.3, 3.2, 2);
   shelfFillRight.position.set(2.6, 1.6, -2.6);
   scene.add(shelfFillRight);
 
-  const tableFill = new THREE.PointLight('#ffe3bd', 0.95, 3.2, 2);
+  const tableFill = new THREE.PointLight('#ffe3bd', 0.55, 3.2, 2);
   tableFill.position.set(-1.35, 1.75, -1.05);
   scene.add(tableFill);
 
   // Low warm ambient so no surface reads near black. The approved build gets
   // its brightness on the back wall from the window itself, which this probe
   // does not have yet (T1.6); until then the ambient carries it.
-  scene.add(new THREE.AmbientLight('#e8d6b4', 0.4));
+  scene.add(new THREE.AmbientLight('#e8d6b4', 0.3));
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
   floor.rotation.x = -Math.PI / 2;
