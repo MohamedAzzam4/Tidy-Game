@@ -11,6 +11,7 @@ import {
 } from './drag';
 import { ROWS, TAPE_D, TAPE_H, TAPE_W, rowChannel, slotWorld, type Row } from './layout';
 import type { Sfx, SoundName } from '../audio/sfx';
+import { batchFile, emptyTray, loadTape, unloadTape, type BatchResult, type TrayState } from './tray';
 
 /**
  * T2.2 — picking and hover. The rules live in pure functions; the DOM wiring is
@@ -159,6 +160,12 @@ export interface InteractionOptions {
   onDragStart?: (id: number) => void;
   /** The drag is over as an input gesture: dropped, cancelled, or settled. */
   onDragEnd?: () => void;
+  /** T2.5: the tray changed, so the HUD can paint it. */
+  onTrayChange?: (tray: TrayState) => void;
+  /** A tray hint: "tray full" today. */
+  onTrayHint?: (text: string) => void;
+  /** May this tape file here? The defect rule lives in the model, not here. */
+  trayCanFile?: (id: number) => boolean;
 }
 
 export interface DropResult {
@@ -200,6 +207,8 @@ export interface DragState {
   interruptions: number;
   /** Where the held tape came from: a row (spine-pull) or loose on a surface. */
   grabbed: 'shelf' | 'loose' | null;
+  /** The tray slot a held tape was dragged out of, when it came from the tray. */
+  fromTray: number | null;
 }
 
 export interface Interaction {
@@ -222,6 +231,17 @@ export interface Interaction {
   /** Esc or a lost pointer: restore the pose now, whatever the glide was doing. */
   cancelDrag(): void;
   dragState(): DragState;
+  /** T2.5: load one tape into the first free slot. */
+  trayLoad(id: number): 'loaded' | 'full' | 'already';
+  /** T2.5: header drop — files what fits, in tray order. */
+  trayBatch(target: {
+    free: number;
+    canFile?: (id: number) => boolean;
+    place?: (tapeId: number, order: number) => void;
+  }): BatchResult;
+  /** T2.5: start a drag on a tape sitting in the tray. */
+  trayDragOut(slot: number, x: number, y: number): boolean;
+  trayState(): TrayState;
   dispose(): void;
 }
 
@@ -282,7 +302,18 @@ export function installInteraction(options: InteractionOptions): Interaction {
     pose: null,
     interruptions: 0,
     grabbed: null,
+    fromTray: null,
   };
+
+  // ------------------------------------------------------------- T2.5 tray
+  let trayState = emptyTray();
+  const trayCanFile = options.trayCanFile ?? (() => true);
+
+  const park = (id: number): void => {
+    writeMatrix(id, new THREE.Matrix4().compose(new THREE.Vector3(0, -10, 0), new THREE.Quaternion(), new THREE.Vector3(0, 0, 0)));
+  };
+
+  const announceTray = (): void => options.onTrayChange?.(trayState);
 
   const play = (name: SoundName): void => {
     sounds.push(name);
@@ -413,6 +444,13 @@ export function installInteraction(options: InteractionOptions): Interaction {
       // and the glide only moves the instance on its way to that pose.
       drag.phase = 'returning';
       drag.pose = returnPose(grab).elements.slice();
+      if (drag.fromTray !== null) {
+        // A tape taken out of the tray goes back into the slot it came from.
+        const slots = trayState.slots.slice();
+        slots[drag.fromTray] = tape;
+        trayState = { slots };
+        announceTray();
+      }
       settleStart = position.clone();
       settleDest = returnPose(grab);
       settleT0 = performance.now();
@@ -455,7 +493,18 @@ export function installInteraction(options: InteractionOptions): Interaction {
       interruptions += 1;
       drag.interruptions = interruptions;
     }
-    if (drag.tape !== null) options.onDragEnd?.();
+    if (drag.tape !== null) {
+      // A tape taken out of the tray goes back into the slot it came from, on
+      // cancel exactly as on a return: the tray is the pose it came from.
+      if (drag.fromTray !== null) {
+        const slots = trayState.slots.slice();
+        slots[drag.fromTray] = drag.tape;
+        trayState = { slots };
+        park(drag.tape);
+        announceTray();
+      }
+      options.onDragEnd?.();
+    }
     grab = null;
     from = null;
     drag.phase = 'idle';
@@ -464,6 +513,74 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.progress = 0;
     drag.yOffset = 0;
     drag.drop = null;
+  };
+
+  const trayLoad = (id: number): 'loaded' | 'full' | 'already' => {
+    const result = loadTape(trayState, id);
+    if (result.outcome === 'loaded') {
+      trayState = result.tray;
+      park(id);
+      announceTray();
+    } else if (result.outcome === 'full') {
+      // The tape stays where the player double-clicked it, with the hint and
+      // the soft invalid sound - a refusal, not a queue.
+      play('invalid');
+      options.onTrayHint?.('tray full');
+    }
+    return result.outcome;
+  };
+
+  const trayBatch = (target: {
+    free: number;
+    canFile?: (id: number) => boolean;
+    /** Seat a filed tape: the page owns where the row's free slots are. */
+    place?: (tapeId: number, order: number) => void;
+  }): BatchResult => {
+    const result = batchFile(trayState, { free: target.free, canFile: target.canFile ?? trayCanFile });
+    result.filed.forEach((tapeId, order) => target.place?.(tapeId, order));
+    trayState = result.tray;
+    // One tuck per tape that seated, in the order they seated.
+    for (let i = 0; i < result.filed.length; i += 1) play('tuck');
+    announceTray();
+    return result;
+  };
+
+  /**
+   * Drag a tape out of a tray slot. The tape leaves the tray at once (so the
+   * slot is free while it is in the air) and a return puts it back in the slot
+   * it came from, which is the tray's version of "the exact pose it came from".
+   */
+  const trayDragOut = (slot: number, x: number, y: number): boolean => {
+    if (drag.phase !== 'idle') cancelDrag();
+    const removed = unloadTape(trayState, { slot });
+    if (removed.tapeId === null) return false;
+    trayState = removed.tray;
+    announceTray();
+    const id = removed.tapeId;
+    const ray = aim(x, y);
+    const base = new THREE.Matrix4().compose(
+      new THREE.Vector3(ray.origin.x + ray.direction.x * 0.5, ray.origin.y + ray.direction.y * 0.5, ray.origin.z + ray.direction.z * 0.5),
+      new THREE.Quaternion(),
+      new THREE.Vector3(1, 1, 1),
+    );
+    writeMatrix(id, base);
+    const origin = new THREE.Vector3().setFromMatrixPosition(base);
+    grab = beginGrab(ray, origin, base, origin.y);
+    from = null;
+    drag.phase = 'dragging';
+    drag.tape = id;
+    drag.grabbed = 'loose';
+    drag.fromTray = slot;
+    drag.elapsedMs = 0;
+    drag.progress = 0;
+    drag.yOffset = 0;
+    drag.position = [origin.x, origin.y, origin.z];
+    drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
+    drag.planeY = grab.planeY;
+    drag.drop = null;
+    drag.pose = base.elements.slice();
+    options.onDragStart?.(id);
+    return true;
   };
 
   /** One frame of a settle or a return. Driven by `update`, never by a timer. */
@@ -547,6 +664,14 @@ export function installInteraction(options: InteractionOptions): Interaction {
     if (drag.phase === 'dragging') endDrag();
   };
 
+  const onDoubleClick = (event: MouseEvent): void => {
+    const rect = dom.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    const id = pickAt(x, y);
+    if (id !== null) trayLoad(id);
+  };
+
   const onPointerLeave = (): void => {
     setHover(null);
     if (drag.phase === 'dragging') endDrag();
@@ -556,6 +681,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
   dom.addEventListener('pointerdown', onPointerDown);
   dom.addEventListener('pointerup', onPointerUp);
   dom.addEventListener('pointerleave', onPointerLeave);
+  dom.addEventListener('dblclick', onDoubleClick);
 
   return {
     hovered: () => hoveredId,
@@ -567,6 +693,10 @@ export function installInteraction(options: InteractionOptions): Interaction {
     updateDrag,
     endDrag,
     cancelDrag,
+    trayLoad,
+    trayBatch,
+    trayDragOut,
+    trayState: () => ({ slots: trayState.slots.slice() }),
     dragState: () => ({
       ...drag,
       position: drag.position ? ([...drag.position] as [number, number, number]) : null,
@@ -601,6 +731,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointerup', onPointerUp);
       dom.removeEventListener('pointerleave', onPointerLeave);
+      dom.removeEventListener('dblclick', onDoubleClick);
     },
   };
 }

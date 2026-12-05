@@ -5,6 +5,8 @@ import { buildRoomScene } from './room';
 import { CassettePools } from './cassettes';
 import { installInteraction, type DragState, type DropResult } from './interaction';
 import { installInput, type InputState } from './input';
+import { installHud } from './hud';
+import { type TrayState } from './tray';
 import { createSfx } from '../audio/sfx';
 import { applyPreset } from './cameras';
 import { installDebug } from './debug';
@@ -89,6 +91,15 @@ export interface ProbeHandle {
   input(): InputState;
   /** Rows this page has seen a spine-pull out of, in order. */
   unfiled(): Array<{ row: number; slot: number }>;
+  /** T2.5 tray surface. */
+  tray(): TrayState;
+  trayHint(): string | null;
+  trayLoad(id: number): 'loaded' | 'full' | 'already';
+  doubleClickAt(x: number, y: number): { id: number; outcome: 'loaded' | 'full' | 'already' } | null;
+  trayDragOut(slot: number, x: number, y: number): boolean;
+  setBlocked(id: number, value: boolean): void;
+  freeSlots(row: number): Array<{ row: number; slot: number }>;
+  dropHeader(row: number): { filed: number[]; stayed: number[]; used: number; tray: TrayState } | null;
   /** One instance matrix straight off the mesh. */
   tapeMatrix(index: number): number[];
   /** The aim ray at a pointer position, for independent geometry checks. */
@@ -273,6 +284,10 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   // slot a test has vacated is free - plus the held tape's own slot, which is
   // always free to it.
   const vacated = new Set<string>();
+  // T2.5: tapes with a blocking defect. The probe has no model, so a test says
+  // which tapes are blocked; the rule itself is the model's (OQ-3).
+  const blocked = new Set<number>();
+  const hud = installHud(container);
   const slotKey = (row: number, slot: number): string => `${row}:${slot}`;
   const interaction = installInteraction({
     camera,
@@ -284,6 +299,9 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     isSlotFree: (row, slot, from) =>
       (from !== null && from.row === row && from.slot === slot) || vacated.has(slotKey(row, slot)),
     onUnfile: (row, slot) => unfiled.push({ row, slot }),
+    onTrayChange: (state) => hud.tray(state, (id) => String(id)),
+    onTrayHint: (text) => hud.hint(text),
+    trayCanFile: (id) => !blocked.has(id),
     // The input layer's mode follows the drag, whichever way the drag started:
     // a pointer or a test hook. Without this the matrix's Esc row cannot fire.
     onDragStart: () => input.send({ type: 'click', onTape: true }),
@@ -960,6 +978,49 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     drag: () => interaction.dragState(),
     input: () => input.state(),
     unfiled: () => [...unfiled],
+    tray: () => interaction.trayState(),
+    trayHint: () => hud.hintText(),
+    trayLoad: (id: number) => interaction.trayLoad(id),
+    doubleClickAt: (x: number, y: number) => {
+      const id = interaction.pickAt(x, y);
+      return id === null ? null : { id, outcome: interaction.trayLoad(id) };
+    },
+    trayDragOut: (slot: number, x: number, y: number) => interaction.trayDragOut(slot, x, y),
+    setBlocked: (id: number, value: boolean) => {
+      if (value) blocked.add(id);
+      else blocked.delete(id);
+    },
+    freeSlots: (row: number) => {
+      const out: Array<{ row: number; slot: number }> = [];
+      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
+        if (vacated.has(slotKey(row, slot))) out.push({ row, slot });
+      }
+      return out;
+    },
+    dropHeader: (row: number) => {
+      const free: number[] = [];
+      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
+        if (vacated.has(slotKey(row, slot))) free.push(slot);
+      }
+      const found = ROWS.find((entry) => entry.index === row);
+      if (!found) return null;
+      return interaction.trayBatch({
+        free: free.length,
+        place: (tapeId, order) => {
+          const slot = free[order];
+          if (slot === undefined) return;
+          const world = slotWorld(found, slot);
+          pools.writeMatrix(
+            tapeId,
+            new THREE.Matrix4().compose(
+              new THREE.Vector3(world.x, world.y, world.z),
+              new THREE.Quaternion(),
+              new THREE.Vector3(1, 1, 1),
+            ),
+          );
+        },
+      });
+    },
     tapeMatrix: (index: number) => {
       const matrix = new THREE.Matrix4();
       tapes.getMatrixAt(index, matrix);
