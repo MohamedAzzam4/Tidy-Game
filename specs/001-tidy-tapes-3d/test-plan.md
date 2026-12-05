@@ -37,13 +37,21 @@ contact penetration; 0.005 m for support contact distance.
   intersects its neighbour (the approved Godot build fails this at 0.0135 vs
   0.01575, which is why the rebuild derives pitch from thickness).
 - **SP-4 Reachability**: each row's approach corridor (slot volume extruded
-  toward the room centre by one tape width, 0.1255 m) contains no geometry
-  other than the tapes that row owns.
+  toward the room centre by one tape width, 0.092 m) contains no geometry
+  other than the tapes that row owns. The 0.1255 m this line used to carry
+  matches no constant in the build (the tape is 0.092 x 0.01575 x 0.060 m,
+  `layout.ts:17-19`), so it is corrected the same way SP-3's 4.6 mm was.
+  Checked in `unit/spatial-room.spec.ts` against the built room: no prop and
+  no free-standing furniture reaches into any of the 64 corridors.
 - **SP-5 Framing**: per preset, the declared target region is inside the
   frustum and unoccluded at its anchor points, using the six approved cameras
   of plan §8: `02_pile` -> desk surface centre + nearest row of stacks;
   `04_shelf` -> one 8-slot row + its label; `03_bench` -> bench mat + tool
-  tray + return spot; `01_room` -> room centre and both shelf walls' labels;
+  tray + return spot; `01_room` -> room centre and the back-left wall's
+  labels (the right-wall shelf is outside this camera's frustum - the preset
+  is verbatim `room.gd:1204` - and SP-5 puts off-view targets out of scope);
+  the lowest back-wall row tag is genuinely behind the desk top from this
+  camera, measured and asserted as occluded rather than moved;
   `05_macro` -> one cassette label, reels and symbol; `06_backright` -> the
   back-right corner, both shelf walls and the window. Occluded or off-view
   tapes are explicitly out of scope for this invariant.

@@ -146,3 +146,33 @@ describe('T-INST: cassette pools', () => {
     expect(pools.drawCalls).toBe(5);
   });
 });
+
+describe('T-INST: the cassette label pool draws nothing until its art lands', () => {
+  it('every label instance is zero scale, in every state a tape can be in', () => {
+    const pools = new CassettePools({ capacity: TAPES_TOTAL });
+    const matrix = new THREE.Matrix4();
+    const poses: TapePose[] = ['seated', 'loose', 'tray', 'held', 'repair'];
+    // Write bodies in every pose the game uses, then check the label pool: a
+    // body write must not quietly start drawing the label too.
+    for (let i = 0; i < TAPES_TOTAL; i += 1) {
+      const pose = poses[i % poses.length];
+      pools.writeMatrix(i, poseFor(pose, { x: i * 0.01, y: 0.5, z: 0 }, 0));
+    }
+    // Read the matrix elements, not `decompose()`: a zero-scale matrix has no
+    // inverse, and decompose is not the place to learn what a degenerate
+    // matrix says. The upper 3x3 being all zero is the property that matters -
+    // the instance collapses to nothing and draws no pixels.
+    let drawn = 0;
+    const offenders: number[] = [];
+    for (let i = 0; i < pools.label.count; i += 1) {
+      pools.label.getMatrixAt(i, matrix);
+      const linear = matrix.elements.slice(0, 11).reduce((sum, value) => sum + Math.abs(value), 0);
+      if (linear > 1e-12) {
+        drawn += 1;
+        if (offenders.length < 5) offenders.push(i);
+      }
+    }
+    expect(offenders).toEqual([]);
+    expect(drawn).toBe(0);
+  });
+});

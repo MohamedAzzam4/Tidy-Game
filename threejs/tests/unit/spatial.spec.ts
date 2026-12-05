@@ -187,7 +187,6 @@ describe('SP-6 float-epsilon determinism', () => {
   });
 });
 
-describe('SP-4 and SP-5 need the room, and are not faked here', () => {
-  it.skip('SP-4 approach corridors free: needs T1.6 room and prop geometry', () => {});
-  it.skip('SP-5 framing per preset with the occlusion rule: needs the rendered room and the G1 look', () => {});
-});
+// SP-4 and SP-5 need room geometry and a camera, and moved to
+// `spatial-room.spec.ts` when T1.6 landed. They are not faked here against
+// probe boxes.

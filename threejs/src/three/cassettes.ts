@@ -175,12 +175,20 @@ export class CassettePools {
   /**
    * Write a body matrix: the shell, plus any defect instance this tape owns.
    *
-   * The label pool is deliberately *not* written yet. Its instances stay at zero
-   * scale until the atlas material lands, because a second box on the body -
-   * even a slightly smaller one inside it - perturbs the depth-edge pass at every
-   * silhouette: measured 2026-12-05, 843 pixels of a `05_macro` frame moved by
-   * more than 6/255, up to 136/255, all on tape edges. A placeholder may cost a
-   * draw call; it may not change the look.
+   * The label pool is still *not* written. Its instances stay at zero scale,
+   * because a second box on the body - even a slightly smaller one inside it -
+   * perturbs the depth-edge pass at every silhouette: measured 2026-12-05, 843
+   * pixels of a `05_macro` frame moved by more than 6/255, up to 136/255, all
+   * on tape edges.
+   *
+   * Re-checked at T1.6 (2026-12-05): the atlas that landed is the *row tag*
+   * atlas, drawn on 64 planes standing in front of the shelf, not inside any
+   * silhouette - a different surface from this pool. This pool is still at zero
+   * scale in every frame, so the 843 px perturbation is not present in any
+   * frame, and `tests/unit/cassettes.spec.ts` asserts that every label matrix
+   * stays zero scale so the absence is tested rather than remembered. The
+   * perturbation becomes live the day these matrices are written; measure it
+   * again then. A placeholder may cost a draw call; it may not change the look.
    */
   writeMatrix(instance: number, matrix: THREE.Matrix4): void {
     this.shell.setMatrixAt(instance, matrix);
