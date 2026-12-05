@@ -66,7 +66,8 @@ Orchestrator. Nothing here requires talking to the author.
 - **Depends**: T0.2.
 - **Work**: plan §8 numbers, in the approved Godot frame (metres, Y up,
   -Z forward): room 4.0x3.5x3.2; `TAPE_W = 0.1255`, `TAPE_H = 0.01575`,
-  `TAPE_D = 0.0798` (`cassette.gd:5-7`, OQ-1 default); `SLOT_PITCH = 0.0175`,
+  `TAPE_D = 0.060` (OQ-1 answer: 92 x 60 mm footprint, approved 15.75 mm
+  thickness); `SLOT_PITCH = 0.0175`,
   `ROW_LEN = 0.140`; 66 bays (42 right, 24 back), 64 rows, 16 blocks;
   right-wall windows 0.42 m apart, back-wall 0.34 m; each group's 2 rows in
   different bays (groups 0-23 cross walls, 24-31 two right-wall windows);
@@ -75,7 +76,8 @@ Orchestrator. Nothing here requires talking to the author.
   offset <= 8 mm).
 - **Verify**: T-LAYOUT: slot count 512; every group has 2 rows in different
   bays (24 groups cross walls); pitch 0.0175 > thickness 0.01575; row length
-  0.140 = 8 x pitch; every station and camera target inside the room; the six
+  0.140 = 8 x pitch; 66 bays = 64 playable rows + 2 declared decor bays, no
+  undeclared bay; every station and camera target inside the room; the six
   camera transforms match plan §8 to 1e-6; `npx vitest run
   tests/unit/layout.test.ts`.
 
@@ -197,11 +199,13 @@ Orchestrator. Nothing here requires talking to the author.
 - **Depends**: T1.7.
 - **Work**: tape states, row occupancy, silent misfiles, Row/Combo/Cabinet/Job
   Complete milestone recording with no duplicates, completion = 512 filled +
-  zero misfiles. Progress counts every shelved tape, misfiles included, per the
-  2D rules; the approved Godot build counted correct filings only (OQ-3).
-- **Verify**: T-MODEL: filing/unfiling invariants; duplicate milestone
-  prevention incl. remove + refile of a row's last tape; completion false on a
-  full-but-misfiled board.
+  zero misfiles. Progress counts **correct filings only**: a tape counts when
+  it is sound or repaired and its row label matches (user's OQ-3 answer, the
+  Godot rule); misfiles are accepted silently and never counted.
+- **Verify**: T-MODEL: filing/unfiling invariants; progress equals correct
+  filings (a misfile and a repaired-then-filed tape both asserted); duplicate
+  milestone prevention incl. remove + refile of a row's last tape; completion
+  false on a full-but-misfiled board.
 
 ### T2.2 Hover and picking
 - **Files**: `threejs/src/three/interaction.ts` (`installInteraction`,
@@ -271,13 +275,13 @@ Orchestrator. Nothing here requires talking to the author.
   cassettes.ts` (defect pools wiring), `threejs/tests/e2e/defects.spec.ts`,
   `threejs/tests/unit/defects.test.ts`.
 - **Depends**: T2.3, T2.1.
-- **Work**: rewind/sticker block filing with bounce-back; paint cosmetic only;
-  defect visuals on the tape (ribbon, torn sticker, scuff decal). This is the
-  2D rule set: the approved Godot build refused every defect type and
-  `paint` did not exist there (OQ-3).
-- **Verify**: T-DEFECT: blocked tape bounces back and is not filed; paint tape
-  files and counts; defect count/types across 200 seeds; visuals present only
-  on damaged tapes.
+- **Work**: all three defect types block filing with a gentle bounce-back
+  until repaired at the bench (user's OQ-3 answer: the Godot rule, overriding
+  the 2D README's cosmetic `paint`); defect visuals on the tape (ribbon, torn
+  sticker, scuff decal).
+- **Verify**: T-DEFECT: a blocked tape of each of the three types bounces back
+  and is not filed; a repaired tape files and counts; defect count/types across
+  200 seeds; visuals present only on damaged tapes.
 
 ### T3.2 Bench entry, camera, tool tray
 - **Files**: `threejs/src/three/room.ts` (bench mat + return spot),
@@ -317,9 +321,10 @@ Orchestrator. Nothing here requires talking to the author.
 - **Files**: `threejs/src/game/repairModel.ts` (add `paintMachine`),
   `threejs/tests/e2e/paint.spec.ts`.
 - **Depends**: T3.4.
-- **Work**: rub marker over the patch until coverage threshold; cosmetic only.
-- **Verify**: T-PAINT: coverage completes; skipping it never blocks filing or
-  completion (asserted in model).
+- **Work**: rub marker over the patch until the coverage threshold; this is a
+  required repair, not polish (OQ-3).
+- **Verify**: T-PAINT: coverage completes; a paint-damaged tape cannot file or
+  count until repaired (asserted in model and E2E).
 
 ### T3.6 Return flight and repaired identity
 - **Files**: `threejs/src/three/interaction.ts` (add `returnFlight`),
@@ -338,7 +343,8 @@ Orchestrator. Nothing here requires talking to the author.
   `origin/tidy-tapes:src/game/skills.ts`), `threejs/src/three/hud.ts` (skills
   panel), `threejs/tests/unit/skills.test.ts`.
 - **Depends**: T2.6.
-- **Work**: six skills, thresholds 10/20/35/40/120/200 on shelved count;
+- **Work**: six skills, thresholds 10/20/35/40/120/200 on the correct-filing
+  count (the progress number, OQ-3);
   toggles and click actions; panel UI.
 - **Verify**: T-SKILLS: each threshold unlocks exactly once; panel reflects
   state; Defect Scanner and Slot Guide behave per spec.

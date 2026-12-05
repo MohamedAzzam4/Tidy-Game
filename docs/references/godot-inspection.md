@@ -139,8 +139,10 @@ On the 2D side, first read in this pass: `types.ts`, `poses.ts`,
    says "two different bays, never the same bay; 24 groups cross walls".
 5. **Progress and defects.** The Godot build counts only correct files and
    refuses every defect; the 2D rules count every shelved tape and let paint
-   through. The rules source wins: progress = shelved, paint cosmetic. The
-   divergence is recorded as an open question for the user (OQ-3).
+   through. The user chose the Godot rule on 2026-12-05 (OQ-3): progress =
+   correct filings, every defect blocks filing until repaired, `paint`
+   included. The spec records the deliberate divergence from the 2D README and
+   his reason.
 6. **Repair.** Godot entry is "drop the tape on the mat", exit leaves the tape
    on the mat; the 2D rules use R to open and a return flight to a return
    spot. Spec follows the 2D rules and says so.

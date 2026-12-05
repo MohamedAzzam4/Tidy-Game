@@ -2,7 +2,9 @@
 
 **Feature Branch**: `threejs-experiment`
 **Created**: 2026-12-05
-**Status**: Draft (Phase 1; awaiting user decisions OQ-1, OQ-2 and OQ-3)
+**Status**: Phase 1 approved and Phase 2 cleared by the user on 2026-12-05.
+OQ-1, OQ-2 and OQ-3 are answered (below) and locked; Milestone 1 is in
+progress.
 **Input**: The user's directive (2026-12-05), the finished 2D game's rules, and
 the approved Godot first-person look. This document stands alone: every rule a
 reader needs is stated here, with its source cited.
@@ -67,10 +69,10 @@ look in Three.js.
   minimal shading. Ink outlines are drawn by one screen-space pass, not per
   object.
 - **Board unit**: the 2D game's screen-space unit. It is **not** a physical
-  unit in this rebuild: the 2D `TAPE_W 92 / TAPE_H 60` are loose hit-area
-  pixels, not a millimetre footprint. All 3D sizes come from the approved
-  cassette in metres (0.1255 x 0.01575 x 0.0798, `cassette.gd:5-7`); OQ-1
-  asks whether to keep that or move to the real cassette's 100.4 x 63.8 mm.
+  unit in this rebuild: the 2D `TAPE_W 92 / TAPE_H 60` are hit-area pixels.
+  The 3D footprint is the user's OQ-1 answer, **92 x 60 mm** (width x depth),
+  with the approved thickness 15.75 mm (`cassette.gd:6`), i.e. 0.092 x
+  0.01575 x 0.060 m.
 - **Group**: one (shell colour x printed symbol) combination. 32 groups.
 - **Row**: a labelled shelf channel holding 8 tapes standing spine-out. Each
   group owns exactly 2 rows, always in two different bays: 24 groups have one
@@ -88,7 +90,10 @@ look in Three.js.
 - **Stack**: a group of loose tapes resting on one another, heights 1-8 as in
   the approved room (`room.gd:360`). Every stack has a declared support chain
   down to a surface (see Appendix B).
-- **Progress**: the count of shelved tapes, shown as `shelved / 512`.
+- **Progress**: the count of **correct filings**, shown as `correct / 512`: a
+  tape counts only when it is sound (or repaired) and sits in a row whose
+  label matches it. A defective tape cannot be filed at all (it bounces back
+  until repaired), and a misfile is accepted silently but never counted.
 - **Milestone (reward)**: a permanent one-time celebration: **Row** (a row full
   and correct), **Combo** (both of a group's rows full and correct), **Cabinet**
   (all 4 rows of a block full and correct), **Job Complete** (all 512 slots
@@ -209,8 +214,8 @@ tweezers, marker) wakes. Minigames:
 - **Tweezers sticker swap** (torn sticker): peel the torn sticker, wipe the
   residue, drag a fresh same-symbol sticker onto the spot, press.
 - **Marker touch-up** (faded shell): rub the matching marker over the patch
-  until covered. Cosmetic only: scuffs never block filing or completion, and
-  repairing changes appearance only (FR-4).
+  until covered. A faded tape cannot be filed until this is done (FR-4, the
+  user's OQ-3 answer); repairing changes appearance and clears the block.
 
 On finish the tape flies (~0.7 s eased) to the outlined **return spot** beside
 the bench, lands `loose`, and behaves as never-damaged.
@@ -226,23 +231,23 @@ synthetic gestures, assert state transitions and the return flight.
    `max(18, round(512 * 0.11))` = 56, each damaged tape has exactly one defect,
    and all three types appear. (The 18 floor is a legacy minimum; it never binds
    at 512.)
-2. **Given** a ribbon- or sticker-damaged tape, **When** the player tries to
-   file it, **Then** it bounces back gently and is not filed; after repair it
-   files normally.
+2. **Given** any damaged tape (ribbon, sticker or faded shell), **When** the
+   player tries to file it, **Then** it bounces back gently and is not filed;
+   after repair it files normally and counts.
 3. **Given** the rewind minigame, **When** the player winds rough ovals or
    triangles, **Then** progress follows real circular motion only and the
    ratchet tracks it.
 
 ### User Story 4 - Skills, carry tray, save/load (Priority: P4)
 
-As shelved count grows, six skills unlock. A 5-slot carry tray holds tapes for
+As the correct-filing count grows, six skills unlock. A 5-slot carry tray holds tapes for
 batch carrying. The run persists in localStorage under its own key and reloads
 exactly.
 
 **Why this priority**: these extend the loop Milestone 2 delivers; each is an
 independent slice.
 
-**Independent Test**: Inject shelved counts to unlock each skill, exercise via
+**Independent Test**: Inject correct-filing counts to unlock each skill, exercise via
 synthetic input, roundtrip saves.
 
 **Acceptance Scenarios**:
@@ -287,7 +292,9 @@ synthetic input, roundtrip saves.
 - **FR-1 Board**: 8 colours x 4 symbols = 32 groups; 2 rows per group, always
   in two different bays (24 groups host one row per wall; 8 groups host two
   right-wall windows, `tape_manager.gd:110-116`); 8 slots per row; 64 rows
-  across 66 bays (42 right wall, 24 back wall, 2 bays decor); 16 cabinet
+  across 66 bays (42 right wall, 24 back wall); the 2 remaining bays are
+  **declared decor bays** with ids and positions in the layout config, so no
+  bay is ever unassigned (user's OQ-2 addition); 16 cabinet
   blocks of 4 rows; `SLOT_PITCH = 0.0175`, `ROW_LEN = 0.140` (thickness plus
   1.75 mm, so seated spines never interpenetrate). Per the user's fixed
   rule **tapes = slots exactly**: exactly 16 tapes per group, 512 total, every
@@ -304,10 +311,13 @@ synthetic input, roundtrip saves.
   double-click loads the first free tray slot; right-drag marquee after
   Marquee Pickup (before it, right-drag pans the view).
 - **FR-4 Defects**: count `max(18, round(total * 0.11))`, one defect per damaged
-  tape, all three types per board. `rewind` and `sticker` block filing until
-  repaired. `paint` is cosmetic only: never blocks filing, milestones, or
-  completion; the marker minigame is optional polish. Damage is visible on the
-  tape; Defect Scanner additionally highlights it.
+  tape, all three types per board. **Every defect blocks filing**: a damaged
+  tape released over a row bounces back gently and is not accepted until it
+  has been repaired at the bench. This is the approved Godot build's rule and
+  it deliberately overrides the 2D README, where `paint` was cosmetic and
+  filing was allowed; the user chose the Godot rule on 2026-12-05 (OQ-3), so
+  the marker minigame is mandatory for a `paint` tape rather than optional
+  polish. Damage is visible on the tape; Defect Scanner highlights it.
 - **FR-5 Repair**: the three minigames of US3, entered with **R** on a damaged
   tape; the repaired tape flies to the return spot and becomes `loose`,
   rule-identical to clean. The approved Godot build entered repair by dropping
@@ -320,7 +330,7 @@ synthetic input, roundtrip saves.
   e.g. magnetic tuck 0.22 s sweeping 1150 -> 360 Hz, chime at 523.25/783.99 Hz,
   arpeggio 392/494/587.3/784 Hz at 0.14 s steps, and asserted with
   OfflineAudioContext in Vitest. The Godot WAVs are not carried.
-- **FR-7 Skills** (threshold = shelved count):
+- **FR-7 Skills** (threshold = correct-filing count, i.e. the progress number):
 
   | Skill | Unlocks at | Kind | Effect |
   | --- | --- | --- | --- |
@@ -353,7 +363,7 @@ synthetic input, roundtrip saves.
   live world Box3 per object and per instance read from rendered meshes, state
   flags, event hooks, camera presets, renderer counters, programmatic tape
   control.
-- **FR-11 HUD**: progress (`shelved / 512`), four station buttons, skills panel,
+- **FR-11 HUD**: progress (`correct / 512`), four station buttons, skills panel,
   sound toggle, 3-slot repair tool tray (dimmed until repair mode). Readable at
   1080p; never overlaps scene controls.
 - **FR-12 Movement**: first-person WASD walking with mouse-look while captured
@@ -400,9 +410,10 @@ From `docs/references/look-godot-fp.md` (file:line provenance there):
   contrast 1.08); inverted hulls only as a thin backstop (`HULL_SCALE 0.12`);
   **no outlines on tapes** (approved look-dev decision).
 - Tone mapping ACES, exposure 0.80 (room.gd:233-234).
-- Room 4.0 x 3.5 x 3.2 m; cassette 0.1255 x 0.01575 x 0.0798 m
-  (`cassette.gd:5-7`); slot pitch 0.0175 m; row length 0.140 m; bays 0.42 m
-  apart; footprint per OQ-1 (approved size is the default).
+- Room 4.0 x 3.5 x 3.2 m; cassette **0.092 x 0.01575 x 0.060 m** (OQ-1
+  answer: 92 x 60 mm footprint, approved 15.75 mm thickness); slot pitch
+  0.0175 m; row length 0.140 m; right-wall bays 0.42 m apart, back-wall bays
+  0.34 m apart.
 
 ### Key Entities
 
@@ -477,26 +488,36 @@ document may claim a test ran before its run output exists.
 
 ## Open Questions (for the user; do not self-decide)
 
-- **OQ-1 Cassette footprint**: **125.5 x 79.8 mm** (the approved cassette,
-  `cassette.gd:5-7`, and the size every approved render shows) versus
-  **100.4 x 63.8 mm** (a real compact cassette's footprint, if you want the
-  tapes true to life). The 2D `92 x 60` are hit-area pixels, not millimetres,
-  and the old ortho doc's 104 x 72 belonged to the rejected build, so neither
-  is a real candidate. Affects tape size on screen, shelf depth and the
-  legibility budget. Planning default: 125.5 x 79.8 mm.
+- **OQ-1 Cassette footprint: ANSWERED by the user 2026-12-05: 92 x 60 mm.**
+  He answered the 2D option as he understood it, so it is taken as
+  millimetres: 92 mm wide (the long dimension that stands vertical in a row)
+  and 60 mm deep, with the approved 15.75 mm thickness. That is close to a
+  real cassette (100.4 x 63.8 mm), so it is a defensible choice and it is
+  recorded as his decision, not as a Godot value. The approved build's
+  125.5 x 79.8 mm stays in `look-godot-fp.md` as the size the approved
+  renders show. Consequence to verify at T1.2: the tape is 27% narrower than
+  the approved build, so the "tape >= 80 px wide at `02_pile`" legibility
+  budget is re-measured rather than assumed.
 - **OQ-2 Board size under his tapes = slots rule**: the rule fixes structure
   (tapes = slots, every slot filled, length tuned by cabinet count), so the
   only open number is how many cabinets. Options: 512 tapes / 512 slots
   (16 blocks, 64 rows, the approved 66-bay shelf layout) or a larger board
   (e.g. 768 = 24 blocks / 96 rows / 24 per group). 684 is not expressible:
   684/32 groups = 21.375. The 684 in the directive and in the approved render's
-  HUD cannot be honoured exactly; planning default: 512.
-- **OQ-3 Progress and defect rules**: the 2D rules count every shelved tape
-  toward progress and let a `paint`-damaged tape file (cosmetic only); the
-  approved Godot build counted only correct filings and refused every defect
-  until repaired (`tape_manager.gd` `place`). This spec follows the 2D rules:
-  progress = shelved, paint cosmetic. Confirm that, or say if the Godot
-  behaviour was the improvement you wanted.
+  HUD cannot be honoured exactly. **ANSWERED by the user 2026-12-05: 512
+  tapes, 512 slots, 64 playable rows.** His addition: the two extra bays in
+  the 66-bay shelf layout must be explicitly assigned, decorative or empty,
+  so the spatial checks stay clean; every bay is therefore either a playable
+  row or a declared decor/empty bay, and T-LAYOUT asserts it.
+- **OQ-3 Progress and defect rules: ANSWERED by the user 2026-12-05, take the
+  Godot rule.** A defective tape bounces back gently from the shelf and is not
+  accepted until it is repaired at the bench, for all three defect types; and
+  the progress count counts only tapes that are sound or repaired **and** sit
+  in a row whose label matches. This deliberately diverges from the 2D README,
+  which counted every shelved tape and treated `paint` as cosmetic, because
+  the user preferred the approved build's behaviour. The reason recorded here
+  is his: a defective tape should not be shelf-ready and a wrong row should
+  not advance the count.
 
 ## Appendix A - Board math proof
 
@@ -510,7 +531,7 @@ Premises (rules source + the user's fixed rule):
 **Completability.** For every group, count(g) = 16 = slots(rowsOf(g)), so a
 correct assignment exists by construction. No intermediate state is a dead end:
 any shelved tape can be spine-pulled out, any loose tape can be filed anywhere,
-and defects are removable (rewind/sticker repair; paint never blocks).
+and defects are removable (all three types repair at the bench).
 Therefore every board admits a fully correct final state with every slot
 filled. T-MATH will assert across 200 seeds: 16 per group, total 512, defect
 count `max(18, round(512*0.11))` = 56 with all three types, seed replay

@@ -64,17 +64,17 @@ contact penetration; 0.005 m for support contact distance.
 | T-FEEL | unit/feel.spec.ts | hover +0.015 m / 1.05x / 0.08 s; settle 0.12 s then +0.006 m in 0.05 s and 0 in 0.07 s; snap gate 0.12 m and 0.30 m; desk yaw snap 15°; ripple 0.045 s / 0.022 m; camera glide 0.7 s; eye 1.62 / walk 2.6 / look 0.0022 / pitch ±1.2; repair 3.0 rad / 0.35 m / 3 strokes |
 | T-SPATIAL-STATIC | unit/spatial.spec.ts | SP-1/SP-2/SP-3 over room + props before population |
 | T-SPATIAL-ALL | unit/spatial.spec.ts | SP-1..SP-6 over the populated 512-tape board |
-| T-MODEL | unit/model.test.ts | filing invariants; silent misfiles; milestone de-duplication incl. remove+refile; completion requires 512 + zero misfiles |
+| T-MODEL | unit/model.test.ts | filing invariants; silent misfiles; progress = correct filings only (misfiles and unrepaired tapes never count); milestone de-duplication incl. remove+refile; completion requires 512 correct + zero misfiles |
 | T-HOVER / T-PICK | e2e/hover.spec.ts | hover changes no state; topmost-only picking; supporting tape unpickable while loaded |
 | T-DRAG / T-SNAP | e2e/drag.spec.ts | drop in channel seats nearest free slot; drop outside returns exact prior pose (<= 0.5 mm); resize mid-drag accurate |
 | T-SPINE / T-INPUT | e2e/input.spec.ts | every row of the input matrix (plan §7) has a passing case; spine-pull unfiles any tape; TAB mid-drag drops nothing |
 | T-TRAY | e2e/tray.spec.ts | 5 slots; full-tray hint + invalid sound; drag out; batch files tray-order until full, rest stay; drop elsewhere cancels |
 | T-ROWCOMPLETE / T-MILESTONE | e2e/rowcomplete.spec.ts | Row/Combo/Cabinet/Job Complete fire once with distinct audio id and visual class; reload grants nothing |
-| T-DEFECT | unit/defects.test.ts + e2e/defects.spec.ts | blocking bounce-back; paint never blocks; counts/types over 200 seeds; visuals only on damaged tapes |
+| T-DEFECT | unit/defects.test.ts + e2e/defects.spec.ts | all three types block with a gentle bounce-back until repaired (OQ-3, Godot rule); repaired tape files and counts; counts/types over 200 seeds; visuals only on damaged tapes |
 | T-BENCH | e2e/bench.spec.ts | entry/exit restores camera and mode; correct tools in slots; picking paused |
 | T-REWIND | unit/repairModel.test.ts + e2e/rewind.spec.ts | ovals/triangles progress; scrubbing/centre jitter do not; angular threshold gates completion; ratchet at steps |
 | T-STICKER | e2e/sticker.spec.ts | phase gating; wrong-symbol refused; completion clears defect |
-| T-PAINT | e2e/paint.spec.ts | coverage completes; skipping blocks nothing |
+| T-PAINT | e2e/paint.spec.ts | coverage completes; a paint-damaged tape cannot file or count until repaired |
 | T-REPAIRED | e2e/repaired.spec.ts | landing inside return-spot outline; state loose; files afterwards |
 | T-SKILLS | unit/skills.test.ts | thresholds 10/20/35/40/120/200 unlock once; panel state |
 | T-POWERS | e2e/powers.spec.ts | independent timers; gather only free tray slots; expiry mid-drag keeps drag |

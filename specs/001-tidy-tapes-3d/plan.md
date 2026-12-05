@@ -53,7 +53,8 @@ threejs/
     game/
       rng.ts           seeded RNG (verbatim from origin/tidy-tapes)
       worldgen.ts      board generation: 512 tapes, stacks, scatter, defects
-      model.ts         state machine: tape states, rows, milestones, completion
+      model.ts         state machine: tape states, rows, milestones, completion,
+                       progress = correct filings only (OQ-3)
       skills.ts        unlocks, powers, timers
       save.ts          serialize/deserialize + structural validation
       repairModel.ts   three minigame state machines (pure)
@@ -163,7 +164,7 @@ interface TidyDebug {
             tapeId: number | null };
     repair: { phase: 'idle' | 'entering' | 'rewind' | 'sticker' | 'paint' |
                      'finishing'; tapeId: number | null; progress: number };
-    shelved: number; total: number; tray: number[]; trayFull: boolean;
+    correct: number; total: number; tray: number[]; trayFull: boolean;
     milestones: { rows: number; combos: number; cabinets: number;
                   jobComplete: boolean };
     skills: Record<string, { unlocked: boolean; activeUntil: number;
@@ -235,11 +236,14 @@ uses the same frame, so the approved camera transforms below are used
 verbatim with no axis conversion. Only the renderer changes.
 
 - Room 4.0 x 3.5 x 3.2 m (approved `room.gd:19-21`).
-- Cassette: `TAPE_W = 0.1255`, `TAPE_H = 0.01575`, `TAPE_D = 0.0798`
-  (`cassette.gd:5-7`). OQ-1 default is this size; the alternative is a real
-  cassette's 0.1004 x 0.0638, which is one constant if the user prefers it.
-  There is no `BOARD_TO_METERS` conversion: the 2D 92x60 are hit-area pixels,
-  not millimetres.
+- Cassette: `TAPE_W = 0.092`, `TAPE_H = 0.01575`, `TAPE_D = 0.060`. OQ-1 was
+  answered by the user on 2026-12-05 as 92 x 60 mm (his millimetre reading of
+  the 2D 92x60), with the approved 15.75 mm thickness (`cassette.gd:6`).
+  Thickness is unchanged, so `SLOT_PITCH` and `ROW_LEN` below are unaffected;
+  only the on-screen width and the shelf depth change. The approved build's
+  0.1255 x 0.0798 stays recorded in `look-godot-fp.md` as what the approved
+  renders show. No `BOARD_TO_METERS` conversion: the 2D 92x60 are hit-area
+  pixels.
 - Rows: 8 slots, `SLOT_PITCH = 0.0175` (thickness + 1.75 mm), `ROW_LEN =
   0.140` (8 x pitch). The approved 0.0135 pitch was 2.25 mm smaller than the
   tape, so seated spines interpenetrated; the rebuild derives pitch from
@@ -249,7 +253,9 @@ verbatim with no axis conversion. Only the renderer changes.
   (`RIGHT_WINDOWS`), back-wall windows 0.34 m apart (`BACK_WINDOWS`); both
   exceed `ROW_LEN`, so the longer rows do not reflow the shelf layout.
   Cabinet blocks: 10 on the right wall (40 rows), 6 on the back (24 rows)
-  = 16 blocks of 4 rows.
+  = 16 blocks of 4 rows. The two remaining bays are **declared decor bays**
+  in the layout config (id, wall, position, contents = decorative tapes), not
+  unassigned slots; T-LAYOUT asserts 66 = 64 playable + 2 declared.
 - Groups: each group hosts two rows in two different bays. Groups 0-23 take
   one right-wall and one back-wall window; groups 24-31 take two right-wall
   windows (`tape_manager.gd:110-116`). A group's two rows are never the same
@@ -304,7 +310,7 @@ walking only unless the user asks for it.
 | `config.ts` board geometry (WORLD_W/H, UNIT_*, `unitPos`, `rowRect`, `slotPos`, TRAY rect, CENTER, BENCH, RETURN_SPOT, TABLE_LIGHT) | dropped; replaced by `layout.ts` |
 | `rng.ts` | copied verbatim |
 | `worldgen.ts` (2D pile/cluster/stray placement) | adapted: same counts/defects/seed semantics, new 3D scatter + stacks |
-| `model.ts` (states, rows, milestones) | adapted to 512 rule + 4 milestone kinds |
+| `model.ts` (states, rows, milestones) | adapted to 512 rule + 4 milestone kinds; progress counts correct filings only and every defect blocks filing (user's OQ-3 answer, Godot rule) |
 | `skills.ts` | copied, thresholds unchanged |
 | `save.ts` | adapted: new key, 3D pose fields, structural validation, no 2D migration |
 | `validation.ts` (center density, not-inside-unit) | dropped (2D-only); 3D equivalents in SP suites |
