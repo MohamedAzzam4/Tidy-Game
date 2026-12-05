@@ -1,246 +1,409 @@
 # Tasks: Tidy Tapes — 3D First-Person Three.js Experiment
 
-**Branch**: `threejs-experiment` | **Spec**: `spec.md` | **Plan**: `plan.md` | **Tests**: `test-plan.md`
+Execution file for three cold agents (Implementer, Tester, Reviewer) under an
+Orchestrator. Nothing here requires talking to the author.
 
-## How to run this file (for the three Phase 2 agents)
+## Rules of execution
 
-- **Implementer**: take the first unchecked `[ ]` task whose `Depends`
-  are all done. Read `AGENTS.md`, `LESSONS_LEARNED.md`, the listed skill
-  files, and this task's `Files`. Follow `.agents/skills/ponytail/SKILL.md`
-  (smallest complete change). Check the box when the Tester and Reviewer
-  have both passed the task, not before.
-- **Tester**: for the task under review, run the `test-plan.md` suites
-  named in `Verify`. 100% pass required. On any failure: log root cause in
-  `LESSONS_LEARNED.md`, hand back to Implementer.
-- **Reviewer**: after Tester passes, launch headless Chromium, capture the
-  diagnostic presets named in `Verify`, and audit against
-  `docs/references/` anchors + the previous checkpoint's shots (protocol in
-  `test-plan.md` §Visual). Any flaw: FAIL, log it, hand back.
-- **Orchestrator**: after both pass, commit and push the checkpoint to
-  `origin threejs-experiment` with the task id in the message.
+1. Work only on branch `threejs-experiment`. Never push another branch.
+2. Do T0.1 first, once: it fetches the reference branches every later task
+   cites. Without it `origin/3d-first-pass` does not exist in a clone.
+3. A task's **Files** list is a write allowlist. Write nothing outside it.
+   Shared files name their exported functions; do not edit outside them.
+4. A task is done only when its **Verify** commands pass and its output is
+   pasted into the task log. No test claim without run output.
+5. The **Orchestrator** edits this file (checkboxes, task log) and
+   `LESSONS_LEARNED.md`. Implementer, Tester and Reviewer never edit them.
+6. Gates **G1**, **G2**, **G4** require the user's approval; the Orchestrator
+   sends renders/results to main and waits. Never self-approve a gate.
+7. Circuit breaker: three identical failures on one task -> stop, write the
+   failure and evidence into the task log, hand back to the Orchestrator.
+8. Every task ends with a commit on `threejs-experiment` whose message is
+   `T<x.y>: <summary>`.
 
-Legend: `[ ]` open, `[x]` passed and pushed. Every task's `Verify` names
-test-plan suite ids.
+## Phase 0 — Environment
 
----
+### T0.1 Reference branches and asset provenance
+- **Files**: `threejs/scripts/fetch-refs.sh` (Create), `docs/CREDITS.md`
+  (Create), `threejs/README.md` (Create).
+- **Depends**: none.
+- **Work**: script runs the two `git fetch` commands (plan §10). `docs/CREDITS.md`
+  records, per asset used from `origin/3d-first-pass:godot/fp/`, its source
+  page, licence, and attribution line: props are CC-BY from Poly Pizza with
+  authors to confirm on the model pages (open each page, record the author);
+  `cassette.glb` is generated in-project (not CC0 — `CREDITS.md` on
+  `3d-first-pass` does not list it). Copy the approved renders list into
+  `threejs/README.md`.
+- **Verify**: `bash threejs/scripts/fetch-refs.sh && git show
+  origin/3d-first-pass:godot/fp/style.gd | head -3` prints the ink constant;
+  `docs/CREDITS.md` has a row per asset with a licence and an author or
+  "generated in-project".
 
-## Milestone 1 — Visuals, Ligne Claire look-dev, spatial sanity
+### T0.2 Package scaffold
+- **Files**: `threejs/package.json`, `threejs/tsconfig.json`,
+  `threejs/vite.config.ts`, `threejs/vitest.config.ts`,
+  `threejs/playwright.config.ts`, `threejs/.gitignore`, `threejs/index.html`,
+  `threejs/src/main.ts` (`boot`), `threejs/src/three/dispose.ts`
+  (`registerDisposable`, `disposeAll`), `threejs/tests/unit/smoke.test.ts`.
+- **Depends**: T0.1.
+- **Work**: package named `tidy-tapes-3d`, `three@0.186.1` pinned, Vite 7 dev
+  port **3100** with `strictPort`, Vitest node environment, Playwright Chromium
+  with `webServer` on 3100 and 1280x800 + 1920x1080 projects, `.gitignore`
+  ignores `dist/`, `test-results/`, `playwright-report/`. Single rAF loop,
+  `SRGBColorSpace`, ACES exposure 0.80, context-loss handlers.
+- **Verify**: `cd threejs && npm ci && npx vitest run` (smoke passes);
+  `npm run dev` serves on 3100 only; SUITE-BOOT: page loads with zero console
+  errors in Playwright.
 
-Goal: the room renders like the approved look, provably clean spatially,
-at 60 FPS. No gameplay yet.
+## Phase 1 — Milestone 1: the look
 
-- [ ] **T1.1 Project skeleton**
-  Files: `threejs/package.json`, `vite.config.ts`, `tsconfig.json`,
-  `index.html`, `src/main.ts` (boot only), `src/three/debug.ts` (stub).
-  Skills: `threejs-fundamentals`.
-  Details: pin `three@0.186.1`; `npm run dev/build/test/e2e` scripts;
-  single `setAnimationLoop` with `Timer` and clamped delta (<= 50 ms);
-  renderer with `SRGBColorSpace` + ACES; disposal registry.
-  Depends: none. Verify: SUITE-BOOT.
+### T1.1 Layout config
+- **Files**: `threejs/src/three/layout.ts` (Create: `LAYOUT`, `SURFACES`,
+  `BAYS`, `ROWS`, `GROUPS`, `STATIONS`, `DIAGNOSTIC_CAMERAS`,
+  `LEGIBILITY`, `STACK_LIMITS`, `BOARD_TO_METERS`, `slotWorld`,
+  `rowChannel`, `supportGraphSchema`), `threejs/tests/unit/layout.test.ts`.
+- **Depends**: T0.2.
+- **Work**: plan §8 numbers: room 4.0x3.5x3.2; `BOARD_TO_METERS = 0.001`;
+  `TAPE_H = 0.0089`; `TAPE_W/D` per OQ-1 default (0.092/0.060) as named
+  constants; `SLOT_PITCH = 0.0135`, `ROW_LEN = 0.108`; 66 bays (42 right, 24
+  back), 64 rows, 16 blocks; groups g and g+32 on different walls; 4 stations
+  + 6 diagnostic cameras; legibility budgets; stack limits (height 8, yaw
+  <= 6°, offset <= 8 mm).
+- **Verify**: T-LAYOUT: slot count 512; every group has 2 rows on different
+  walls; pitch > thickness; row length = 8 x pitch; every station target
+  inside the room; `npx vitest run tests/unit/layout.test.ts`.
 
-- [ ] **T1.2 Layout config with surfaces**
-  Files: `src/three/layout.ts`, `tests/unit/layout.test.ts`.
-  Details: surface declarations (floor, desk, shelf levels, bench, walls),
-  playable/decorative flags, anchor math, `BOARD_TO_METERS`, cassette
-  footprint constant (default 92x60, OQ-1). No rendering yet.
-  Depends: T1.1. Verify: T-LAYOUT.
+### T1.2 Materials, palette, atlas, ink pass
+- **Files**: `threejs/src/three/materials.ts` (`shellColor`, `toonMaterial`,
+  `labelMaterial`, `buildAtlas`), `threejs/src/three/ink.ts`
+  (`InkPass`), `threejs/scripts/build-atlas.mjs`, `threejs/src/three/probe.ts`
+  (Create: probe scene for M1 look checks), `threejs/tests/unit/
+  materials.spec.ts`.
+- **Depends**: T1.1.
+- **Work**: palette exactly as `look-godot-fp.md`; label atlas from the
+  approved `tag_cX_sY.png` textures; screen-space ink pass (depth+normal
+  edge, 1.5 px at 1080p, `#2b1a12`, tape mask excluded); hull backstop
+  `HULL_SCALE 0.12` for missed silhouettes only.
+- **Verify**: T-INK: outline ink and label ink sampled from rendered probe
+  pixels equal `#2b1a12` and `#2C1B15` within 2/255 per channel, with the
+  sample rectangles recorded; symbol contrast >= 7:1 (WCAG formula) at probe
+  distances; T-PALETTE: eight shell colours pairwise distinct (DeltaE2000
+  >= 8 measured on rendered pixels).
 
-- [ ] **T1.3 Materials + ink outline pipeline**
-  Files: `src/three/materials.ts`, `tests/visual/materials.spec.ts`.
-  Skills: `threejs-materials`, `threejs-shaders`, `threejs-postprocessing`.
-  Details: toon gradient-map materials, palette constants from
-  `art-direction-godot.md`, inverted-hull ink pass `#2C1B15` constant
-  screen width; decide hull vs postprocess outline, record the decision
-  in this file. Contrast: symbol ink on cream >= 7:1 measured on pixels.
-  Depends: T1.1. Verify: T-INK, SHOT desk-closeup.
+### T1.3 Lighting, shadows, tone mapping
+- **Files**: `threejs/src/three/lighting.ts` (`rig`, `applyToneMapping`),
+  `threejs/tests/unit/lighting.spec.ts`, `threejs/tests/visual/probe.spec.ts`.
+- **Depends**: T1.2.
+- **Work**: warm key through window, cool fill, low ambient, warm grade; ACES
+  exposure 0.80; single 2048 shadow map with tight ortho frustum; contact AO
+  under stacks and in shelf interiors. Values locked after G1.
+- **Verify**: T-LIGHT: rendered probe pixels match the locked constants and
+  the sampled saturation of a reference shell stays within DeltaE <= 6 of the
+  approved render sample; SHOT probe set saved under
+  `threejs/tests/visual/shots/<commit>/`.
+- **Gate G1 (user)**: Orchestrator sends probe renders (ink + light) to main
+  for the user's approval. No M1 work past this point until approved.
 
-- [ ] **T1.4 Sunset lighting rig**
-  Files: `src/three/lighting.ts`, `src/assets/window_sunset.jpg` (import).
-  Skills: `threejs-lighting`.
-  Details: warm key from window, cool neutral fill, low ambient, ACES
-  calibration; window shows the sunset image. Values documented in-file
-  and locked on approval.
-  Depends: T1.3. Verify: T-LIGHT, SHOT fpv.
+### T1.4 Cassette asset and instanced pools
+- **Files**: `threejs/src/three/cassettes.ts` (`CassettePools`, `poseFor`,
+  `setTapeState`, `instanceOf`, `tapeOf`, `writeMatrix`),
+  `threejs/tests/unit/cassettes.spec.ts`.
+- **Depends**: T1.2.
+- **Work**: shell pool (one InstancedMesh, `instanceColor`), label pool (one,
+  `aLabelIndex`), three defect pools, held mesh; id<->instance maps; pose
+  module for `loose | seated | tray | held | repair`; no pool moves on state
+  change.
+- **Verify**: T-INST: pool counts match plan §5; 512 ids map 1:1; a state
+  change rewrites attributes without changing draw calls; tape geometry
+  matches `TAPE_W/H/D` within 1 mm.
 
-- [ ] **T1.5 Cassette asset + instanced pools**
-  Files: `src/three/cassette.ts`, `src/assets/cassette.glb`,
-  `src/assets/tex/*` (imported), asset-pipeline script (gltf-transform).
-  Skills: `threejs-asset-pipeline`, `threejs-loaders`, `threejs-geometry`.
-  Details: optimized glb; printed-face textures incl. 4 symbols;
-  `instanceColor` on shells only (lesson 4); one loose-tape pool per
-  color + spine pool.
-  Depends: T1.3. Verify: T-INST, SHOT desk-closeup.
+### T1.5 Debug surface and cameras
+- **Files**: `threejs/src/three/debug.ts` (`installDebug`, full
+  `TidyDebug` of plan §6), `threejs/src/three/cameras.ts`
+  (`applyPreset`, `STATIONS`), `threejs/tests/e2e/debug.spec.ts`.
+- **Depends**: T1.4.
+- **Work**: implement every method and event in plan §6; boxes read rendered
+  meshes (`getMatrixAt` per instance), never layout config; `waitFor`
+  predicates; camera presets from T1.1.
+- **Verify**: T-DEBUG: `boxes()` returns one box per tape whose centre matches
+  the rendered instance matrix within 0.1 mm; moving a tape's instance matrix
+  changes its reported box (proves it reads the mesh, not the config); all six
+  presets render distinct frames.
 
-- [ ] **T1.6 Room shell + furniture from layout**
-  Files: `src/three/room.ts`.
-  Details: room proportions ported from the approved Godot room
-  (`origin/3d-first-pass:godot/fp/room.gd`, read-only) into layout
-  numbers: floor/walls/window, desk, shelf units (16, playable rows
-  clear), bench, lamp, plant, posters, clock. Every object anchored to a
-  surface (lesson 1).
-  Depends: T1.2, T1.4, T1.5. Verify: T-SPATIAL-ALL, SHOTS all six.
+### T1.6 Room shell and props
+- **Files**: `threejs/src/three/room.ts` (`buildRoom`, `buildDesk`,
+  `buildShelves`, `buildBench`, `buildProps`), `threejs/tests/unit/room.spec.ts`.
+- **Depends**: T1.3, T1.5.
+- **Work**: room shell 4.0x3.5x3.2, window with `window_sunset.jpg`, desk,
+  two shelf walls with 66 bays and row labels (colour chip + `#2C1B15`
+  symbol), bench with mat + return spot, and exactly 12 props: desk lamp,
+  two potted plants, hanging plant, boombox, wall clock, three posters, two
+  stacked books, one mug. (The "~30 prop types" of earlier drafts is reduced
+  to this list; extras go to a post-M4 backlog.)
+- **Verify**: T-SPATIAL-STATIC: every prop's contact within 0.005 m of its
+  declared surface; no undeclared intersections; decor never inside a playable
+  bay; row labels legible per LEGIBILITY budget.
 
-- [ ] **T1.7 Debug surface + diagnostic cameras**
-  Files: `src/three/debug.ts` (full), `src/three/cameras.ts`.
-  Details: `__TIDY_DEBUG__` with Box3 + support-surface ids, counts,
-  FPS/draw calls; presets `fpv`, `ortho-top`, `ortho-side`,
-  `desk-closeup`, `shelf-closeup`, `repair-closeup`.
-  Depends: T1.6. Verify: T-DEBUG, T-SPATIAL-ALL.
+### T1.7 Worldgen, stacks, population
+- **Files**: `threejs/src/game/rng.ts` (copy from
+  `origin/tidy-tapes:src/game/rng.ts`), `threejs/src/game/constants.ts`,
+  `threejs/src/game/worldgen.ts` (`generateBoard`), `threejs/tests/unit/
+  rng.test.ts`, `threejs/tests/unit/worldgen.test.ts`.
+- **Depends**: T1.1, T1.6.
+- **Work**: 512 tapes exactly (16 per group); seeded stacks (heights 1-8) and
+  ~28% strays over declared scatter surfaces; `supportId` per stacked tape;
+  defects generated (types only; no visuals yet); seed replay identical.
+- **Verify**: T-MATH-CORE: 200 seeds -> 16/group, total 512, group rows on
+  different walls, stack chains terminate in <= 8 tapes, seed replay
+  identical (positions within 1e-6); defect count
+  `max(18, round(512*0.11))` = 56 with all three types present; greedy
+  constructive filing reaches 512/512 with zero misfiles.
 
-- [ ] **T1.8 Static board population (visual only)**
-  Files: `src/game/rng.ts`, `src/game/worldgen.ts` (port), population
-  glue in `room.ts`/`cassette.ts`, `tests/unit/worldgen.test.ts`.
-  Details: seeded board (432 nominal, >= 405), defect marks visual only;
-  decorative piles never on playable rows.
-  Depends: T1.6, T1.7. Verify: T-MATH, T-SPATIAL-ALL, SHOTS all six.
-  **M1 gate: Reviewer checklist clean vs all reference anchors.**
+### T1.8 Spatial suites and M1 shots
+- **Files**: `threejs/tests/unit/spatial.spec.ts`,
+  `threejs/tests/visual/m1-shots.spec.ts`, `threejs/tests/visual/baseline/`
+  (Create, per-commit shot folders).
+- **Depends**: T1.5, T1.7.
+- **Work**: run SP-1..SP-6 over the populated board; capture the six preset
+  shots; write `tests/visual/shots/<commit>/` with timestamps and commit hash;
+  delete stale shots first.
+- **Verify**: SP-1 support chains (tape-on-tape allowed via declared
+  `supportId`, contact <= 0.005 m); SP-2 no unintended interpenetration
+  (declared pairs only, <= 0.0005 m); SP-3 pitch gap 4.6 mm keeps seated
+  spines apart; SP-4 approach corridors free; SP-5 framing per preset with
+  the stated occlusion rule; SP-6 float-epsilon determinism; SHOT set present
+  and current.
+- **Gate G2 (user)**: M1 look lock. Orchestrator sends the six shots and the
+  user-run FPS check request to main; waits for approval and for the recorded
+  hardware run in `docs/perf/`.
 
-## Milestone 2 — Core sorting + ASMR audio
+## Phase 2 — Milestone 2: sorting
 
-- [ ] **T2.1 Game model: rows, filing, milestones**
-  Files: `src/game/model.ts`, `tests/unit/model.test.ts`.
-  Details: rows/slots truth, file/unfile/misfile, silent wrong rows,
-  permanent milestone records, completion check.
-  Depends: T1.8. Verify: T-MODEL.
+### T2.1 Model
+- **Files**: `threejs/src/game/model.ts` (`createModel`, `file`, `unfile`,
+  `rowState`, `milestones`, `progress`, `isComplete`),
+  `threejs/tests/unit/model.test.ts`.
+- **Depends**: T1.7.
+- **Work**: tape states, row occupancy, silent misfiles, Row/Combo/Cabinet/Job
+  Complete milestone recording with no duplicates, completion = 512 filled +
+  zero misfiles.
+- **Verify**: T-MODEL: filing/unfiling invariants; duplicate milestone
+  prevention incl. remove + refile of a row's last tape; completion false on a
+  full-but-misfiled board.
 
-- [ ] **T2.2 Picking: raycast hitboxes + hover nudge**
-  Files: `src/three/interaction.ts` (part 1).
-  Skills: `threejs-interaction`.
-  Details: box-proxy hitboxes, hover tilt/offset display-only with the 2D
-  guards (parked cursor, jitter, drags, reduced motion).
-  Depends: T2.1. Verify: T-HOVER.
+### T2.2 Hover and picking
+- **Files**: `threejs/src/three/interaction.ts` (`installInteraction`,
+  `pickTopmost`), `threejs/tests/e2e/hover.spec.ts`.
+- **Depends**: T2.1.
+- **Work**: raycast against per-tape proxies resolved topmost-only
+  (spec FR-14); hover nudge display-only (respects reduced motion).
+- **Verify**: T-HOVER, T-PICK: hovering lifts nothing from state; a stacked
+  tape's supporting tape cannot be picked while loaded; pick returns the
+  topmost by depth.
 
-- [ ] **T2.3 Drag + magnetic snap + spine-pull**
-  Files: `src/three/interaction.ts` (part 2).
-  Details: grab-point fidelity, tilt-toward-motion, snap radius, 2D feel
-  timings (90/110/140 ms), return-to-pose on invalid drop, spine-pull
-  unfile, pose round-trip (lesson 9).
-  Depends: T2.2. Verify: T-DRAG, T-SNAP, E2E-DRAG.
+### T2.3 Drag, snap, return, first sounds
+- **Files**: `threejs/src/three/interaction.ts` (add `beginDrag`,
+  `updateDrag`, `endDrag`), `threejs/src/audio/sfx.ts` (Create: `play`,
+  `tuck`, `invalid`), `threejs/tests/e2e/drag.spec.ts`,
+  `threejs/tests/unit/sfx.spec.ts`.
+- **Depends**: T2.2.
+- **Work**: grab-point fidelity; drag plane parallel to the grabbed support
+  surface; snap rule (row channel inflated by half a tape -> nearest free
+  slot); glide back on cancel; tuck and invalid sounds; gesture thresholds
+  90/110/140 ms.
+- **Verify**: T-DRAG, T-SNAP: drop inside channel seats exactly one slot; drop
+  outside returns to the exact prior pose; resize mid-drag keeps accuracy;
+  T-AUDIO-SMOKE: tuck envelope rendered offline has the stated duration and
+  peak within tolerance.
 
-- [ ] **T2.4 TAB toggle + camera stations + zoom**
-  Files: `src/three/cameras.ts` (FPV move), `interaction.ts` (TAB),
-  `src/three/hud.ts` (station buttons).
-  Details: TAB free-cursor/crosshair without dropping held tapes; station
-  buttons (Desk/Shelves/Bench) + home; wheel zoom clamped.
-  Depends: T2.3. Verify: E2E-NAV.
+### T2.4 Spine-pull, Esc/TAB input matrix
+- **Files**: `threejs/src/three/interaction.ts` (add `spinePull`,
+  `setPointerMode`), `threejs/tests/e2e/input.spec.ts`.
+- **Depends**: T2.3.
+- **Work**: plan §7 matrix; spine-pull unfile; Esc cancels drag and closes
+  panels; TAB toggles pointer mode with preventDefault; free-cursor fallback
+  when lock is refused.
+- **Verify**: T-SPINE, T-INPUT: every row in the matrix has a passing case;
+  spine-pull on any shelved tape unfiles it; TAB during drag drops nothing.
 
-- [ ] **T2.5 Row completion ripple + chime**
-  Files: `model.ts` (hooks), `room.ts` (ripple), `src/audio/sfx.ts`
-  (chime + tuck).
-  Skills: `threejs-audio`.
-  Details: ripple on completed correct row only; Tiny Chime once;
-  misfiled full row stays silent (2D acceptance).
-  Depends: T2.3. Verify: T-ROWCOMPLETE, E2E-CHIME.
+### T2.5 Carry tray
+- **Files**: `threejs/src/three/hud.ts` (Create: `installHud`, tray DOM),
+  `threejs/src/three/interaction.ts` (add `trayLoad`, `trayBatch`),
+  `threejs/tests/e2e/tray.spec.ts`.
+- **Depends**: T2.4.
+- **Work**: 5 slots; double-click load; full-tray hint + invalid sound; drag
+  out; header batch drop (files what fits, rest stay, drop elsewhere cancels).
+- **Verify**: T-TRAY: all four behaviours; a blocked-defect tape may enter but
+  cannot file; batch order is tray order.
 
-- [ ] **T2.6 Synthesized SFX set (sorting)**
-  Files: `src/audio/sfx.ts`.
-  Details: tuck (shff + tuk at seat), chime, invalid hint, UI; Web Audio,
-  no files; autoplay-safe (first gesture); parameter/scheduling tests
-  (lesson 7).
-  Depends: T2.5. Verify: T-AUDIO.
+### T2.6 Row completion and milestone feedback
+- **Files**: `threejs/src/audio/sfx.ts` (add `chime`, `arpeggio`, `ratchet`),
+  `threejs/src/three/hud.ts` (add milestone banner), `threejs/tests/e2e/
+  rowcomplete.spec.ts`.
+- **Depends**: T2.5.
+- **Work**: Row ripple + chime; Combo and Cabinet feedback distinct from Row;
+  Job Complete banner; reduced-motion variants.
+- **Verify**: T-ROWCOMPLETE, T-MILESTONE: each milestone fires once, has
+  distinct audio id and visual class; reload with granted milestones grants
+  nothing.
 
-- [ ] **T2.7 HUD progress + completion banner**
-  Files: `src/three/hud.ts`.
-  Details: filed/total, cozy banner on completed unit (arpeggio hook),
-  sound toggle, never overlaps scene controls.
-  Depends: T2.5. Verify: E2E-HUD. **M2 gate: scripted full-board
-  completion run passes (E2E-COMPLETE).**
+## Phase 3 — Milestone 3: repair
 
-## Milestone 3 — Defects + repair workshop
+### T3.1 Defect rules and visuals
+- **Files**: `threejs/src/game/model.ts` (add `canFile`), `threejs/src/three/
+  cassettes.ts` (defect pools wiring), `threejs/tests/e2e/defects.spec.ts`,
+  `threejs/tests/unit/defects.test.ts`.
+- **Depends**: T2.3, T2.1.
+- **Work**: rewind/sticker block filing with bounce-back; paint cosmetic only;
+  defect visuals on the tape (ribbon, torn sticker, scuff decal).
+- **Verify**: T-DEFECT: blocked tape bounces back and is not filed; paint tape
+  files and counts; defect count/types across 200 seeds; visuals present only
+  on damaged tapes.
 
-- [ ] **T3.1 Defect model + bounce-back**
-  Files: `worldgen.ts` (defects on), `model.ts`
-  (`defectBlocksFiling`), `interaction.ts` (bounce-back).
-  Details: ~11% (min 18), one defect each, all three types; rewind/
-  sticker refuse filing gently; paint cosmetic.
-  Depends: T2.1. Verify: T-DEFECT.
+### T3.2 Bench entry, camera, tool tray
+- **Files**: `threejs/src/three/room.ts` (bench mat + return spot),
+  `threejs/src/three/cameras.ts` (bench mode), `threejs/src/three/hud.ts`
+  (tool tray), `threejs/tests/e2e/bench.spec.ts`.
+- **Depends**: T3.1.
+- **Work**: R enters repair mode with the hovered damaged tape; camera glide
+  to bench preset; 3-slot tray (pencil, tweezers, marker); Esc exits.
+- **Verify**: T-BENCH: entry/exit restores prior camera and mode; tool slots
+  hold the right tools; repair mode pauses picking.
 
-- [ ] **T3.2 Bench mode + tool tray**
-  Files: `src/three/repair.ts` (shell), `hud.ts` (3-slot tray, dimmed
-  until repair), `cameras.ts` (repair-closeup).
-  Details: R opens bench for the damaged tape under cursor; mat +
-  return spot from layout; enter/exit clean.
-  Depends: T3.1. Verify: E2E-BENCH.
+### T3.3 Pencil rewind
+- **Files**: `threejs/src/game/repairModel.ts` (Create: `rewindMachine`),
+  `threejs/src/three/interaction.ts` (add rewind gestures),
+  `threejs/tests/unit/repairModel.test.ts`, `threejs/tests/e2e/rewind.spec.ts`.
+- **Depends**: T3.2.
+- **Work**: hub snap, circular progress, scrub rejection, pause on release,
+  ratchet, double-click pencil out to finish.
+- **Verify**: T-REWIND: ovals/triangles/sharp corners progress; scrubbing and
+  centre jitter do not; completion requires the declared angular threshold;
+  ratchet plays at progress steps.
 
-- [ ] **T3.3 Pencil rewind minigame**
-  Files: `repair.ts` + pure state machine in `src/game/` (new
-  `repairModel.ts`), `sfx.ts` (ratchet).
-  Details: 2D gesture rules exactly: seat pencil in hub (snaps, stays),
-  wind circles (ovals/triangles count, scrub/jitter ignored), release
-  pauses, ratchet follows real progress, double-click + drag out to
-  finish; repaired tape flies to return spot (~0.7 s eased).
-  Depends: T3.2. Verify: T-REWIND, E2E-REWIND.
+### T3.4 Tweezers sticker
+- **Files**: `threejs/src/game/repairModel.ts` (add `stickerMachine`),
+  `threejs/src/three/interaction.ts` (add peel/wipe/place/press),
+  `threejs/tests/e2e/sticker.spec.ts`.
+- **Depends**: T3.3.
+- **Work**: peel torn sticker, wipe residue, drag fresh same-symbol sticker,
+  press to accept.
+- **Verify**: T-STICKER: each phase gated; wrong-symbol sticker refused;
+  completion clears the defect.
 
-- [ ] **T3.4 Tweezers sticker swap**
-  Files: `repair.ts`, `repairModel.ts`.
-  Details: peel, wipe residue, place fresh same-symbol sticker, press.
-  Depends: T3.2. Verify: T-STICKER, E2E-STICKER.
+### T3.5 Marker touch-up
+- **Files**: `threejs/src/game/repairModel.ts` (add `paintMachine`),
+  `threejs/tests/e2e/paint.spec.ts`.
+- **Depends**: T3.4.
+- **Work**: rub marker over the patch until coverage threshold; cosmetic only.
+- **Verify**: T-PAINT: coverage completes; skipping it never blocks filing or
+  completion (asserted in model).
 
-- [ ] **T3.5 Marker touch-up**
-  Files: `repair.ts`, `repairModel.ts`.
-  Details: rub coverage over the faded patch; optional, never blocks
-  sorting.
-  Depends: T3.2. Verify: T-PAINT, E2E-PAINT.
+### T3.6 Return flight and repaired identity
+- **Files**: `threejs/src/three/interaction.ts` (add `returnFlight`),
+  `threejs/src/three/cassettes.ts` (defect pool release),
+  `threejs/tests/e2e/repaired.spec.ts`.
+- **Depends**: T3.5.
+- **Work**: ~0.7 s eased flight to the return spot, land `loose`, defect pools
+  released, tape rule-identical to clean.
+- **Verify**: T-REPAIRED: landing pose inside the return-spot outline; state
+  `loose`; filing then succeeds; repaired tape indistinguishable in model.
 
-- [ ] **T3.6 Defect visuals in 3D**
-  Files: `cassette.ts` (defect add-on instanced sets: loose ribbon curly
-  loop, torn sticker peel, scuff decal).
-  Details: match the approved Godot defect look
-  (`docs/references/godot-look/rep_defects.png`); readable at shelf
-  distance.
-  Depends: T3.1, T3.3. Verify: SHOT repair-closeup + Reviewer checklist.
-  **M3 gate: all three minigames green end to end.**
+## Phase 4 — Milestone 4: skills, save, polish
 
-## Milestone 4 — Skills, carry tray, save/load, polish
+### T4.1 Skills and panel
+- **Files**: `threejs/src/game/skills.ts` (copy/adapt from
+  `origin/tidy-tapes:src/game/skills.ts`), `threejs/src/three/hud.ts` (skills
+  panel), `threejs/tests/unit/skills.test.ts`.
+- **Depends**: T2.6.
+- **Work**: six skills, thresholds 10/20/35/40/120/200 on shelved count;
+  toggles and click actions; panel UI.
+- **Verify**: T-SKILLS: each threshold unlocks exactly once; panel reflects
+  state; Defect Scanner and Slot Guide behave per spec.
 
-- [ ] **T4.1 Skills model + panel**
-  Files: `src/game/skills.ts`, `hud.ts` (skills icon + panel).
-  Details: six skills, thresholds {10,20,35,40,120,200}, powers 15 s /
-  60 s cooldown, panel keys + cooldowns, Esc/outside-click close, never
-  stops an active power, powers never drop held tapes.
-  Depends: T2.7. Verify: T-SKILLS.
+### T4.2 Powers
+- **Files**: `threejs/src/game/skills.ts` (add `activatePower`,
+  `tickPowers`), `threejs/src/three/interaction.ts` (power effects),
+  `threejs/tests/e2e/powers.spec.ts`.
+- **Depends**: T4.1, T2.5.
+- **Work**: Misfile Finder, Match Scan, Match Gather (15 s active / 60 s
+  cooldown each); expiring power never drops a held tape.
+- **Verify**: T-POWERS: timers independent; gather only fills free tray slots;
+  expiry mid-drag leaves the drag intact.
 
-- [ ] **T4.2 Skill effects in 3D**
-  Files: `interaction.ts`, `room.ts`, `cassette.ts` (highlight channels).
-  Details: scanner highlight, slot guide (BOTH rows), misfile reveal,
-  match scan, match gather into free tray slots only.
-  Depends: T4.1. Verify: E2E-SKILLS.
+### T4.3 Marquee pickup
+- **Files**: `threejs/src/three/interaction.ts` (add `marquee`),
+  `threejs/tests/e2e/marquee.spec.ts`.
+- **Depends**: T4.1.
+- **Work**: right-drag marquee after unlock (before: pans view), up to 5 tapes
+  for carry/tray loading.
+- **Verify**: T-MARQUEE: pre-unlock right-drag pans; post-unlock selects up to
+  5; selection respects topmost-only.
 
-- [ ] **T4.3 Carry tray**
-  Files: `hud.ts` (tray), `model.ts` (tray state).
-  Details: 5 slots, double-click load (full tray refuses with hint +
-  invalid sound, tape untouched), drag slot to unload, drag header onto
-  row to batch-file what fits.
-  Depends: T4.1. Verify: T-TRAY, E2E-TRAY.
+### T4.4 Save and load
+- **Files**: `threejs/src/game/save.ts` (adapt from
+  `origin/tidy-tapes:src/game/save.ts`), `threejs/tests/unit/save.test.ts`,
+  `threejs/tests/e2e/save.spec.ts`.
+- **Depends**: T4.2, T3.6.
+- **Work**: key `tidy-tapes-3d-save-v1`; seed regen + mutable reapply;
+  structural validation (version, seed, tape consistency, duplicate slots,
+  combo range); rejected save -> fresh run + visible notice; 2D keys ignored.
+- **Verify**: T-SAVE: roundtrip identical; corrupted saves rejected without
+  crash and with the notice; a 2D save is ignored; milestone re-grant
+  impossible after reload.
 
-- [ ] **T4.4 Marquee pickup**
-  Files: `interaction.ts`.
-  Details: right-drag box select (cap 5), group carry, tray loading;
-  pre-unlock right-drag pans.
-  Depends: T4.3. Verify: E2E-MARQUEE.
+### T4.5 E2E completion, first-run protocol, audio audit
+- **Files**: `threejs/tests/e2e/complete.spec.ts`, `threejs/tests/e2e/
+  firstrun.spec.ts`, `docs/audio-audit.md` (Create).
+- **Depends**: T4.4.
+- **Work**: debug-driven full-board filing to 512/512 with zero misfiles and
+  Job Complete; the 12-step first-run protocol (test-plan §8) executed by an
+  agent that has not read the spec; audio envelope assertions and a by-ear
+  checklist for the user.
+- **Verify**: E2E-COMPLETE, E2E-FIRST-RUN, T-AUDIO: all pass; audit doc lists
+  every sound with duration/peak and a user listening checklist.
 
-- [ ] **T4.5 Save/load**
-  Files: `src/game/save.ts`, `tests/unit/save.test.ts`.
-  Details: versioned localStorage, seed regen + state reapply, tamper
-  rejection, permanent milestones (no re-grant, lesson 11), settings.
-  Depends: T4.3. Verify: T-SAVE, E2E-SAVE.
+### T4.6 Performance, leak audit, final gate
+- **Files**: `threejs/tests/e2e/perf.spec.ts`, `threejs/tests/e2e/leak.spec.ts`,
+  `docs/perf/README.md` (Create).
+- **Depends**: T4.5.
+- **Work**: draw-call/triangle/instance gates in CI; renderer-info snapshot
+  before/after a scripted 20-drag sequence (no growth); boot-time check;
+  instructions and template for the user's hardware FPS run.
+- **Verify**: T-PERF (CI budgets pass; FPS numbers recorded, never gating in
+  CI), T-LEAK (no growth), SUITE-BOOT.
+- **Gate G4 (user)**: final playtest + hardware FPS run recorded; the
+  Orchestrator reports to main.
 
-- [ ] **T4.6 Performance + disposal pass**
-  Files: wherever the measurements point.
-  Skills: `threejs-performance`, `threejs-debugging`.
-  Details: FPS/draw-call audit at full board, disposal audit, zero
-  per-frame allocs in hot paths.
-  Depends: T4.5. Verify: T-PERF.
+## Task log
 
-- [ ] **T4.7 Final polish + full verification**
-  Details: full suite green, all six diagnostic shots vs anchors,
-  reduced-motion setting honored, README for `threejs/` (run/test).
-  Depends: all. Verify: ALL SUITES. **Final gate: Definition of Done in
-  spec.md.**
-
-## Checkpoint discipline
-
-Push after every task that passes Tester + Reviewer. Commit message:
-`M<x>-T<x.y>: <what> [tests: N/N, spatial: N/N, e2e: N/N]`.
-The circuit breaker (3 consecutive fails on the same defect) sends the
-task back through EGM review of `plan.md` before more patching.
+| Task | Status | Commit | Notes |
+| --- | --- | --- | --- |
+| T0.1 | [ ] | | |
+| T0.2 | [ ] | | |
+| T1.1 | [ ] | | |
+| T1.2 | [ ] | | |
+| T1.3 | [ ] | | |
+| T1.4 | [ ] | | |
+| T1.5 | [ ] | | |
+| T1.6 | [ ] | | |
+| T1.7 | [ ] | | |
+| T1.8 | [ ] | | |
+| T2.1 | [ ] | | |
+| T2.2 | [ ] | | |
+| T2.3 | [ ] | | |
+| T2.4 | [ ] | | |
+| T2.5 | [ ] | | |
+| T2.6 | [ ] | | |
+| T3.1 | [ ] | | |
+| T3.2 | [ ] | | |
+| T3.3 | [ ] | | |
+| T3.4 | [ ] | | |
+| T3.5 | [ ] | | |
+| T3.6 | [ ] | | |
+| T4.1 | [ ] | | |
+| T4.2 | [ ] | | |
+| T4.3 | [ ] | | |
+| T4.4 | [ ] | | |
+| T4.5 | [ ] | | |
+| T4.6 | [ ] | | |

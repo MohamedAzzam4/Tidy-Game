@@ -1,339 +1,351 @@
 # Implementation Plan: Tidy Tapes — 3D First-Person Three.js Experiment
 
-**Branch**: `threejs-experiment` | **Date**: 2026-12-05 | **Spec**: `specs/001-tidy-tapes-3d/spec.md`
+**Branch**: `threejs-experiment` | **Spec**: `spec.md` | **Tasks**:
+`tasks.md` | **Tests**: `test-plan.md`
 
-## Summary
+**Summary**: Rebuild Tidy Tapes as a first-person Three.js game that
+reproduces the approved Godot first-person look (`docs/references/look-godot-fp.md`)
+on the finished 2D game's rules (`docs/references/README-tidy-tapes-2d.md`,
+`config-2d.ts`), with a 512-tape board, seeded stacks, a typed debug surface,
+and a test suite whose spatial checks read rendered meshes.
 
-Rebuild Tidy Tapes as a first-person 3D browser game in vanilla Three.js
-0.186.x: the approved Godot room and Ligne Claire look, the exact 2D
-gameplay rules (432-tape board, 32 groups x 2 rows, defects, repair,
-skills, tray, save), one shared surface-anchored layout config, instanced
-cassette rendering, synthesized Web Audio SFX, and a debug surface
-(`window.__TIDY_DEBUG__` + six camera presets) that lets automated tests
-prove spatial and gameplay invariants on every checkpoint.
+## 1. Technical Context
 
-## Technical Context
+- **Language/runtime**: TypeScript 5.x strict, ES2022 modules, browser only.
+- **Engine**: `three@0.186.1` (pinned; latest at planning was 0.187.0).
+- **Build**: Vite 7 (isolated package under `threejs/`, dev port 3100 — the
+  repo root app owns 3000 with `strictPort`, so a collision would break it).
+- **Tests**: Vitest for unit/logic (node environment; audio via
+  `OfflineAudioContext` mock), Playwright for E2E with the Chromium project at
+  1280x800 and 1920x1080, `webServer` starting `npm run dev` on 3100.
+- **Storage**: one localStorage key `tidy-tapes-3d-save-v1`.
+- **No backend, no network calls, no telemetry.**
+- **Persistence of the root app**: `threejs/` is a second package. The repo
+  root (`cozy-corner-tidying`, Vite 6, vitest 3, `src/`, CI deploying `dist`
+  from root) is **untouched and ignored**, not deleted. CI for the new package
+  is out of scope for this experiment.
 
-**Language/Version**: TypeScript 5.x (strict), Vite 7 dev/build
-**Primary Dependencies**: `three@0.186.1` (pinned), `@gltf-transform/core`
-+ `@gltf-transform/functions` 4.5 (asset pipeline, dev-time only)
-**Storage**: localStorage (save file, seed + state reapply)
-**Testing**: Vitest (unit/logic), Playwright + headless Chromium WebGL
-(spatial invariants via `__TIDY_DEBUG__`, E2E interaction, screenshots)
-**Target Platform**: desktop Chrome/Firefox/Safari, WebGL2, 1080p
-**Project Type**: client-only web app (no backend)
-**Performance Goals**: 60 FPS at 1080p with 432+ tapes; draw calls in the
-low hundreds; zero console/WebGL errors
-**Constraints**: no deprecated three.js APIs; single clamped-delta loop;
-strict disposal; muted palette + `#2C1B15` ink only
-**Scale/Scope**: 1 room, ~30 prop types, 432+ interactive tapes, 3 repair
-minigames, 6 skills, 1 save slot
+## 2. Constitution Check (against AGENTS.md guardrails)
 
-## Constitution Check
+| Guardrail | Satisfied by |
+| --- | --- |
+| 1. Sandbox only, branch discipline | plan §10 (branch/refs), tasks T0.1 |
+| 2. Single render loop | plan §4.1 (one `requestAnimationFrame` in `main.ts`), tasks T1.1 |
+| 3. Strict disposal | `dispose.ts` registry, tasks T1.1; T-LEAK |
+| 4. Instancing budget | plan §5 (draw-call arithmetic), T-INST, T-PERF |
+| 5. Surface-derived placement | `layout.ts` anchors, T-LAYOUT, SP suites |
+| 6. Ink: screen-space pass, hull backstop only, no outlines on tapes | plan §4.2, T1.3, T-INK |
+| 7. Look locks on user approval | gates G1/G2 in tasks.md |
+| 8. No test claim without run output | plan §9, AGENTS.md rule, tasks Verify fields |
+| 9. Debug surface reads rendered meshes | plan §6 typed API, M3 finding fix |
+| 10. Docs and code in English, single source of truth per fact | this plan + tasks Files |
 
-Against `AGENTS.md` guardrails: single loop + Timer (architecture below),
-no deprecated APIs (skills consultation is a required task step),
-instancing budget (InstancedMesh per shell color), surface-derived
-placement (layout config is the only placement source), disposal (owned
-by a central registry). No violations.
+## 3. Architecture
 
-## Project Structure
-
-```text
-specs/001-tidy-tapes-3d/        # spec.md, plan.md, tasks.md, test-plan.md
-docs/references/                # concept images, approved Godot look, rules snapshots
-.agents/skills/                 # CloudAI-X (13) + cherry-picked + ponytail
-.agents/egm/                    # EGM plugin (skills/resources/agents/docs)
-threejs/                        # the game (new root folder; branch-clean)
-├── index.html
-├── package.json                # three 0.186.1 pinned, vite, vitest, playwright
-├── vite.config.ts
-├── tsconfig.json
-├── src/
-│   ├── main.ts                 # boot, renderer, single loop (Timer, clamped delta)
-│   ├── game/                   # PURE logic, no three imports (unit-testable)
-│   │   ├── constants.ts        # colors, symbols, groups, rows, capacities, skills
-│   │   ├── rng.ts              # seeded RNG with forked streams (port of 2D rng.ts)
-│   │   ├── worldgen.ts         # board generation + defects (port of 2D worldgen)
-│   │   ├── model.ts            # rows, slots, filing rules, milestones, progress
-│   │   ├── save.ts             # serialize/restore, tamper rejection
-│   │   └── skills.ts           # thresholds, powers, timers
-│   ├── three/
-│   │   ├── layout.ts           # SINGLE spatial layout config: surfaces + anchors
-│   │   ├── room.ts             # room shell, furniture, props from layout
-│   │   ├── cassette.ts         # cassette geometry + instancing pools
-│   │   ├── materials.ts        # toon materials, outline pass, palette constants
-│   │   ├── lighting.ts         # sunset key/fill/ambient rig (locked values)
-│   │   ├── cameras.ts          # FPV controller + 6 diagnostic presets
-│   │   ├── interaction.ts      # raycast pick, hover, drag, snap, TAB toggle
-│   │   ├── hud.ts              # progress, stations, skills panel, tool tray
-│   │   ├── repair.ts           # bench mode + 3 minigame controllers
-│   │   └── debug.ts            # window.__TIDY_DEBUG__ implementation
-│   ├── audio/
-│   │   └── sfx.ts              # Web Audio synthesized SFX (tuck, chime, arpeggio,
-│   │                           #   ratchet, tool foley, invalid) — no audio files
-│   └── assets/                 # imported + processed at build time
-│       ├── cassette.glb        # from 3d-first-pass (CC0), gltf-transform optimized
-│       ├── tex/                # cassette faces, symbols, posters (from 3d-first-pass)
-│       └── window_sunset.jpg   # from 3d-first-pass
-└── tests/
-    ├── unit/                   # Vitest: math parity, worldgen, model, save, skills
-    ├── spatial/                # Playwright: Box3 invariants via __TIDY_DEBUG__
-    ├── e2e/                    # Playwright: boot, drag, snap, repair, skills, save
-    └── visual/                 # Playwright: diagnostic screenshots + diff protocol
+```
+threejs/
+  package.json  tsconfig.json  vite.config.ts  vitest.config.ts
+  playwright.config.ts  .gitignore
+  index.html
+  src/
+    main.ts            single loop, boot, context-loss handling
+    constants.ts       gameplay constants (from config-2d.ts, adapted: 512 rule)
+    game/
+      rng.ts           seeded RNG (verbatim from origin/tidy-tapes)
+      worldgen.ts      board generation: 512 tapes, stacks, scatter, defects
+      model.ts         state machine: tape states, rows, milestones, completion
+      skills.ts        unlocks, powers, timers
+      save.ts          serialize/deserialize + structural validation
+      repairModel.ts   three minigame state machines (pure)
+    three/
+      scene.ts         renderer, scene, loop wiring
+      layout.ts        the only placement source: surfaces, bays, stations, stacks
+      materials.ts     palette + toon/ink materials, texture atlas
+      cassettes.ts     instanced pools, id<->instance maps, pose application
+      room.ts          room shell, desk, shelves, bench, props
+      ink.ts           screen-space ink pass (port of ink_post approach)
+      lighting.ts      rig, ACES exposure, shadows
+      interaction.ts   pointer state machine, drag, snap, spine-pull, picking
+      cameras.ts       station presets + diagnostic cameras
+      audio/sfx.ts     Web Audio synthesis (ported envelopes)
+      hud.ts           DOM HUD (progress, stations, skills, tool tray)
+      debug.ts         window.__TIDY_DEBUG__ typed surface
+  tests/
+    unit/…  e2e/…  visual/…
+  scripts/
+    build-atlas.mjs    one-off: tag textures -> atlas (no runtime dep)
+    fetch-refs.sh      fetch origin/tidy-tapes and origin/3d-first-pass
 ```
 
-**Structure Decision**: `src/game/` is pure logic with zero three.js
-imports (mirrors the 2D model/view split that made the 2D game testable);
-`src/three/` is the only place that knows about rendering. All placement
-flows through `src/three/layout.ts`.
+## 4. Rendering
 
-## Architecture
+### 4.1 Loop and colour
 
-```text
-                 ┌────────────────────────────────────────┐
-                 │ main.ts: one loop (Timer, clamp ≤50ms) │
-                 └───────┬───────────────────┬────────────┘
-                         │ update            │ render
-        ┌────────────────▼─┐             ┌───▼─────────────┐
-        │ game/ (pure)     │             │ three/          │
-        │ model, worldgen, │  events     │ room, cassette, │
-        │ skills, save     ◄─────────────┤ interaction,    │
-        └──────────────────┘             │ repair, hud     │
-                                         └───────┬─────────┘
-                                                 │ reads
-                                         ┌───────▼─────────┐
-                                         │ layout.ts        │
-                                         │ surfaces+anchors │
-                                         └─────────────────┘
+One `requestAnimationFrame` loop in `main.ts`; `renderer.outputColorSpace =
+SRGBColorSpace`; tone mapping `ACESFilmicToneMapping`, `toneMappingExposure =
+0.80` (approved build `room.gd:233-234`). `webglcontextlost` handled: prevent
+default, dispose, rebuild on `restored`.
+
+### 4.2 Ink (screen-space, matching the approved build)
+
+Primary: one full-screen pass that samples a depth texture and a normal
+buffer, draws `#2b1a12` edges at a constant screen width (1.5 px at 1080p),
+excludes tape instances via an object-id/stencil mask so tapes stay
+outline-free. Backstop: inverted hull (`HULL_SCALE 0.12`) only for silhouettes
+the pass misses on thin geometry. MSAA stays on for the scene target; no FXAA
+(does not work on the Compatibility renderer in the approved build, and adds
+shimmer here).
+
+### 4.3 Lighting and shadows
+
+Warm key (sunset, low angle through the window), cool fill, low ambient, warm
+grade. Values re-derived for Three.js and locked at gate G1 (they cannot be
+ported numerically from Godot). Shadows: one 2048 shadow map, tight ortho
+frustum on the room, tapes cast (instanced casters), plus baked contact AO
+under stacks and shelf interiors. Budget reviewed at T1.4 and T4.6.
+
+### 4.4 Materials
+
+Toon/cel banding per approved `toon.gdshader`; textures: cassette labels,
+wood, wall, window sunset (`docs/references/window_sunset.jpg`), posters.
+Albedo multiplies in linear space; every colour change is confirmed by sampled
+pixel with the exact rectangle (lesson 5).
+
+## 5. Instancing
+
+Segmentation by what varies (resolves the per-colour vs per-symbol conflict):
+
+- **Shell pool**: ONE `InstancedMesh` for all 512 tapes' bodies,
+  `instanceColor` carries the shell colour. 1 draw call.
+- **Label pool**: ONE `InstancedMesh` sharing the body matrices, with an
+  `InstancedBufferAttribute` `aLabelIndex` (0-31) selecting a cell in a 8x4
+  atlas built from the approved `tag_cX_sY.png` textures by
+  `scripts/build-atlas.mjs`. 1 draw call.
+- **Defect add-ons**: three small pools (ribbon, torn sticker, scuff decal),
+  only damaged tapes, per-instance attributes. 3 draw calls.
+- **Held tape**: one regular `Mesh` (its own material), the same geometry.
+- Pools never move a tape between meshes on state change: state is an
+  attribute (matrix + flags); the held mesh reads the tape's matrix.
+
+Draw-call arithmetic at full board: cassettes 5 + room/furniture/props ~30-60 +
+HUD (DOM) + ink pass 1 + shadow pass (same meshes) => ~70-120 total, inside the
+<= 400 gate. Triangles: ~512 x ~600 tris x 2 passes + room ~200k <= 900k gate.
+T-INST asserts pool counts and the id<->instance maps; T-PERF asserts the
+counters.
+
+## 6. `window.__TIDY_DEBUG__` — typed surface (normative)
+
+All box reads traverse the rendered scene graph (`getMatrixAt` per instance,
+`updateWorldMatrix` on demand) — never re-derived from layout config. This is
+the M3 fix: the tests must see the frame the user sees.
+
+```ts
+type Vec3 = { x: number; y: number; z: number };
+type Box = { min: Vec3; max: Vec3 };
+
+interface TidyDebug {
+  version: 1;
+  // state
+  ready(): boolean;
+  state(): {
+    mode: 'walk' | 'bench';
+    pointerLocked: boolean;
+    drag: { phase: 'idle' | 'hover' | 'press' | 'drag' | 'return';
+            tapeId: number | null };
+    repair: { phase: 'idle' | 'entering' | 'rewind' | 'sticker' | 'paint' |
+                     'finishing'; tapeId: number | null; progress: number };
+    shelved: number; total: number; tray: number[]; trayFull: boolean;
+    milestones: { rows: number; combos: number; cabinets: number;
+                  jobComplete: boolean };
+    skills: Record<string, { unlocked: boolean; activeUntil: number;
+                             cooldownUntil: number }>;
+    counts: { drawCalls: number; triangles: number; instances: number; fps: number };
+  };
+  // geometry (rendered meshes)
+  boxes(): Array<{ id: string; kind: 'tape' | 'prop' | 'surface' | 'row';
+                   box: Box; supportId: string | null }>;
+  tapeBox(id: number): Box | null;
+  stackChains(): Array<{ ids: number[]; surfaceId: string }>;
+  // control
+  setCamera(preset: 'fpv' | 'ortho-top' | 'ortho-side' | 'desk-closeup' |
+                    'shelf-closeup' | 'repair-closeup'): void;
+  fileTape(id: number, rowId: number, slot: number): boolean;
+  unfileTape(id: number): boolean;
+  loadTray(ids: number[]): boolean;
+  setPointerMode(locked: boolean): void;
+  unlockAllSkills(): void;
+  grantMilestones(rows: number, combos: number, cabinets: number): void;
+  // events
+  on(event: 'state' | 'rowComplete' | 'milestone' | 'repairDone' | 'saveRejected',
+     cb: (payload: unknown) => void): () => void;
+  waitFor(predicate: string, timeoutMs?: number): Promise<void>;
+}
 ```
 
-### Rendering pipeline (Ligne Claire)
+`waitFor` accepts the named predicates used by E2E:
+`drag.idle`, `repair.idle`, `milestones.jobComplete`, `save.loaded`,
+`tray.count.<n>`. Every event fires after the render that shows the change.
 
-- `WebGLRenderer` (WebGL2), `outputColorSpace = SRGBColorSpace`,
-  `ACESFilmicToneMapping` with exposure calibrated so the muted palette
-  stays flat; antialias on. Follow `.agents/skills/threejs-fundamentals`
-  and `threejs-materials` for r186-correct setup.
-- Toon look: `MeshToonMaterial` with a small stepped gradient map per
-  surface family (follow `threejs-materials`); palette constants are the
-  ONLY color source (ported from Godot `style.gd`, already in
-  `docs/references/art-direction-godot.md`): ink `#2C1B15`, shells
-  `#b25449 #c08374 #e0a93f #c08a3e #8fa173 #4f8a86 #5b7fa6 #6f7f96`
-  mapped onto the 8 game colors, cream label `#f3e6c4` family.
-- Ink outlines: inverted-hull outline pass with constant screen width
-  (scale by depth), color `#2C1B15`; applied per mesh group, never as a
-  global override (lesson 4). Evaluate the postprocessing alternative in
-  `.agents/skills/threejs-postprocessing` only if hulls artifact on thin
-  geometry; decision recorded in tasks.md M1.
-- Cassette face: the printed label (cream sticker, dual reels,
-  `#2C1B15` symbol) is its own textured surface; shell color rides
-  `instanceColor` on shell geometry only (lesson 4).
-- Instancing: one `InstancedMesh` per shell color for loose tapes and one
-  for shelved spines; defect add-ons (ribbon, sticker peel) are small
-  instanced sets per type. Target: whole board <= ~40 cassette draw calls.
-- Lighting rig (locked values from the approved Godot build): warm key
-  `#ffe9cc`-family from the window direction, cool neutral fill, low
-  ambient, ACES; sunset visible through the window using
-  `window_sunset.jpg`. Exact intensities are set in M1 and locked on
-  approval (lesson 5).
+## 7. Input state machine (normative)
 
-### Spatial layout config (`src/three/layout.ts`)
+| Mode | Action | Result |
+| --- | --- | --- |
+| walk + free cursor | click tape | pick topmost, start drag |
+| walk + free cursor | right-drag | pan view (or marquee once skill unlocked) |
+| walk + free cursor | TAB | request pointer lock |
+| walk + locked | mouse move | look; pitch clamp ±75° |
+| walk + locked | WASD | walk (collision keeps player in room) |
+| walk + locked | Esc | browser releases lock => free cursor; also cancels drag |
+| drag (any) | release over row channel | seat nearest free slot |
+| drag (any) | release elsewhere | glide back to prior pose |
+| drag (any) | Esc | cancel: return to prior pose |
+| drag (any) | power expires | no effect on drag |
+| bench | R on damaged tape | enter repair (camera glide) |
+| bench | Esc / finish | exit to walk at bench station |
+| tray | double-click tape | load first free slot; if full: hint + invalid sound |
+| tray | drag header onto row | batch file what fits |
+| skills panel | Esc / outside click | close; powers unaffected |
 
-The only placement source. Declares:
+Pointer lock: if the browser refuses, the game stays in free-cursor mode with
+a HUD hint; every gameplay action is reachable in free-cursor mode (E2E runs
+free-cursor; pointer lock is covered by a manual check at G2). Keyboard
+accessibility position: documented keys only; full keyboard navigation is out
+of scope for this experiment (spec Assumptions).
 
-- **Surfaces**: floor, desk top, each shelf level, bench mat, wall planes
-  (point + normal), window sill. Each surface is data: id, Box3 or plane,
-  allowed contents (playable row / decorative / prop).
-- **Placements**: every prop, shelf unit, row, and decorative tape names
-  its support surface; world position = `surface.anchor + local offset`.
-  Vertical contact derives from `Box3.max.y` of the support plus half the
-  object's height — never a typed Y.
-- **Playable rows**: 16 units x 4 rows, each row 8 slots; slot pitch
-  derived from the cassette footprint constant (OQ-1: default 92 x 60
-  board units, scaled to meters by one `BOARD_TO_METERS` constant);
-  decorative tapes are forbidden on surfaces flagged playable.
-- `__TIDY_DEBUG__` re-derives every object's Box3 and its support surface
-  id from this config, which is what the spatial test suite audits.
+## 8. Layout config (`layout.ts`) — the only placement source
 
-### Room and assets
+- Room 4.0 x 3.5 x 3.2 m (approved `room.gd:19-21`).
+- `BOARD_TO_METERS = 0.001` (1 unit = 1 mm).
+- Tape: `TAPE_W`/`TAPE_D` per OQ-1 (0.092 x 0.060 default; 0.104 x 0.072
+  alternative), `TAPE_H = 0.0089` (approved thickness).
+- Rows: 8 slots, `SLOT_PITCH = 0.0135` (approved), `ROW_LEN = 0.108`; pitch
+  exceeds thickness by 4.6 mm so seated spines never intersect.
+- Bays: right wall 6 levels x 7 windows = 42; back wall 6 levels x 4 = 24;
+  66 bays, 64 rows, 2 decor bays. Cabinet blocks: 10 on the right wall
+  (40 rows), 6 on the back (24 rows) = 16 blocks of 4 rows.
+- Groups: row `g` and row `g+32` are on different walls, so a group's two rows
+  are never adjacent.
+- Surfaces: desk top, two side tables, three floor patches; each declares a
+  `Box3` and a `kind`. Scatter zones reference surfaces by id.
+- Stacks: generated by `worldgen` as `{ surfaceId, layers: [[tapeIds]] }`,
+  heights 1-8; each tape's `supportId` is the tape below it; per-layer yaw
+  jitter <= 6 degrees and centre offset <= 8 mm so the chain stays stable.
+- Stations: Home, Desk, Shelves, Bench — position + look-at + FOV per preset
+  (approved renders used 46-70; default gameplay 60). Diagnostic cameras:
+  `fpv`, `ortho-top`, `ortho-side`, `desk-closeup`, `shelf-closeup`,
+  `repair-closeup`.
+- Legibility budgets (checked at T1.2/T1.3): tape >= 80 px wide at
+  `desk-closeup`; symbol >= 14 px at `shelf-closeup`; symbol >= 9 px at `fpv`.
 
-- Room geometry ports the approved Godot room proportions (read-only
-  reference: `origin/3d-first-pass:godot/fp/room.gd`) into layout-config
-  numbers — desk, shelf wall, bench, window, lamp, plant, posters, clock.
-- `cassette.glb` (CC0, from `3d-first-pass:godot/fp/assets/cassette.glb`)
-  is optimized once with gltf-transform (dedup, prune, resize) at build
-  time; textures from `3d-first-pass:godot/fp/tex/` (cassette faces with
-  the 4 symbols, side art, posters). Asset steps follow
-  `.agents/skills/threejs-asset-pipeline` and `threejs-loaders`.
-- Procedural SFX designs port from `origin/tidy-tapes:src/game/audio.ts`
-  and the Godot `gen` scripts (same envelopes: tuck = soft descending
-  shff + plastic tuk at seat; chime; arpeggio; ratchet). Implement with
-  the Web Audio patterns in `.agents/skills/threejs-audio`.
+## 9. Port scope from 2D (what is copied, adapted, or dropped)
 
-### Interaction controller
+| Source | Disposition |
+| --- | --- |
+| `config.ts` gameplay constants (groups, rows, symbols, thresholds, defect rate, tray, power timers, feel timings 90/110/140 ms) | copied into `constants.ts` |
+| `config.ts` board geometry (WORLD_W/H, UNIT_*, `unitPos`, `rowRect`, `slotPos`, TRAY rect, CENTER, BENCH, RETURN_SPOT, TABLE_LIGHT) | dropped; replaced by `layout.ts` |
+| `rng.ts` | copied verbatim |
+| `worldgen.ts` (2D pile/cluster/stray placement) | adapted: same counts/defects/seed semantics, new 3D scatter + stacks |
+| `model.ts` (states, rows, milestones) | adapted to 512 rule + 4 milestone kinds |
+| `skills.ts` | copied, thresholds unchanged |
+| `save.ts` | adapted: new key, 3D pose fields, structural validation, no 2D migration |
+| `validation.ts` (center density, not-inside-unit) | dropped (2D-only); 3D equivalents in SP suites |
+| `audio.ts` envelopes | copied as constants; rendered with Web Audio |
+| `RepairScene.ts` gestures | behaviour ported; numbers extracted from that file and asserted in `repairModel` unit tests |
+| 2D unit tests (`rng`, `worldgen`, `save`) | copied and adapted where the 512 rule changes expectations |
 
-- Raycast picking against a lightweight hitbox per tape (box proxy, not
-  full mesh), hover nudge (display-only tilt ~1° + 1-2 px, guarded per the
-  2D nudge rules), drag with grab-point fidelity, tilt-toward-motion,
-  magnetic snap with the 2D timing feel (align 90 ms / turn 110 ms /
-  slide 140 ms), spine-pull unfile, TAB free-cursor/crosshair toggle,
-  Esc cancel, double-click tray load, right-drag marquee (post-unlock).
-  Pointer Events throughout; camera stations + zoom from the HUD.
+No 2D save import. A 2D save is detected by its key and ignored.
 
-### Repair workshop
+## 10. Branch, refs, and fetch commands
 
-Bench mode (station camera + dimmed 3-slot tool tray: pencil, tweezers,
-marker). Minigames are pure state machines in `src/game/` with gesture
-translators in `src/three/repair.ts`: rewind (seat pencil, circular wind
-with the 2D acceptance rules — ovals/triangles count, scrubbing does
-not, release pauses), sticker (peel, wipe, place, press), marker (rub
-coverage). Repaired tape flies to the marked return spot (~0.7 s eased).
+Reference branches are not present in a single-branch clone. Every cold agent
+runs, once, from the repo root:
 
-### Save/load
+```bash
+git fetch origin tidy-tapes:refs/remotes/origin/tidy-tapes
+git fetch origin 3d-first-pass:refs/remotes/origin/3d-first-pass
+git show origin/3d-first-pass:godot/fp/style.gd   # etc.
+```
 
-`src/game/save.ts`: versioned JSON in localStorage (seed + per-tape
-state + tray + skills + permanent milestone records + settings), tamper
-rejection, same reapply strategy as the 2D save (seed regen + state
-overlay). Roundtrip and no-re-grant tests are mandatory.
+Branch discipline: work only on `threejs-experiment`; never push to `main`,
+`tidy-tapes`, `3d-first-pass` or `godot-port`; the Godot branch stays at
+2f440dc. `godot/` in the working tree is untracked/ignored.
 
-### Debug surface
+## 11. Performance budgets and reference hardware
 
-`window.__TIDY_DEBUG__` returns: world-space Box3 for every placed object
-with its support surface id, group/shelf counts and occupancy, draw
-calls, FPS (rolling), current seed, and methods to jump the camera to the
-six presets and to drive tapes programmatically for tests. Screenshots
-for the Reviewer always come from these presets.
+- Reference hardware: the user's own laptop (recorded at gate G2), plus a
+  mid-range integrated GPU class (Intel Iris Xe or AMD Radeon 660M) as the
+  design target.
+- CI gate (software renderer): draw calls <= 400, triangles <= 900k,
+  instanced tape draw calls <= 5, no shader/console errors, boot < 5 s.
+- FPS gate: frame-time p95 over 60 s at 1920x1080 DPR 1, full board, idle and
+  dragging, run by the user on his hardware at gates G2 and G4, recorded in
+  `docs/perf/` with hardware, browser build, and numbers.
+- Rationale: a software-renderer FPS number can neither pass nor fail the gate;
+  pretending otherwise is the unfalsifiable-gate defect (T-M1).
 
-## Alternatives Considered
+## 12. Milestones
 
-### Alternative A: React Three Fiber
+- **M1 Look** (T1.1-T1.9): skeleton, layout, materials+ink, lighting,
+  cassettes, debug surface, room, population, gates G1/G2. User approves
+  renders before M2.
+- **M2 Sorting** (T2.1-T2.6): model, hover, drag/snap, spine-pull, tray,
+  row completion + sounds.
+- **M3 Repair** (T3.1-T3.6): defect rules, bench camera/tools, three minigames,
+  return flight, defect visuals.
+- **M4 Skills & Save** (T4.1-T4.6): skills, powers, marquee, save/load,
+  first-run polish, perf pass and gate G4.
 
-- **Pros**: declarative scene graph, drei helpers.
-- **Cons**: adds a React runtime for a single-canvas game; the 2D game
-  and the team's Godot work are both imperative; R3F skill is present as
-  reference only.
-- **Reason for Rejection**: rejected in planning: extra abstraction with
-  no payoff at this scope; vanilla three keeps the model/view split
-  identical to the proven 2D architecture.
+## 13. Alternatives Considered
 
-### Alternative B: WebGPURenderer + TSL
+**A. Continue in Godot and export to web.** Rejected: Godot web export of this
+scene was not the user's ask, the prototype's structure (1223-line scene
+script) is what this experiment replaces, and iteration in the browser is the
+point.
 
-- **Pros**: current three.js direction, node materials.
-- **Cons**: browser support still uneven for the target (any modern
-  desktop browser); skills note WebGL2 is the safe target for r186
-  releases when compatibility matters.
-- **Reason for Rejection**: rejected in planning: WebGL2 covers the
-  target platforms today; the toon/outline pipeline needs nothing WebGPU
-  exclusives offer.
+**B. WebGPU renderer.** Rejected on risk appetite, not on capability claims:
+WebGPU support across the target browser set is not yet sufficient to bet the
+experiment on, and the approved look needs no WebGPU feature. Revisit after M1
+if the ink pass becomes the bottleneck.
 
-### Alternative C: physics engine (cannon/rapier) for placement
+**C. Rapier/Cannon physics for piles.** Rejected: non-deterministic contacts
+would fight the snap rules, seeded replay, and the support-graph tests; a
+declared seeded stack graph gives the approved look with testable geometry.
 
-- **Pros**: free contact solving.
-- **Cons**: a full physics engine to place static boxes; non-deterministic
-  contacts would fight the snap rules and the Box3 tests.
-- **Reason for Rejection**: rejected in planning: placement is
-  data-driven from the layout config; the 2D game shipped with no physics
-  engine and exact rules.
+**D. Per-colour InstancedMesh pools (the original draft).** Rejected: colour is
+an instance attribute, so per-colour pools multiply draw calls and forbid the
+shared label pool; replaced by shell+label pools with a label atlas (§5).
 
-## Non-Functional Requirements
+**E. Inverted-hull-only outlines (the original draft).** Rejected: the approved
+build uses a screen-space ink pass and calls hulls a backstop; hull-only on
+thin 8.9 mm spines gaps and doubles cassette draw calls.
 
-- Performance: 60 FPS / low-hundreds draw calls / zero per-frame allocs;
-  measured via `__TIDY_DEBUG__` in E2E.
-- Privacy/security: none beyond localStorage; no network calls at
-  runtime; no secrets in the repo.
-- Rollout: branch-only experiment; each checkpoint push is reversible by
-  reverting the commit on `threejs-experiment`.
+## 14. Reference Sources
 
-### Additional Resources
+- `docs/references/look-godot-fp.md` — approved look constants with file:line.
+- `docs/references/godot-look/*.png` — 8 approved renders.
+- `docs/references/README-tidy-tapes-2d.md`, `config-2d.ts` — rules snapshots.
+- `docs/references/window_sunset.jpg`, concept images.
+- `origin/3d-first-pass:godot/fp/{style.gd,room.gd,game_data.gd,cassette.gd,
+  interaction.gd,repair_bench.gd,tape_manager.gd,gameplay.gd,sh/*.gdshader}`
+- `origin/tidy-tapes:src/game/{config.ts,rng.ts,worldgen.ts,model.ts,
+  skills.ts,save.ts,audio.ts,RepairScene.ts}`
+- `origin/3d-first-pass:CREDITS.md` — asset licences (props CC-BY; cassette
+  generated in-project).
 
-- `docs/references/*` (concept, approved look, rules, constants)
-- Read-only git references: `origin/tidy-tapes:src/game/*` (rules code),
-  `origin/3d-first-pass:godot/fp/room.gd` (approved room),
-  `origin/3d-first-pass:godot/fp/style.gd` (palette), `interaction.gd`
-  (camera stations), `repair_bench.gd` (bench flow).
+## 15. File inventory (single source of truth for files)
 
-## Detailed Implementation Plan
+See §3 for the tree. Every file is created by exactly one task in `tasks.md`;
+shared files name their exported functions in the task. Test files live at
+exact paths under `threejs/tests/{unit,e2e,visual}/`.
 
-Files are listed in milestone order; `tasks.md` owns sequencing and
-checkpoints. (Create = new file.)
+`docs/` additions: `look-godot-fp.md` (created in Phase 1);
+`art-direction-godot.md` removed (superseded); `CREDITS.md` for the Three.js
+build created by T1.0; `docs/perf/` created by T4.6.
 
-#### 1. `threejs/package.json`, `vite.config.ts`, `tsconfig.json`, `index.html` (Create)
+## 16. Risks accepted at planning
 
-- **Type**: build configuration. **Why**: pin `three@0.186.1`, vitest,
-  playwright; strict TS; single-page mount.
-
-#### 2. `threejs/src/game/constants.ts` (Create)
-
-- **Type**: pure data. **Changes**: port `docs/references/config-2d.ts`
-  constants (colors with css+ink, symbols, groups, rows, capacities,
-  skills thresholds, timers, tray) and add `TAPE_W/TAPE_D` (OQ-1
-  default 92x60 board units) + `BOARD_TO_METERS`.
-
-#### 3. `threejs/src/game/rng.ts`, `worldgen.ts` (Create)
-
-- **Type**: pure logic. **Changes**: seeded RNG with forked streams;
-  board generation (counts, scatter, clusters, obstacles) and defect
-  assignment ported from the 2D `worldgen.ts`.
-
-#### 4. `threejs/src/game/model.ts` (Create)
-
-- **Type**: pure logic. **Changes**: rows/slots truth, file/unfile/misfile
-  rules, milestone grants (permanent), progress, completion check,
-  defectBlocksFiling.
-
-#### 5. `threejs/src/game/save.ts`, `skills.ts` (Create)
-
-- **Type**: pure logic. **Changes**: versioned save with tamper
-  rejection and permanent achievements; six skills with thresholds and
-  power timers per the 2D rules.
-
-#### 6. `threejs/src/three/materials.ts`, `lighting.ts` (Create)
-
-- **Type**: rendering. **Changes**: toon gradient-map materials, ink
-  outline pass (`#2C1B15`, constant screen width), palette constants;
-  sunset key/fill/ambient rig with ACES calibration.
-
-#### 7. `threejs/src/three/layout.ts` (Create)
-
-- **Type**: spatial config. **Changes**: surface declarations, playable
-  vs decorative flags, anchor math, derived slot geometry; ports the
-  approved room proportions.
-
-#### 8. `threejs/src/three/room.ts`, `cassette.ts` (Create)
-
-- **Type**: rendering. **Changes**: room shell + props from layout;
-  cassette InstancedMesh pools (per color loose, spines, defect add-ons),
-  printed-face texture handling per lesson 4.
-
-#### 9. `threejs/src/three/cameras.ts`, `interaction.ts`, `hud.ts` (Create)
-
-- **Type**: control/rendering. **Changes**: FPV + 6 presets, raycast
-  interaction per the feel constants, HUD (progress, stations, skills
-  panel, tool tray, sound toggle).
-
-#### 10. `threejs/src/three/repair.ts`, `src/audio/sfx.ts` (Create)
-
-- **Type**: control/audio. **Changes**: bench mode + 3 minigames;
-  synthesized SFX set.
-
-#### 11. `threejs/src/three/debug.ts`, `main.ts` (Create)
-
-- **Type**: harness. **Changes**: `__TIDY_DEBUG__`; boot + single loop.
-
-#### 12. `threejs/tests/unit/*`, `spatial/*`, `e2e/*`, `visual/*` (Create)
-
-- **Type**: tests. **Changes**: the suites defined in `test-plan.md`
-  (math parity sweep, spatial Box3 invariants, E2E interactions,
-  diagnostic screenshot protocol).
-
-### Verification Plan
-
-- **Build**: `npm run build` (tsc --noEmit + vite build) clean.
-- **Unit**: `npx vitest run` — 100% pass incl. the 200-seed sweep.
-- **Spatial**: Playwright suite over `__TIDY_DEBUG__` — 100% pass.
-- **E2E**: Playwright suite — 100% pass, zero console/WebGL errors.
-- **Visual**: six diagnostic screenshots per checkpoint, Reviewer
-  checklist against `docs/references/` anchors + previous checkpoint.
-- **Performance**: measured FPS/draw calls from `__TIDY_DEBUG__` in E2E.
-
-<!-- Provenance: drafted with EGM egm-draft structure on SpecKit template. -->
+- OQ-1/OQ-2 stay open into Phase 2 as single constants; default values stated.
+- The 66-bay layout is inherited from the approved build; if the user wants a
+  different cabinet count (OQ-2), the layout config changes in one file.
+- Software-renderer FPS numbers are recorded but never gate; the gate is the
+  user's hardware run.

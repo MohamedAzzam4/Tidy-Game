@@ -1,148 +1,155 @@
 # Test Plan: Tidy Tapes — 3D First-Person Three.js Experiment
 
-**Branch**: `threejs-experiment` | **Spec**: `spec.md` | **Tasks**: `tasks.md`
+Every suite below names its task in `tasks.md`, its exact file, and its
+assertions. A suite that cannot fail on a wrong scene is not a test; every
+spatial and colour check reads rendered meshes and rendered pixels.
 
-Standalone plan for the Tester agent. No prior context assumed.
+## 1. Environments
 
-## 0. Environment
+- **Unit (Vitest, node)**: pure logic (`game/*`), layout math, model, skills,
+  save, repair machines. Audio via `OfflineAudioContext` (mock where Node
+  lacks it) — envelopes rendered and measured, not listened to.
+- **E2E (Playwright, Chromium)**: `webServer` runs `npm run dev` on port 3100.
+  Headless Chromium uses SwiftShader; that is fine for interaction and state,
+  not for FPS. **Pointer lock is not usable in headless Chromium**, so E2E runs
+  in free-cursor mode through `__TIDY_DEBUG__.setPointerMode(false)`; the
+  pointer-lock path is a manual check at G2 with its result pasted in the task
+  log.
+- **Visual (Playwright)**: fixed viewport 1920x1080, DPR 1, deterministic seed
+  and camera preset, animations settled via `waitFor('drag.idle')` etc.
+- **Hardware (user)**: FPS run at G2 and G4 on the user's machine, recorded in
+  `docs/perf/` with hardware, browser build, and p95 frame time.
 
-```bash
-cd threejs
-npm install                 # pins three@0.186.1 via package-lock
-npx playwright install chromium
-npm run build               # tsc --noEmit + vite build; must be clean
-npm run dev                 # port from vite.config.ts; use the URL it prints
-```
+## 2. Spatial suites (support-graph model)
 
-Headless Chromium runs WebGL through SwiftShader; expect ~5-30 fps there.
-That is fine for every suite except T-PERF, which reports both numbers and
-fails only on budget violations that also reproduce at native speed
-(lesson 10: never trust a throttled-harness number without a second
-measurement).
+Geometry truth: `__TIDY_DEBUG__.boxes()` and `stackChains()` read rendered
+meshes (per-instance matrices), never layout config. Epsilon: 0.0005 m for
+contact penetration; 0.005 m for support contact distance.
 
-## 1. Suite catalog
+- **SP-1 Support**: every object's contact is within 0.005 m of its support
+  (surface top, wall plane, or the declared tape below it in a stack). Every
+  chain terminates at a surface within <= 8 tapes.
+- **SP-2 Interpenetration**: intersections exist only for declared pairs
+  (seated tape vs its slot volume, declared stack parent/child, decor on
+  decor), each with penetration <= 0.0005 m.
+- **SP-3 Row packing**: adjacent seated tapes are separated by
+  `SLOT_PITCH - TAPE_H = 0.0046 m`; no seated tape intersects its neighbour
+  (the approved Godot build fails this at 0.0135 vs 0.01575, which is why the
+  rebuild derives pitch from thickness).
+- **SP-4 Reachability**: each row's approach corridor (slot volume extruded
+  toward the room centre by one tape width, 0.092 m) contains no geometry other
+  than the tapes that row owns.
+- **SP-5 Framing**: per preset, the declared target region is inside the
+  frustum and unoccluded at its anchor points: `desk-closeup` -> desk surface
+  centre + nearest row of stacks; `shelf-closeup` -> one 8-slot row + its
+  label; `repair-closeup` -> bench mat + tool tray + return spot; `fpv` ->
+  room centre and both shelf walls' labels. Occluded or off-view tapes are
+  explicitly out of scope for this invariant.
+- **SP-6 Determinism**: same seed -> identical logical layout; positions equal
+  within 1e-6 m (float epsilon, not bit-stable bytes).
 
-| Id | Kind | Runs | Hard gate for |
-| --- | --- | --- | --- |
-| SUITE-BOOT | e2e | app boots, first frame renders, zero console/shader/WebGL errors | every task |
-| T-LAYOUT | unit | layout config invariants | T1.2 |
-| T-INK | unit+visual | outline color/width, symbol contrast >= 7:1 on rendered pixels | T1.3 |
-| T-LIGHT | unit+visual | rig values match locked constants; exposure sanity | T1.4 |
-| T-INST | unit | instancing pools: per-color loose + spine; draw-call budget math | T1.5 |
-| T-DEBUG | e2e | `__TIDY_DEBUG__` exposes Box3+surface ids, counts, FPS, presets | T1.7 |
-| T-SPATIAL-ALL | spatial | all spatial invariants §2 | T1.6+ |
-| T-MATH | unit | 200-seed math parity sweep §3 | T1.8, M2+ |
-| T-MODEL | unit | filing rules, silent misfiles, milestones, completion | T2.1 |
-| T-HOVER | e2e | hover nudge fires topmost-only, display-only, guarded | T2.2 |
-| T-DRAG | unit+e2e | grab-point fidelity through pan/zoom/resize | T2.3 |
-| T-SNAP | e2e | magnetic snap, return-to-pose, pose round-trip x3 cycles | T2.3 |
-| T-ROWCOMPLETE | unit+e2e | correct-row ripple + single chime; full wrong row silent | T2.5 |
-| E2E-DRAG / E2E-NAV / E2E-CHIME / E2E-HUD | e2e | named flows | M2 tasks |
-| E2E-COMPLETE | e2e | scripted full-board completion (debug-driven filing) | M2 gate |
-| T-AUDIO | unit | SFX parameter/scheduling checks (no ears; lesson 7) | T2.5, T2.6, T3.3 |
-| T-DEFECT | unit | rate ~11% (min 18), one each, all types, filing blocks | T3.1 |
-| E2E-BENCH | e2e | R opens bench, tray dims/wakes, enter/exit clean | T3.2 |
-| T-REWIND / T-STICKER / T-PAINT | unit | minigame state machines | T3.3-T3.5 |
-| E2E-REWIND / E2E-STICKER / E2E-PAINT | e2e | real-gesture minigame runs | T3.3-T3.5 |
-| T-SKILLS / E2E-SKILLS | unit+e2e | thresholds, timers, effects, held-tape safety | T4.1, T4.2 |
-| T-TRAY / E2E-TRAY | unit+e2e | tray rules incl. full-tray refusal | T4.3 |
-| E2E-MARQUEE | e2e | marquee cap 5, pre-unlock pan | T4.4 |
-| T-SAVE / E2E-SAVE | unit+e2e | roundtrip, tamper rejection, no milestone re-grant | T4.5 |
-| T-PERF | e2e | FPS/draw-call budgets §5 | T4.6, final gate |
+## 3. Suite catalog
 
-Every suite must report: pass count / fail count / the exact failing
-assertions. On failure: log symptom + root cause + prevention rule in
-`LESSONS_LEARNED.md` before handing back.
+| Suite | File | Key assertions |
+| --- | --- | --- |
+| T-LAYOUT | unit/layout.test.ts | 512 slots; 16 per group; group rows on different walls; pitch 0.0135 > thickness 0.0089; row length 0.108 = 8 x pitch; 66 bays / 64 rows / 16 blocks; stations inside room |
+| T-MATH-CORE | unit/worldgen.test.ts | 200 seeds: 16/group, 512 total; defect count 56 with all 3 types; seed replay identical; stack chains <= 8; greedy filing reaches 512/512 zero misfiles |
+| T-INK | unit/materials.spec.ts | outline ink `#2b1a12` and label ink `#2C1B15` from rendered probe pixels within 2/255 per channel, sample rectangles recorded; symbol contrast >= 7:1 at desk-closeup and shelf-closeup |
+| T-PALETTE | unit/materials.spec.ts | 8 shells pairwise DeltaE2000 >= 8 on rendered pixels under final rig |
+| T-LIGHT | unit/lighting.spec.ts + visual/probe.spec.ts | rig constants after G1 lock; sampled shell saturation DeltaE <= 6 vs approved render sample; ACES exposure 0.80 |
+| T-INST | unit/cassettes.spec.ts | shell 1 + label 1 + defects 3 pools; 512 ids 1:1; state change does not change draw calls; geometry within 1 mm |
+| T-DEBUG | e2e/debug.spec.ts | boxes() match rendered instance centres within 0.1 mm; moving an instance changes its box (proves mesh-read); six presets distinct |
+| T-SPATIAL-STATIC | unit/spatial.spec.ts | SP-1/SP-2/SP-3 over room + props before population |
+| T-SPATIAL-ALL | unit/spatial.spec.ts | SP-1..SP-6 over the populated 512-tape board |
+| T-MODEL | unit/model.test.ts | filing invariants; silent misfiles; milestone de-duplication incl. remove+refile; completion requires 512 + zero misfiles |
+| T-HOVER / T-PICK | e2e/hover.spec.ts | hover changes no state; topmost-only picking; supporting tape unpickable while loaded |
+| T-DRAG / T-SNAP | e2e/drag.spec.ts | drop in channel seats nearest free slot; drop outside returns exact prior pose (<= 0.5 mm); resize mid-drag accurate |
+| T-SPINE / T-INPUT | e2e/input.spec.ts | every row of the input matrix (plan §7) has a passing case; spine-pull unfiles any tape; TAB mid-drag drops nothing |
+| T-TRAY | e2e/tray.spec.ts | 5 slots; full-tray hint + invalid sound; drag out; batch files tray-order until full, rest stay; drop elsewhere cancels |
+| T-ROWCOMPLETE / T-MILESTONE | e2e/rowcomplete.spec.ts | Row/Combo/Cabinet/Job Complete fire once with distinct audio id and visual class; reload grants nothing |
+| T-DEFECT | unit/defects.test.ts + e2e/defects.spec.ts | blocking bounce-back; paint never blocks; counts/types over 200 seeds; visuals only on damaged tapes |
+| T-BENCH | e2e/bench.spec.ts | entry/exit restores camera and mode; correct tools in slots; picking paused |
+| T-REWIND | unit/repairModel.test.ts + e2e/rewind.spec.ts | ovals/triangles progress; scrubbing/centre jitter do not; angular threshold gates completion; ratchet at steps |
+| T-STICKER | e2e/sticker.spec.ts | phase gating; wrong-symbol refused; completion clears defect |
+| T-PAINT | e2e/paint.spec.ts | coverage completes; skipping blocks nothing |
+| T-REPAIRED | e2e/repaired.spec.ts | landing inside return-spot outline; state loose; files afterwards |
+| T-SKILLS | unit/skills.test.ts | thresholds 10/20/35/40/120/200 unlock once; panel state |
+| T-POWERS | e2e/powers.spec.ts | independent timers; gather only free tray slots; expiry mid-drag keeps drag |
+| T-MARQUEE | e2e/marquee.spec.ts | pre-unlock pans; post-unlock selects <= 5; topmost-only |
+| T-SAVE | unit/save.test.ts + e2e/save.spec.ts | roundtrip; corrupted/unknown-version/duplicate-slot saves rejected with notice; 2D key ignored |
+| E2E-COMPLETE | e2e/complete.spec.ts | debug-driven filing to 512/512 zero misfiles; Job Complete |
+| E2E-FIRST-RUN | e2e/firstrun.spec.ts | the 12-step protocol of §8 passes |
+| T-AUDIO | unit/sfx.spec.ts | each sound: duration and peak within stated tolerance (envelope constants in `sfx.ts`); by-ear checklist in `docs/audio-audit.md` |
+| T-PERF | e2e/perf.spec.ts | draw calls <= 400; triangles <= 900k; tape draw calls <= 5; boot < 5 s; FPS numbers recorded only |
+| T-LEAK | e2e/leak.spec.ts | renderer-info snapshot before/after 20 scripted drags: no growth in geometries/textures/programs |
+| SUITE-BOOT | e2e/smoke | page boots with zero console/WebGL errors |
 
-## 2. Spatial invariant suites (Playwright + `__TIDY_DEBUG__`)
+## 4. Lesson coverage
 
-Tolerances are hard limits, not targets.
+| Lesson | Covered by |
+| --- | --- |
+| 1 floating placement | T-SPATIAL-STATIC/ALL (rendered-mesh boxes) |
+| 2 vibes claims | Reviewer protocol §6 (sampling with rectangles) |
+| 3 symbol contrast >= 7:1 | T-INK at desk-closeup and shelf-closeup + WCAG formula |
+| 4 global material override | T-INK (label pixels intact after ink pass), T-INST |
+| 5 lighting drives saturation | T-LIGHT (rendered saturation vs approved sample) |
+| 6 stale renders | §6 shot hygiene (delete first, commit hash + timestamp) |
+| 7 headless audio | T-AUDIO (OfflineAudioContext) + user by-ear checklist |
+| 8 framing regressions | §6 baseline folders + image diff threshold |
+| 9 oversized tape | SP-3 pitch/thickness + T-SNAP unit coverage |
+| 10 E2E flakes | `waitFor` state predicates (typed debug events) |
+| 11 milestone re-grant | T-SAVE, T-ROWCOMPLETE |
 
-- **SP-1 Floor/surface contact**: for every placed object,
-  `|obj.box3.min.y - support.box3.max.y| <= 0.005 m`. Zero floating
-  objects.
-- **SP-2 Wall flushness**: wall-mounted items sit on their wall plane:
-  perpendicular distance `<= 0.005 m`, no sinking behind it.
-- **SP-3 No unintended overlap**: pairwise Box3 intersections only where
-  the layout config declares them (seated tape in row slot, tape on
-  desk). Everything else fails.
-- **SP-4 Playable rows unobstructed**: no decorative object's Box3
-  intersects any playable row's volume or its approach corridor (the
-  slot volume extruded toward the player by one tape depth).
-- **SP-5 Station visibility**: desk, shelves, and bench stations lie
-  fully inside their camera preset frustums; interactive hitboxes
-  project inside the viewport.
-- **SP-6 Determinism**: same seed → identical Box3 set (positions
-  bit-stable across reloads).
+## 5. Flake policy
 
-## 3. Math parity suite (T-MATH, Vitest)
+- Flaky = same test passes and fails on the same commit with no code change.
+  Quarantine it with a reason in the task log; quarantined tests do not count
+  toward the 100% gate (spec SC-2 says "active, non-quarantined").
+- Waits are state-based (`__TIDY_DEBUG__.waitFor`), never time-based sleeps.
+- Three identical failures on one task trip the circuit breaker.
 
-Port of the 2D sweep, same premises as the spec proof:
+## 6. Reviewer protocol (screenshots)
 
-- 200 seeds: for every seed, every group `count(g) <= 16`; total
-  `>= 405`; every group's two rows live in different units; defect count
-  `== max(18, round(total * 0.11))`; all three defect types present;
-  center region holds >= 60 tapes.
-- Seed replay: two generations with the same seed are identical
-  (ids, combos, positions, defects).
-- Completion simulation: greedily filing every tape into its group's
-  rows succeeds on every seed (constructive completability).
+For each checkpoint:
 
-## 4. E2E interaction suites (Playwright, real pointer events)
+1. Delete stale shots for that commit first; write new ones to
+   `threejs/tests/visual/shots/<commit>/` with a `manifest.json` holding
+   commit hash, timestamp, preset, and camera parameters.
+2. For every shot, record the sampled values with the exact rectangle used:
+   ink pixels, label cream, one pixel per visible shell colour, and symbol
+   bounding box. Rectangles are given in shot coordinates.
+3. Compare against `docs/references/godot-look/` with the stated tolerances:
+   ink within 2/255 per channel; shell DeltaE2000 <= 6; symbol contrast
+   >= 7:1; no structural framing deviation (silhouette overlap > 5% of frame).
+4. Image diff against the previous checkpoint's baseline (same preset):
+   flag any pixel-region change > 2% of frame area not explained by a task in
+   the log.
+5. Severity taxonomy: **blocker** = breaks a spec requirement or an invariant;
+   **major** = look/feel deviation a user would notice without a diff;
+   **nit** = cosmetic or wording. "Any single blocker or major = FAIL"; nits
+   are logged and fixed when cheap. No open checklist item of any severity may
+   remain at a gate (SC-1).
 
-Rules for every E2E test (lesson 10): wait on `__TIDY_DEBUG__` state or
-events, never on fixed sleeps; keep asserts valid at ~5 fps; synthetic
-gestures go through `page.mouse`/`touchscreen`, not DOM dispatch.
+## 7. Perf gate
 
-- Boot clean; TAB toggles cursor modes without dropping a held tape.
-- Hover: fast unpressed sweep nudges the topmost tape only; parked
-  cursor does nothing; no nudge during drag/pan; reduced-motion disables.
-- Drag: grab point stays under cursor through pan, zoom, and a mid-drag
-  window resize; Esc returns the tape to its exact prior pose.
-- Snap: release inside radius seats with tuck; outside returns; 3
-  insert/remove cycles keep exact pose dimensions (lesson 9).
-- Misfile: wrong-row drop is accepted with no sound and no visual tell.
-- Row completion: 8 correct tapes ripple + chime once; a full wrong row
-  does neither; completion banner on a finished unit; re-verify after
-  remove+reinsert grants nothing twice.
-- Repair: each minigame driven with real gestures end to end, including
-  rewind edge cases (oval, triangle, scrub rejection, pause/resume).
-- Tray/skills/marquee per the 2D acceptance behaviors (full-tray
-  refusal with hint + invalid sound, marquee cap, pre-unlock pan).
-- Save: reload restores; tampered save rejected; milestones persist.
+- CI (software renderer): draw calls <= 400, triangles <= 900k, tape draw
+  calls <= 5, boot < 5 s, zero shader/console errors. This gate can fail.
+- FPS: user-run at G2 and G4, 1920x1080 DPR 1, full board, idle and dragging,
+  frame-time p95 over 60 s. Recorded in `docs/perf/` with hardware and browser
+  build. Never asserted in CI (SwiftShader cannot represent it).
 
-## 5. Budgets
+## 8. First-run protocol (SC-4)
 
-- 60 FPS at 1080p on a mid-range laptop GPU (report SwiftShader number
-  separately; a SwiftShader shortfall alone is not a failure without a
-  native-speed confirmation).
-- Draw calls: low hundreds at full board; cassette family <= ~40.
-- Console: zero errors or warnings from our code across all suites.
-- Memory: no renderer-info growth across a 60-second idle + 100
-  drag cycles (leak smoke test; disposal audit in T4.6).
+Executed by an agent that has not read this spec, from a fresh save, no
+instructions beyond the HUD:
 
-## 6. Visual review protocol (Reviewer agent)
+1. Load the page; the room renders. 2. Walk to the desk (WASD). 3. Hover a
+tape; it lifts. 4. Drag it to a row; it seats with a sound. 5. Fill a row to 8
+correct tapes; the row ripples and chimes. 6. Find a damaged tape; press R;
+the bench opens. 7. Complete the rewind minigame. 8. The tape returns to the
+return spot. 9. Double-click a tape; it enters the tray. 10. Drag the tray
+header onto a row; tapes file. 11. Press D; damaged tapes highlight (if
+unlocked; else skip and record). 12. Reload; the run restores exactly.
 
-Per checkpoint:
-
-1. Launch the build in headless Chromium; jump to each diagnostic preset
-   via `__TIDY_DEBUG__`; capture PNGs: `fpv`, `ortho-top`, `ortho-side`,
-   `desk-closeup`, `shelf-closeup`, `repair-closeup`, plus an active
-   drag/HUD state when the milestone touches interaction.
-2. Compare side by side against (a) the anchors in `docs/references/`
-   (concept images + approved Godot look) and (b) the previous
-   checkpoint's shots.
-3. Checklist (any single flaw = FAIL, logged with object name + proof):
-   style fidelity (ink `#2C1B15`, muted palette, sunset mood), spatial
-   sanity (floating, rotations, clipping, scale, sightlines), gameplay
-   readability (stickers, reels, symbols, row markers), UI/framing
-   (camera, HUD, overlaps).
-4. Never claim improvement without citing the compared images (lesson
-   2). Attach both images for every claim.
-
-## 7. Flake policy
-
-A test that fails only under throttled headless timing is quarantined:
-reproduced live by scripted input on the same build, documented in the
-checkpoint report, and fixed to wait on state before it may count as
-green. Quarantined tests never count toward the 100% pass gate.
+Pass = every step completes with no external guidance; any step needing a
+hint is a failure recorded with the step number.

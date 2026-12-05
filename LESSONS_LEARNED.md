@@ -67,27 +67,65 @@ repeat.
 
 ## Seeded from the 2D Phaser build
 
-9. **Oversized tape after unshelving.**
+9. **Oversized tape after unshelving.** (2026-12-04, 2D build)
+   Symptom: an unshelved tape came back larger than it went in.
    Root cause: implicit sizes per pose.
-   Prevention: explicit pose specs (loose/seated/turn) with canonical
-   dimensions, origin and hitbox; extraction restores exact pose; unit
-   test round-trips insert/remove cycles.
+   Prevention: explicit pose specs (loose/seated/tray/held/repair) with
+   canonical dimensions, origin and hitbox; extraction restores the exact
+   pose; unit test round-trips insert/remove cycles.
 
-10. **E2E timing flakes.**
+10. **E2E timing flakes.** (2026-12-04, 2D build)
     Symptom: 6 of 28 browser tests failed in the throttled headless page
     while the features worked by hand.
     Root cause: fixed-sleep test pacing.
     Prevention: E2E waits on state (`__TIDY_DEBUG__` values, events),
     never on wall-clock sleeps; keep the suite green at ~5 fps rendering.
 
-11. **Re-granted milestone rewards after reload.**
+11. **Re-granted milestone rewards after reload.** (2026-12-04, 2D build)
     Root cause: achievements derived, not recorded.
     Prevention: milestone grants are persisted permanently; save/load
     roundtrip tests assert no re-grant (also after remove+reinsert).
 
+## Seeded from the Phase 1 planning reviews (2026-12-05)
+
+12. **Document vs build drift.** Symptom: the spec, plan and test plan all
+    cited look constants (ink, outline mechanism, tone mapping) taken from a
+    prose art-direction document instead of the build that rendered the
+    approved images; three reviewers caught it and one called the look
+    "contradicted by the pipeline". Root cause: the old orthographic
+    art-direction doc stayed in `docs/references/` after the first-person
+    build superseded it, and nobody opened `style.gd`/`room.gd`. Prevention:
+    look constants live in `docs/references/look-godot-fp.md` with file:line;
+    the superseded doc is deleted; any constant without a source citation is
+    a review FAIL.
+13. **Spatial tests derived from config pass on a floating scene.** Symptom
+    (caught at review, not in a run): the plan's `__TIDY_DEBUG__` was to
+    re-derive Box3 from layout data, so glb pivot offsets, wrong instance
+    matrices or a wrong scale constant would pass every invariant.
+    Prevention: debug geometry reads rendered meshes (per-instance
+    matrices); T-DEBUG includes a "move the instance, box must move" case.
+14. **Approved build's own geometry fails its invariants.** Symptom: the
+    Godot shelf pitch (0.0135 m) is smaller than the tape thickness
+    (0.01575 m), so seated spines interpenetrate ~2.25 mm. Root cause: pitch
+    derived from the 2D screen footprint, not from thickness. Prevention:
+    pitch derives from thickness + gap (0.0135 vs 0.0089 here); SP-3 asserts
+    the gap; inclusive `Box3.intersectsBox` gets an epsilon rule.
+15. **A user's number reclassified as a typo.** Symptom: the spec called the
+    directive's "684" a typo while an open question said the same number was
+    for the user to decide. Prevention: a user-stated number is never
+    silently reinterpreted; state the conflict once, with both readings and
+    consequences, and put it to the user.
+16. **Unlicensed asset called CC0.** Symptom: the plan called `cassette.glb`
+    "CC0" while `CREDITS.md` lists no cassette entry (it is generated
+    in-project) and the props are CC-BY with authors "to confirm".
+    Prevention: provenance task before asset work; attribution recorded
+    before any public deploy.
+
 ## Open risks accepted at Phase 1 (see handoff report)
 
-- Cassette footprint 92x60 vs 104x72 (2D config vs Godot art direction):
-  undecided; one constant in the layout config until the user picks.
-- Directive text mentions "684+ cassettes"; the rules source of truth says
-  432 (seeded, >= 405). The README target wins; flagged for the user.
+- Cassette footprint 92x60 vs 104x72 mm (2D config vs old art direction):
+  undecided, OQ-1 for the user; one constant in the layout config.
+- Board size: the user's fixed rule is tapes = slots exactly (16 per group,
+  512 total). The directive's "684" is not expressible under that rule
+  (684/32 = 21.375); OQ-2 asks whether to keep 512 or scale the cabinet
+  count (e.g. 768).
