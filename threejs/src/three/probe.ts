@@ -60,6 +60,12 @@ export interface ProbeHandle {
   legibility(cameraName: string): Legibility;
   readingDistance(): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   readingSurface(): Record<string, unknown>;
+  /** Diagnostic: hide or show one named object, for bisecting a frame. */
+  setVisible(name: string, visible: boolean): boolean;
+  /** Diagnostic: what the scene raycast hits at a client pixel, nearest first. */
+  pickScene(x: number, y: number): Array<{ name: string; distance: number; point: number[] }>;
+  /** Diagnostic: every named object in the scene, with its draw state. */
+  sceneObjects(): Array<Record<string, unknown>>;
   paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
   tapeSample(cameraName?: string): TapeSample[];
   /**
@@ -1116,6 +1122,50 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     paletteSample,
     readingDistance,
     readingSurface,
+    setVisible: (name: string, visible: boolean) => {
+      let found = false;
+      scene.traverse((object) => {
+        if (object.name === name) {
+          object.visible = visible;
+          found = true;
+        }
+      });
+      return found;
+    },
+    pickScene: (x: number, y: number) => {
+      camera.updateMatrixWorld(true);
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
+      return raycaster
+        .intersectObjects(scene.children, true)
+        .slice(0, 6)
+        .map((hit) => ({
+          name: hit.object.name || hit.object.type,
+          distance: Number(hit.distance.toFixed(3)),
+          point: hit.point.toArray().map((v) => Number(v.toFixed(3))),
+        }));
+    },
+    sceneObjects: () => {
+      const out: Array<Record<string, unknown>> = [];
+      scene.traverse((object) => {
+        const mesh = object as THREE.Mesh & { count?: number; material?: THREE.Material & { type?: string; transparent?: boolean; opacity?: number; depthWrite?: boolean; color?: THREE.Color } };
+        if (!mesh.name) return;
+        out.push({
+          name: mesh.name,
+          type: mesh.type,
+          visible: mesh.visible,
+          count: mesh.count ?? null,
+          material: mesh.material?.type ?? null,
+          transparent: mesh.material?.transparent ?? null,
+          opacity: mesh.material?.opacity ?? null,
+          depthWrite: mesh.material?.depthWrite ?? null,
+          color: mesh.material?.color ? `#${mesh.material.color.getHexString()}` : null,
+          position: mesh.position.toArray().map((v) => Number(v.toFixed(3))),
+          scale: mesh.scale.toArray().map((v) => Number(v.toFixed(3))),
+        });
+      });
+      return out;
+    },
     labelInkStats,
     frameStats,
     hoverAt: (x: number, y: number) => {
