@@ -46,6 +46,17 @@ describe('T-TRAY: five slots, first free', () => {
     expect(trayCount(result.tray)).toBe(5);
   });
 
+  it('refuses a tape the entry gate does not recognise, and disturbs nothing', () => {
+    const tray = load([70, 71]);
+    const refused = loadTape(tray, 99999, (id) => id < 512);
+    expect(refused.outcome).toBe('refused');
+    expect(refused.slot).toBeNull();
+    expect(refused.tray).toBe(tray);
+    expect(trayOrder(refused.tray)).toEqual([70, 71]);
+    // The gate is the caller's, so a tape the caller knows is a tape still loads.
+    expect(loadTape(tray, 72, (id) => id < 512).outcome).toBe('loaded');
+  });
+
   it('does not load the same tape twice', () => {
     const tray = load([7, 8]);
     const result = loadTape(tray, 7);

@@ -155,7 +155,11 @@ export interface InteractionOptions {
    * it here, at the grab, so a tape that is in the air is already loose and the
    * row it came from can be refilled while it is held.
    */
-  onUnfile?: (row: number, slot: number) => void;
+  onUnfile?: (id: number, row: number, slot: number) => void;
+  /** May this tape file at all? OQ-3: a defect says no until it is repaired. */
+  canFile?: (id: number) => boolean;
+  /** The drop reached a slot: file it. Returning false turns the drop into a return. */
+  onFile?: (id: number, row: number, slot: number) => boolean | void;
   /** A drag became live, so the input layer can enter `drag` mode. */
   onDragStart?: (id: number) => void;
   /** The drag is over as an input gesture: dropped, cancelled, or settled. */
@@ -166,6 +170,8 @@ export interface InteractionOptions {
   onTrayHint?: (text: string) => void;
   /** May this tape file here? The defect rule lives in the model, not here. */
   trayCanFile?: (id: number) => boolean;
+  /** May this tape enter the tray at all? An id that is not a tape may not. */
+  trayCanEnter?: (id: number) => boolean;
 }
 
 export interface DropResult {
@@ -193,8 +199,8 @@ export interface DragState {
   position: [number, number, number] | null;
   /** The point on the drag plane the ray hit: the point under the cursor. */
   grabPoint: [number, number, number] | null;
-  /** Height of the drag plane: the grabbed support's plane. */
-  planeY: number | null;
+  /** The camera distance the tape is held at, from the approved build. */
+  distance: number | null;
   drop: DropResult | null;
   /** Every sound the drag asked for, in order. */
   sounds: SoundName[];
@@ -232,7 +238,7 @@ export interface Interaction {
   cancelDrag(): void;
   dragState(): DragState;
   /** T2.5: load one tape into the first free slot. */
-  trayLoad(id: number): 'loaded' | 'full' | 'already';
+  trayLoad(id: number): 'loaded' | 'full' | 'already' | 'refused';
   /** T2.5: header drop — files what fits, in tray order. */
   trayBatch(target: {
     free: number;
@@ -296,7 +302,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     yOffset: 0,
     position: null,
     grabPoint: null,
-    planeY: null,
+    distance: null,
     drop: null,
     sounds,
     pose: null,
@@ -371,7 +377,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     );
   };
 
-  const dropTarget = (point: THREE.Vector3): DropResult => {
+  const dropTarget = (point: THREE.Vector3, id: number | null): DropResult => {
     const at: [number, number, number] = [point.x, point.y, point.z];
     for (const row of rows) {
       // The row channel, inflated by half a tape, is what a drop tests against.
@@ -387,7 +393,11 @@ export function installInteraction(options: InteractionOptions): Interaction {
         continue;
       }
       const hit = nearestSlot(point, [row], (r, s) => isSlotFree(r, s, from));
-      if (hit) return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
+      // A tape that cannot file has no valid target here: the drop returns it,
+      // which is the gentle bounce the defect rule asks for.
+      if (hit && (id === null || (options.canFile?.(id) ?? true))) {
+        return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
+      }
     }
     if (overDesk(point)) return { kind: 'desk', point: at };
     return { kind: 'return', point: at };
@@ -402,10 +412,14 @@ export function installInteraction(options: InteractionOptions): Interaction {
     tapes.getMatrixAt(id, base);
     const origin = new THREE.Vector3().setFromMatrixPosition(base);
     const ray = aim(x, y);
-    grab = beginGrab(ray, origin, base, origin.y);
+    grab = beginGrab(ray, origin, base);
     from = slotOf(origin, rows);
     drag.grabbed = from === null ? 'loose' : 'shelf';
-    if (from !== null) options.onUnfile?.(from.row, from.slot);
+    // Established here, every time: a drag that did not start in the tray has no
+    // tray slot. Inheriting the previous drag's slot put a shelf tape into the
+    // tray on a cancel (found by the verifier, 2026-12-05).
+    drag.fromTray = null;
+    if (from !== null) options.onUnfile?.(id, from.row, from.slot);
     drag.phase = 'dragging';
     drag.tape = id;
     drag.elapsedMs = 0;
@@ -413,7 +427,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.yOffset = 0;
     drag.position = [origin.x, origin.y, origin.z];
     drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
-    drag.planeY = grab.planeY;
+    drag.distance = grab.distance;
     drag.drop = null;
     drag.pose = base.elements.slice();
     options.onDragStart?.(id);
@@ -434,7 +448,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     if (drag.phase !== 'dragging' || !grab || drag.tape === null) return null;
     const tape = drag.tape;
     const position = new THREE.Vector3(...(drag.position ?? [0, 0, 0]));
-    const drop = dropTarget(position);
+    const drop = dropTarget(position, drag.tape);
     drag.drop = drop;
     options.onDragEnd?.();
     options.onDrop?.(drop);
@@ -461,6 +475,19 @@ export function installInteraction(options: InteractionOptions): Interaction {
     }
 
     if (drop.kind === 'slot') {
+      const accepted = options.onFile?.(tape, drop.row!, drop.slot!);
+      if (accepted === false) {
+        // The model refused what the drag believed: the tape goes back.
+        drag.drop = { kind: 'return', point: drop.point };
+        options.onDrop?.(drag.drop);
+        drag.phase = 'returning';
+        drag.pose = returnPose(grab).elements.slice();
+        settleStart = position.clone();
+        settleDest = returnPose(grab);
+        settleT0 = performance.now();
+        play('invalid');
+        return drag.drop;
+      }
       const world = slotWorld(rows.find((row) => row.index === drop.row)!, drop.slot!);
       settleDest = new THREE.Matrix4().compose(
         new THREE.Vector3(world.x, world.y, world.z),
@@ -515,9 +542,11 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.drop = null;
   };
 
-  const trayLoad = (id: number): 'loaded' | 'full' | 'already' => {
-    const result = loadTape(trayState, id);
-    if (result.outcome === 'loaded') {
+  const trayLoad = (id: number): 'loaded' | 'full' | 'already' | 'refused' => {
+    const result = loadTape(trayState, id, options.trayCanEnter ?? (() => true));
+    if (result.outcome === 'refused') {
+      play('invalid');
+    } else if (result.outcome === 'loaded') {
       trayState = result.tray;
       park(id);
       announceTray();
@@ -565,7 +594,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     );
     writeMatrix(id, base);
     const origin = new THREE.Vector3().setFromMatrixPosition(base);
-    grab = beginGrab(ray, origin, base, origin.y);
+    grab = beginGrab(ray, origin, base);
     from = null;
     drag.phase = 'dragging';
     drag.tape = id;
@@ -576,7 +605,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.yOffset = 0;
     drag.position = [origin.x, origin.y, origin.z];
     drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
-    drag.planeY = grab.planeY;
+    drag.distance = grab.distance;
     drag.drop = null;
     drag.pose = base.elements.slice();
     options.onDragStart?.(id);
@@ -701,7 +730,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
       ...drag,
       position: drag.position ? ([...drag.position] as [number, number, number]) : null,
       grabPoint: drag.grabPoint ? ([...drag.grabPoint] as [number, number, number]) : null,
-      planeY: drag.planeY,
+      distance: drag.distance,
       pose: drag.pose ? [...drag.pose] : null,
       sounds: [...sounds],
     }),

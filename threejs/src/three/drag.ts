@@ -6,8 +6,12 @@ import { ROWS, SLOTS_PER_ROW, slotWorld, type Row } from './layout';
  * these functions decide what a drag means.
  *
  * Numbers are the approved Godot build's, not tuning:
- *  - the drag plane is parallel to the grabbed support and passes through the
- *    grab point (`interaction.gd` drag), with a y floor of 0.30 m;
+ *  - the tape is held at the camera distance it was grabbed at
+ *    (`interaction.gd:204` `_drag_dist`), with a y floor of 0.30 m. A fixed
+ *    plane cannot work for this game: a tape on the floor would never reach a
+ *    shelf row, because the plane it was grabbed on never rises. Constant
+ *    distance keeps the grab point under the cursor and lets the tape follow
+ *    the view up and down;
  *  - a drop snaps to the nearest free slot within 0.12 m, skipping rows more
  *    than 0.30 m away in y (`tape_manager.gd:166-170`);
  *  - a desk drop snaps yaw to 15 degrees (`interaction.gd:286`, PI/12);
@@ -36,40 +40,34 @@ export const DRAG = {
 } as const;
 
 export interface GrabState {
-  /** Tape origin minus the point the ray hit, in world space. */
+  /** Tape origin minus the grabbed point, in world space. */
   offset: THREE.Vector3;
-  /** Height of the drag plane: the support's plane, through the grab point. */
-  planeY: number;
+  /** The camera distance the tape is held at: `interaction.gd:204`. */
+  distance: number;
   /** The tape's pose when it was grabbed: the return path. */
   base: THREE.Matrix4;
 }
 
 /**
  * Start a drag. The offset is what keeps the tape from jumping under the
- * cursor: the grabbed point, not the tape's origin, stays under the ray.
+ * cursor: the grabbed point, not the tape's origin, stays under the ray, and
+ * the distance is the one the tape already had from the camera.
  */
-export function beginGrab(ray: THREE.Ray, tapeOrigin: THREE.Vector3, base: THREE.Matrix4, supportY: number): GrabState {
-  const planeY = Math.max(supportY, DRAG.minY);
-  const hit = planeHit(ray, planeY) ?? tapeOrigin.clone();
-  return { offset: tapeOrigin.clone().sub(hit), planeY, base: base.clone() };
+export function beginGrab(ray: THREE.Ray, tapeOrigin: THREE.Vector3, base: THREE.Matrix4): GrabState {
+  const distance = ray.origin.distanceTo(tapeOrigin);
+  const held = ray.origin.clone().addScaledVector(ray.direction, distance);
+  return { offset: tapeOrigin.clone().sub(held), distance, base: base.clone() };
 }
 
-/** Where the ray meets a horizontal plane, or null when it runs parallel. */
-export function planeHit(ray: THREE.Ray, planeY: number): THREE.Vector3 | null {
-  if (Math.abs(ray.direction.y) < 1e-6) return null;
-  const t = (planeY - ray.origin.y) / ray.direction.y;
-  if (!Number.isFinite(t) || t < 0) return null;
-  return ray.origin.clone().addScaledVector(ray.direction, t);
-}
-
-/** Tape origin for the current ray: the grabbed point stays under the cursor. */
+/**
+ * Tape origin for the current ray: the same material point stays under the
+ * cursor, at the same camera distance, with the y floor at 0.30 m.
+ */
 export function dragPosition(ray: THREE.Ray, grab: GrabState): THREE.Vector3 {
-  // `offset` is the tape origin minus the grabbed point, so the origin is the
-  // plane hit plus that offset: the same material point stays under the cursor.
-  const hit = planeHit(ray, grab.planeY);
-  const point = hit ? hit.add(grab.offset) : new THREE.Vector3();
-  point.y = Math.max(point.y, DRAG.minY);
-  return point;
+  const held = ray.origin.clone().addScaledVector(ray.direction, grab.distance);
+  const position = held.add(grab.offset);
+  position.y = Math.max(position.y, DRAG.minY);
+  return position;
 }
 
 export interface SlotTarget {

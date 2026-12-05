@@ -60,9 +60,16 @@ test('the pointer picks tapes across the board, and nothing over wall', async ({
 
 test('hovering nudges the instance by the approved lift and restores it exactly', async ({ page }) => {
   await open(page);
-  const state = () =>
-    page.evaluate(() => (window as unknown as { __TIDY_DEBUG__: { state: () => unknown } }).__TIDY_DEBUG__.state());
-  const before = await state();
+  // A real before-and-after: every tape box straight off the mesh. The old
+  // check compared the debug state, which has no hover field, and a draw-call
+  // count, which changes with the frame - blind and flake-prone at once.
+  const boxes = () =>
+    page.evaluate(() =>
+      (window as unknown as { __TIDY_DEBUG__: { boxes: () => Array<{ kind: string; id: number; min: number[]; max: number[] }> } })
+        .__TIDY_DEBUG__.boxes()
+        .filter((entry) => entry.kind === 'tape'),
+    );
+  const before = await boxes();
 
   await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.setCamera('01_room'));
   await page.waitForTimeout(150);
@@ -85,6 +92,10 @@ test('hovering nudges the instance by the approved lift and restores it exactly'
   });
   expect(found).not.toBeNull();
   const target = found as { id: number; x: number; y: number };
+  // Which pose the sweep actually found decides which height the nudge should
+  // raise: a seated tape stands 0.092 m tall, a loose one lies 0.01575 m thick.
+  const seated = target.id < 512;
+  const tapeHeight = seated ? 0.092 : 0.01575;
 
   const readBox = (id: number) =>
     page.evaluate((tapeId) => {
@@ -119,10 +130,11 @@ test('hovering nudges the instance by the approved lift and restores it exactly'
   const growth = height(nudged) / height(base);
   expect(growth).toBeGreaterThan(1.045);
   expect(growth).toBeLessThan(1.055);
-  // Height for a seated tape is TAPE_W = 0.092 m, so the top rises by
-  // 0.015 + 0.05 * 0.046 = 0.0173 m; for a loose one it is TAPE_H = 0.01575 m.
-  expect(topRise).toBeGreaterThan(0.017);
-  expect(topRise).toBeLessThan(0.0176);
+  // The top rises by the lift plus half of the 5% scale growth: 0.015 + 0.025 *
+  // height. Asserted against the pose the sweep found, not against a seated
+  // tape assumed in advance.
+  const expectedRise = 0.015 + 0.025 * tapeHeight;
+  expect(Math.abs(topRise - expectedRise)).toBeLessThan(0.0005);
 
   // Pointer away: the pose comes back exactly, and the hover is gone.
   const after = await page.evaluate(() => {
@@ -143,6 +155,7 @@ test('hovering nudges the instance by the approved lift and restores it exactly'
   expect(restored.min.y).toBeCloseTo(base.min.y, 6);
   expect(restored.max.y).toBeCloseTo(base.max.y, 6);
 
-  // Nothing about the game state moved: hover is display only.
-  expect(await state()).toEqual(before);
+  // Nothing about the board moved: every tape box is where it was. Hover is
+  // display only, and the display is back.
+  expect(await boxes()).toEqual(before);
 });

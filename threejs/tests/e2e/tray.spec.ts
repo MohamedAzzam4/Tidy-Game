@@ -23,8 +23,10 @@ type Probe = {
   vacateSlot: (row: number, slot: number) => number;
   tray: () => Tray;
   trayHint: () => string | null;
-  trayLoad: (id: number) => 'loaded' | 'full' | 'already';
+  trayLoad: (id: number) => 'loaded' | 'full' | 'already' | 'refused';
   doubleClickAt: (x: number, y: number) => { id: number; outcome: string } | null;
+  unfiled: () => Array<{ row: number; slot: number }>;
+  beginDrag: (x: number, y: number) => boolean;
   trayDragOut: (slot: number, x: number, y: number) => boolean;
   setBlocked: (id: number, value: boolean) => void;
   freeSlots: (row: number) => Array<{ row: number; slot: number }>;
@@ -78,15 +80,17 @@ test('T-TRAY: a sixth tape is refused, with the hint and the invalid sound', asy
   const result = await page.evaluate(() => {
     const probe = (window as unknown as { __probe: Probe }).__probe;
     // Five tapes in, by id: the tray does not care where they are in the world.
-    const ids = [600, 601, 602, 603, 604];
+    // Real instances: the pool holds 530 tapes and the entry gate refuses ids
+    // that are not tapes, which is the next test's subject.
+    const ids = [500, 501, 502, 503, 504];
     const outcomes = ids.map((id) => probe.trayLoad(id));
-    const sixth = probe.trayLoad(605);
+    const sixth = probe.trayLoad(505);
     return { outcomes, sixth, tray: probe.tray(), hint: probe.trayHint() };
   });
 
   expect(result.outcomes).toEqual(['loaded', 'loaded', 'loaded', 'loaded', 'loaded']);
   expect(result.sixth).toBe('full');
-  expect(result.tray.slots).toEqual([600, 601, 602, 603, 604]);
+  expect(result.tray.slots).toEqual([500, 501, 502, 503, 504]);
   expect(result.hint).toBe('tray full');
 });
 
@@ -95,8 +99,8 @@ test('T-TRAY: a tape dragged out of the tray and cancelled goes back to its slot
   const result = await page.evaluate(() => {
     const probe = (window as unknown as { __probe: Probe }).__probe;
     probe.setCamera('04_shelf');
-    probe.trayLoad(610);
-    probe.trayLoad(611);
+    probe.trayLoad(510);
+    probe.trayLoad(511);
     const started = probe.trayDragOut(0, 0.1, 0.1);
     const during = probe.drag();
     const trayDuring = probe.tray();
@@ -109,10 +113,59 @@ test('T-TRAY: a tape dragged out of the tray and cancelled goes back to its slot
   expect(result.during.fromTray).toBe(0);
   // Out of the tray while it is in the air, so the slot can be reused.
   expect(result.trayDuring.slots[0]).toBeNull();
-  expect(result.trayDuring.slots[1]).toBe(611);
+  expect(result.trayDuring.slots[1]).toBe(511);
   // Cancelling puts it back where it came from, not into the first free slot.
-  expect(result.after.slots[0]).toBe(610);
-  expect(result.after.slots[1]).toBe(611);
+  expect(result.after.slots[0]).toBe(510);
+  expect(result.after.slots[1]).toBe(511);
+});
+
+test('T-TRAY: a tape that is not a tape never enters the tray', async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(() => {
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    probe.trayLoad(11);
+    const refused = probe.trayLoad(99999);
+    return { refused, tray: probe.tray() };
+  });
+  expect(result.refused).toBe('refused');
+  expect(result.tray.slots).toEqual([11, null, null, null, null]);
+});
+
+test('T-TRAY: a shelf drag after a cancelled tray drag leaves the tray alone', async ({ page }) => {
+  await open(page);
+  // The sequence that broke: a tray drag cancelled, then an ordinary shelf drag
+  // cancelled. The shelf tape must not land in the tray slot the first one used.
+  const result = await page.evaluate(() => {
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    probe.setCamera('04_shelf');
+    probe.trayLoad(77);
+    probe.trayDragOut(0, 0.1, 0.1);
+    probe.cancelDrag();
+    const afterTray = probe.tray();
+
+    // An ordinary shelf tape, found by projecting its slot.
+    let shelf: { id: number; ndc: [number, number] } | null = null;
+    for (const row of probe.rows()) {
+      const point = probe.slotPoint(row.index, 4);
+      if (!point) continue;
+      const ndc = probe.project(...point);
+      if (Math.abs(ndc[0]) > 0.8 || Math.abs(ndc[1]) > 0.8) continue;
+      if (probe.hoverAt(ndc[0], ndc[1]) !== row.index * 8 + 4) continue;
+      shelf = { id: row.index * 8 + 4, ndc };
+      break;
+    }
+    if (shelf === null) return null;
+    probe.beginDrag(shelf.ndc[0], shelf.ndc[1]);
+    const inherited = probe.drag().fromTray;
+    probe.cancelDrag();
+    return { afterTray, inherited, afterShelf: probe.tray(), shelf: shelf.id };
+  });
+
+  expect(result).not.toBeNull();
+  expect(result!.afterTray.slots[0]).toBe(77);
+  // The shelf drag carries no tray slot, and cancelling it changes nothing.
+  expect(result!.inherited).toBeNull();
+  expect(result!.afterShelf.slots).toEqual(result!.afterTray.slots);
 });
 
 test('T-TRAY: a header drop files what fits, in tray order, and the rest stay', async ({ page }) => {

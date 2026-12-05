@@ -94,8 +94,8 @@ export interface ProbeHandle {
   /** T2.5 tray surface. */
   tray(): TrayState;
   trayHint(): string | null;
-  trayLoad(id: number): 'loaded' | 'full' | 'already';
-  doubleClickAt(x: number, y: number): { id: number; outcome: 'loaded' | 'full' | 'already' } | null;
+  trayLoad(id: number): 'loaded' | 'full' | 'already' | 'refused';
+  doubleClickAt(x: number, y: number): { id: number; outcome: 'loaded' | 'full' | 'already' | 'refused' } | null;
   trayDragOut(slot: number, x: number, y: number): boolean;
   setBlocked(id: number, value: boolean): void;
   freeSlots(row: number): Array<{ row: number; slot: number }>;
@@ -115,6 +115,11 @@ export interface ProbeHandle {
   /** Park a slot's tape and mark the slot free, for a seating test. */
   vacateSlot(row: number, slot: number): number;
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
+  /** Ink and printed-art ink from a single render and a single frame read. */
+  frameStats(tolerance?: number): {
+    ink: ReturnType<ProbeHandle['inkStats']>;
+    labelInk: ReturnType<ProbeHandle['labelInkStats']>;
+  };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
   setExposure(value: number): void;
@@ -298,10 +303,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     desk: { centre: SURFACES[0].centre, half: { x: SURFACES[0].half.x, z: SURFACES[0].half.z } },
     isSlotFree: (row, slot, from) =>
       (from !== null && from.row === row && from.slot === slot) || vacated.has(slotKey(row, slot)),
-    onUnfile: (row, slot) => unfiled.push({ row, slot }),
+    onUnfile: (_id, row, slot) => unfiled.push({ row, slot }),
     onTrayChange: (state) => hud.tray(state, (id) => String(id)),
     onTrayHint: (text) => hud.hint(text),
     trayCanFile: (id) => !blocked.has(id),
+    trayCanEnter: (id) => id >= 0 && id < tapes.count,
     // The input layer's mode follows the drag, whichever way the drag started:
     // a pointer or a test hook. Without this the matrix's Esc row cannot fire.
     onDragStart: () => input.send({ type: 'click', onTape: true }),
@@ -601,13 +607,27 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     return { shells: [...shellSet].sort(), boards: boards.count, tapes: tapes.count, shellCount: pools.shell.count, poolMeshes, tags: tags.count, tail: pos, board0: (() => { const v = new THREE.Vector3(); boards.getMatrixAt(0, m); v.setFromMatrixPosition(m); return [v.x, v.y, v.z]; })() };
   };
 
-  const readPixels = (step = 4): { width: number; height: number; data: number[] } => {
+  /**
+   * One render, one full-frame read. Every pixel gate reads through this, so a
+   * measurement that needs two statistics from the same frame does not render
+   * and read twice (the independent verifier could not run the ink, palette and
+   * legibility gates inside its cap at the old cost).
+   */
+  const readBuffer = (): { width: number; height: number; buffer: Uint8Array } => {
     renderFrame();
     const gl = renderer.getContext();
     const width = renderer.domElement.width;
     const height = renderer.domElement.height;
     const buffer = new Uint8Array(width * height * 4);
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    return { width, height, buffer };
+  };
+
+  const decimate = (
+    frame: { width: number; height: number; buffer: Uint8Array },
+    step: number,
+  ): { width: number; height: number; data: number[] } => {
+    const { width, height, buffer } = frame;
     const data: number[] = [];
     for (let y = 0; y < height; y += step) {
       for (let x = 0; x < width; x += step) {
@@ -618,8 +638,10 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     return { width: Math.ceil(width / step), height: Math.ceil(height / step), data };
   };
 
-  const inkStats = () => {
-    const { data } = readPixels(2);
+  const readPixels = (step = 4): { width: number; height: number; data: number[] } => decimate(readBuffer(), step);
+
+  const inkStatsFrom = (frame: { width: number; height: number; buffer: Uint8Array }) => {
+    const { data } = decimate(frame, 2);
     let darkest: [number, number, number] = [255, 255, 255];
     let darkestLum = 1e9;
     let inkLikePixels = 0;
@@ -658,6 +680,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       pixels,
     };
   };
+
+  const inkStats = () => inkStatsFrom(readBuffer());
 
   // Palette card: the eight gameplay shells as flat quads 0.40 m in front of
   // the 01_room camera. They render through the same ACES + sRGB + grade
@@ -821,13 +845,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
    * cream label paper. Returns the count and a 13x13 sample rectangle around
    * the first hit, so the assertion records where it looked.
    */
-  const labelInkStats = (tolerance = 2): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] } => {
-    renderFrame();
-    const gl = renderer.getContext();
-    const width = renderer.domElement.width;
-    const height = renderer.domElement.height;
-    const buffer = new Uint8Array(width * height * 4);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+  const labelInkFrom = (
+    frame: { width: number; height: number; buffer: Uint8Array },
+    tolerance: number,
+  ): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] } => {
+    const { width, height, buffer } = frame;
     const ink = [44, 27, 21];
     const cream = [246, 236, 216];
     const near = (i: number, target: number[], tol: number): boolean =>
@@ -867,6 +889,15 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       ? [buffer[at], buffer[at + 1], buffer[at + 2]]
       : [0, 0, 0];
     return { count, rect, sample };
+  };
+
+  const labelInkStats = (tolerance = 2) =>
+    labelInkFrom(readBuffer(), tolerance);
+
+  /** Ink and printed-art ink from one frame: one render, one read, both gates. */
+  const frameStats = (tolerance = 2) => {
+    const frame = readBuffer();
+    return { ink: inkStatsFrom(frame), labelInk: labelInkFrom(frame, tolerance) };
   };
 
   /** Mean colour and pixel count inside a screen rectangle (top-left origin). */
@@ -965,6 +996,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     paletteSample,
     readingDistance,
     labelInkStats,
+    frameStats,
     hoverAt: (x: number, y: number) => {
       interaction.setPointer(x, y);
       return interaction.hovered();

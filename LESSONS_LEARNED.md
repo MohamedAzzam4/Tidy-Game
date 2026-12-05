@@ -248,3 +248,17 @@ repeat.
     holds the geometry. When a test and its subject share a helper, the test
     is a tautology; check who computed the expectation before trusting a
     green.
+
+23. **A measurement taken while the page is live is discarded, not explained.**
+    (2026-12-05, T2.5 checkpoint) Symptom: the full Playwright suite reported a
+    T-DEBUG failure that looked like a real regression.
+    Root cause: I edited `src/` while the suite was running. Vite's HMR reloaded
+    the page under test mid-run, so the measurement was taken against a page
+    that changed while it was being measured.
+    Prevention: no edits under `src/` while a browser suite is running. A
+    contaminated run is thrown away and re-run clean, never explained away - the
+    failure it produced was plausible, which is exactly what makes it expensive:
+    a less careful reader spends an hour chasing a spec that was fine. Same
+    family as #21 (poll state, do not sleep) and #22 (an expectation from the
+    code under test proves nothing): the measurement has to be clean and
+    independent before its result means anything.

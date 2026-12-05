@@ -58,6 +58,10 @@ type Probe = {
     pxHeight: number;
     flatness: number;
   }[];
+  frameStats: (tolerance?: number) => {
+    ink: ReturnType<Probe['inkStats']>;
+    labelInk: ReturnType<Probe['labelInkStats']>;
+  };
   labelInkStats: (tolerance?: number) => { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   debugScene: () => { shells: string[]; boards: number; tapes: number; tags: number; tail: number[][]; board0: number[] };
   meanColor: (rect: { x: number; y: number; w: number; h: number }) => { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
@@ -144,10 +148,14 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
       const out: Record<string, unknown> = {};
       for (const camera of cameras) {
         probe.setCamera(camera);
+        // One render and one frame read for both pixel gates: the two used to
+        // read the whole canvas separately, which is what pushed this spec past
+        // the verifier's cap once the room landed.
+        const frame = probe.frameStats(2);
         out[camera] = {
-          stats: probe.inkStats(),
+          stats: frame.ink,
           legibility: probe.legibility(camera),
-          labelInk: probe.labelInkStats(2),
+          labelInk: frame.labelInk,
         };
       }
       return out as Record<string, { stats: ReturnType<Probe['inkStats']>; legibility: ReturnType<Probe['legibility']>; labelInk: ReturnType<Probe['labelInkStats']> }>;

@@ -39,33 +39,53 @@ describe('T-DRAG grab-point fidelity: the tape does not shift under the cursor',
   it('keeps the grabbed world point under the ray through a drag', () => {
     const origin = new THREE.Vector3(-1.7, 1.02, -1.5);
     const start = ray([-1.7, 1.4, -0.9], [0, -0.6, -1]);
-    const grab = beginGrab(start, origin, pose(-1.7, 1.02, -1.5), 0.82);
+    const grab = beginGrab(start, origin, pose(-1.7, 1.02, -1.5));
+    const grabbedPoint = origin.clone().sub(grab.offset);
 
-    // The point the ray hit when the drag started.
-    const grabbedPoint = origin.clone().add(grab.offset.clone().negate());
+    // The grabbed point is on the ray at the moment of the grab, and at the
+    // distance the tape already had from the camera.
+    expect(start.distanceToPoint(grabbedPoint)).toBeLessThan(1e-9);
+    expect(grab.distance).toBeCloseTo(start.origin.distanceTo(origin), 9);
 
-    // Move the ray: sweep right and further away, the way a hand does.
     for (const target of [
       ray([-1.5, 1.42, -0.95], [0, -0.6, -1]),
       ray([-1.1, 1.5, -1.4], [0, -0.75, -1]),
       ray([-2.2, 1.3, -0.7], [0, -0.4, -1]),
     ]) {
       const position = dragPosition(target, grab);
-      const tapeGrabPoint = position.clone().sub(grab.offset);
-      // The tape's grabbed point is the plane point the ray hit: the same world
-      // point stays under the cursor, so the tape never slides relative to it.
-      const planePoint = target.origin.clone().addScaledVector(target.direction, (grab.planeY - target.origin.y) / target.direction.y);
-      expect(tapeGrabPoint.distanceTo(planePoint)).toBeLessThan(1e-9);
-      // And the offset from the tape's origin to that point never changed.
-      expect(position.clone().sub(tapeGrabPoint).distanceTo(grab.offset)).toBeLessThan(1e-9);
+      // Independent check: the material point that was under the cursor at the
+      // grab, carried by the tape's own matrix, is still under the cursor. The
+      // expectation comes from the base matrix, not from the drag's offset.
+      const material = grabbedPoint.clone().applyMatrix4(pose(-1.7, 1.02, -1.5).invert());
+      const carried = material
+        .clone()
+        .applyMatrix4(
+          new THREE.Matrix4().compose(
+            position,
+            new THREE.Quaternion().setFromRotationMatrix(grab.base),
+            new THREE.Vector3(1, 1, 1),
+          ),
+        );
+      expect(target.distanceToPoint(carried)).toBeLessThan(1e-9);
+      // The held point stays at the distance it was grabbed at, so looking up
+      // lifts the tape instead of sliding it along a plane.
+      expect(target.origin.distanceTo(carried)).toBeCloseTo(grab.distance, 9);
     }
-    // The drag plane is the support's plane, not the tape's centre height: the
-    // grabbed point is on the plane the tape rests on.
-    expect(grabbedPoint.y).toBeCloseTo(0.82, 6);
+  });
+
+  it('lifts a floor tape to a shelf row: the drag is not stuck at its grab height', () => {
+    // The plane this replaced could never do this: a tape grabbed at 0.05 m
+    // stays at 0.05 m on a plane, so no floor tape could ever reach a row.
+    const floor = new THREE.Vector3(-2.0, 0.05, -1.0);
+    const grab = beginGrab(ray([-2.0, 1.5, 0.2], [0, -1, -1]), floor, pose(-2.0, 0.05, -1.0));
+    const up = ray([-2.0, 1.5, 0.2], [0.9, 0.3, -1]);
+    const position = dragPosition(up, grab);
+    expect(position.y).toBeGreaterThan(0.05);
+    expect(up.distanceToPoint(position.clone().sub(grab.offset))).toBeLessThan(1e-9);
   });
 
   it('does not let a drag go below the 0.30 m floor', () => {
-    const grab = beginGrab(ray([0, 1, 0], [0, -1, 0]), new THREE.Vector3(0, 1, 0), pose(0, 1, 0), 0.82);
+    const grab = beginGrab(ray([0, 1, 0], [0, -1, 0]), new THREE.Vector3(0, 1, 0), pose(0, 1, 0));
     const low = dragPosition(ray([0, 0.1, 0], [0, -1, 0]), grab);
     expect(low.y).toBeGreaterThanOrEqual(DRAG.minY);
   });
@@ -138,7 +158,7 @@ describe('desk drops snap yaw to 15 degrees', () => {
 describe('the return path is a rule, not an animation', () => {
   it('gives back the exact matrix the tape had when it was grabbed', () => {
     const base = pose(-3.7, 1.185, -2.05, 0.31);
-    const grab = beginGrab(ray([-3.7, 1.4, -1.0], [0, -0.5, -1]), new THREE.Vector3(-3.7, 1.185, -2.05), base, 1.1);
+    const grab = beginGrab(ray([-3.7, 1.4, -1.0], [0, -0.5, -1]), new THREE.Vector3(-3.7, 1.185, -2.05), base);
     // The drag moved the tape somewhere else entirely.
     const moved = dragPosition(ray([-2.0, 1.4, -0.4], [0, -0.8, -1]), grab);
     expect(moved.distanceTo(new THREE.Vector3(-3.7, 1.185, -2.05))).toBeGreaterThan(0.1);
@@ -149,7 +169,7 @@ describe('the return path is a rule, not an animation', () => {
 
   it('keeps the pose intact even when the grab never moved', () => {
     const base = pose(1, 2, 3, 0.5);
-    const grab = beginGrab(ray([1, 3, 3], [0, -1, 0]), new THREE.Vector3(1, 2, 3), base, 2.0);
+    const grab = beginGrab(ray([1, 3, 3], [0, -1, 0]), new THREE.Vector3(1, 2, 3), base);
     expect(samePose(returnPose(grab), base)).toBe(true);
   });
 });

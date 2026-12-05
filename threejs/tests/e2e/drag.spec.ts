@@ -24,7 +24,7 @@ type Drag = {
   yOffset: number;
   position: Vec3 | null;
   grabPoint: Vec3 | null;
-  planeY: number | null;
+  distance: number | null;
   drop: { kind: 'slot' | 'desk' | 'return'; row?: number; slot?: number; point: Vec3 } | null;
   sounds: string[];
   pose: number[] | null;
@@ -54,11 +54,12 @@ const open = async (page: import('@playwright/test').Page) => {
   await page.waitForFunction(() => (window as unknown as { __probe?: { ready: boolean } }).__probe?.ready === true);
 };
 
-/** The ray's hit on the drag plane, computed from the page's own camera. */
-const planeHit = (ray: { origin: Vec3; direction: Vec3 }, planeY: number): Vec3 => {
-  const t = (planeY - ray.origin[1]) / ray.direction[1];
-  return [ray.origin[0] + ray.direction[0] * t, ray.origin[1] + ray.direction[1] * t, ray.origin[2] + ray.direction[2] * t];
-};
+/** The point the page's own ray reaches at a camera distance. */
+const rayAt = (ray: { origin: Vec3; direction: Vec3 }, distance: number): Vec3 => [
+  ray.origin[0] + ray.direction[0] * distance,
+  ray.origin[1] + ray.direction[1] * distance,
+  ray.origin[2] + ray.direction[2] * distance,
+];
 
 test('T-DRAG: the grabbed point stays under the cursor, and a drop with no target restores the exact pose', async ({ page }) => {
   await open(page);
@@ -82,14 +83,14 @@ test('T-DRAG: the grabbed point stays under the cursor, and a drop with no targe
   expect(picked, 'a desk tape is on screen and a drag started on it').not.toBeNull();
 
   const samples = await page.evaluate(
-    ({ pick, planeY }) => {
+    ({ pick, distance }) => {
       const probe = (window as unknown as { __probe: Probe }).__probe;
       const out: Array<{
         x: number;
         y: number;
         offset: [number, number, number];
         grabPoint: [number, number, number] | null;
-        planeY: number | null;
+        distance: number | null;
         ray: { origin: [number, number, number]; direction: [number, number, number] };
       }> = [];
       const points: Array<[number, number]> = [
@@ -109,20 +110,33 @@ test('T-DRAG: the grabbed point stays under the cursor, and a drop with no targe
             drag.position![2] - drag.grabPoint![2],
           ],
           grabPoint: drag.grabPoint,
-          planeY: drag.planeY ?? planeY,
+          distance: drag.distance ?? distance,
           ray: probe.rayAt(x, y),
         });
       }
       return out;
     },
-    { pick: picked!.pick, planeY: picked!.grab.planeY! },
+    { pick: picked!.pick, distance: picked!.grab.distance! },
   );
 
   // Grab-point fidelity, checked against the page's own camera rather than
   // against the number the drag reports back to itself.
+  // The distance is the tape's own camera distance at the grab, read from the
+  // base matrix the page reported - not from anything the drag computed.
+  const baseOrigin: Vec3 = [picked!.base[12], picked!.base[13], picked!.base[14]];
+  const grabRay = await page.evaluate((p) => (window as unknown as { __probe: Probe }).__probe.rayAt(p.x, p.y), picked!.pick);
+  const expectedDistance = Math.hypot(
+    grabRay.origin[0] - baseOrigin[0],
+    grabRay.origin[1] - baseOrigin[1],
+    grabRay.origin[2] - baseOrigin[2],
+  );
+  expect(Math.abs(picked!.grab.distance! - expectedDistance)).toBeLessThan(1e-6);
+
   const first = samples[0];
   for (const sample of samples) {
-    const hit = planeHit(sample.ray, sample.planeY!);
+    // The point under the cursor, computed from the page's camera and that
+    // independent distance.
+    const hit = rayAt(sample.ray, expectedDistance);
     for (let axis = 0; axis < 3; axis += 1) {
       expect(Math.abs(sample.grabPoint![axis] - hit[axis])).toBeLessThan(1e-6);
       // The offset from the tape's origin to the grabbed point never changed.
@@ -166,6 +180,8 @@ test('T-DRAG: the grabbed point stays under the cursor, and a drop with no targe
   // The state is back before the animation is: the glide is only the picture.
   expect(dropped!.during.pose).toEqual(picked!.base);
   expect(dropped!.during.sounds).toContain('invalid');
+  // A return is not a seating: the tuck must not play as well.
+  expect(dropped!.during.sounds).not.toContain('tuck');
   // Bit for bit, after the glide was interrupted.
   expect(dropped!.after).toEqual(picked!.base);
   expect(dropped!.interruptions).toBe(1);
@@ -271,7 +287,7 @@ test('T-DRAG: a resize mid-drag keeps the drag accurate', async ({ page }) => {
         drag.position![1] - drag.grabPoint![1],
         drag.position![2] - drag.grabPoint![2],
       ],
-      planeY: drag.planeY!,
+      distance: drag.distance!,
       // The pixel the pointer was on, so the same pixel can be aimed at again.
       pixel: [((pick.x + 1) / 2) * window.innerWidth, ((1 - pick.y) / 2) * window.innerHeight] as [number, number],
     };
@@ -281,18 +297,17 @@ test('T-DRAG: a resize mid-drag keeps the drag accurate', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
 
   const after = await page.evaluate(
-    ({ pixel, offset, planeY }) => {
+    ({ pixel, offset, distance }) => {
       const probe = (window as unknown as { __probe: Probe }).__probe;
       // The same screen pixel, mapped through the new canvas rect.
       const ndc = probe.toNdc(pixel[0], pixel[1]);
       probe.updateDrag(ndc[0], ndc[1]);
       const drag = probe.drag();
       const ray = probe.rayAt(ndc[0], ndc[1]);
-      const t = (planeY - ray.origin[1]) / ray.direction[1];
       const hit = [
-        ray.origin[0] + ray.direction[0] * t,
-        ray.origin[1] + ray.direction[1] * t,
-        ray.origin[2] + ray.direction[2] * t,
+        ray.origin[0] + ray.direction[0] * distance,
+        ray.origin[1] + ray.direction[1] * distance,
+        ray.origin[2] + ray.direction[2] * distance,
       ];
       const now = [
         drag.position![0] - drag.grabPoint![0],

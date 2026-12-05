@@ -86,6 +86,10 @@ describe('proxies come from the rendered pool, not from a second copy of the pos
 });
 
 describe('T-HOVER: the nudge is the approved lift and scale, over the approved time', () => {
+  // These assertions pin the relationship between the curve and the constants.
+  // The absolute numbers are pinned from outside the code under test by
+  // `tests/e2e/hover.spec.ts`, which measures a rendered box: if both the
+  // constants and the curve changed together, only that test would notice.
   it('is exactly +0.015 m and 1.05x at the end, and nothing at the start', () => {
     expect(nudgeOffset(0)).toEqual({ lift: 0, scale: 1 });
     const end = nudgeOffset(1);

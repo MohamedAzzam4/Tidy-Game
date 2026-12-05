@@ -36,8 +36,11 @@ export const trayOrder = (tray: TrayState): number[] =>
 
 export interface LoadResult {
   tray: TrayState;
-  /** 'loaded', 'full' (the tray refused it) or 'already' (it is in the tray). */
-  outcome: 'loaded' | 'full' | 'already';
+  /**
+   * 'loaded', 'full' (no slot free), 'already' (it is in the tray), or
+   * 'refused' (the caller's gate says this is not a tape that may be carried).
+   */
+  outcome: 'loaded' | 'full' | 'already' | 'refused';
   slot: number | null;
 }
 
@@ -45,7 +48,14 @@ export interface LoadResult {
  * Load one tape into the first free slot. A full tray is a refusal, not a
  * queue: the tape stays where the player double-clicked it.
  */
-export function loadTape(tray: TrayState, tapeId: number): LoadResult {
+export function loadTape(
+  tray: TrayState,
+  tapeId: number,
+  mayEnter: (tapeId: number) => boolean = () => true,
+): LoadResult {
+  // The entry gate is a rule, not a convention: an id that is not a tape in
+  // play never enters the tray, whatever the caller passes.
+  if (!mayEnter(tapeId)) return { tray, outcome: 'refused', slot: null };
   if (tray.slots.includes(tapeId)) {
     return { tray, outcome: 'already', slot: tray.slots.indexOf(tapeId) };
   }
