@@ -1,17 +1,14 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
 import { applyToneMapping, createLightingRig } from './lighting';
+import { buildRoomScene } from './room';
 import { CassettePools } from './cassettes';
 import { applyPreset } from './cameras';
 import { installDebug } from './debug';
-import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, shellForColorId, toonMaterial } from './materials';
+import { GAME_COLORS, SHELL, buildAtlas, loadAtlas, shellColor, shellForColorId } from './materials';
 import {
-  BAYS,
-  BOARD_TOP,
   DIAGNOSTIC_CAMERAS,
-  ROOM,
   ROWS,
-  ROW_LEN,
   SLOT_PITCH,
   SLOTS_PER_ROW,
   TAPE_D,
@@ -117,22 +114,18 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   // `tests/unit/lighting.spec.ts` against the constants it exports.
   createLightingRig(scene);
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
-
-  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.height), toonMaterial({ color: '#e8d6b4' }));
-  backWall.position.set(0, ROOM.height / 2, -ROOM.halfZ);
-  scene.add(backWall);
-
-  const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfZ * 2, ROOM.height), toonMaterial({ color: '#e0cdb2' }));
-  rightWall.rotation.y = -Math.PI / 2;
-  rightWall.position.set(ROOM.halfX, ROOM.height / 2, 0);
-  scene.add(rightWall);
-
-  const desk = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.06, 1.2), toonMaterial({ color: '#a9683c' }));
-  desk.position.set(-1.7, 0.79, -1.5);
-  scene.add(desk);
+  // The room (T1.6): shell, window, desk, both shelf walls, the bench and the
+  // twelve props. It replaces the T1.2 placeholder floor, walls and desk, and
+  // it owns the bay boards and the row labels.
+  const room = buildRoomScene({ atlas: buildAtlas() });
+  scene.add(room.group);
+  const floor = room.group.getObjectByName('room-floor') as THREE.Mesh;
+  const backWall = room.group.getObjectByName('wall-back-right') as THREE.Mesh;
+  const rightWall = room.group.getObjectByName('wall-right') as THREE.Mesh;
+  const desk = room.group.getObjectByName('desk-top') as THREE.Mesh;
+  const boards = room.group.getObjectByName('shelf-boards') as THREE.InstancedMesh;
+  const tags = room.labels as THREE.InstancedMesh;
+  const skyMesh = room.group.getObjectByName('window-sky') as THREE.Mesh;
 
   // Baked contact AO quads: soft dark gradients where a prop meets the floor,
   // the "contact shadows" of room.gd:142-143. No SSAO anywhere in this build.
@@ -189,23 +182,6 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   contactShadow(-3.15, -1.1, 1.1, 3.4); // base of the left shelf wall
   contactShadow(3.55, -0.9, 1.1, 3.4); // base of the right shelf wall
 
-  // Shelf boards, one per bay, every position derived from the layout.
-  const boardGeometry = new THREE.BoxGeometry(0.34, BOARD_TOP, ROW_LEN + 0.1);
-  const boards = new THREE.InstancedMesh(boardGeometry, toonMaterial({ color: '#7a4a30' }), BAYS.length);
-  const boardMatrix = new THREE.Matrix4();
-  const boardQuat = new THREE.Quaternion();
-  const unitScale = new THREE.Vector3(1, 1, 1);
-  BAYS.forEach((bay, i) => {
-    const intoRoom = bay.wall === 'right' ? 1 : -1;
-    boardMatrix.compose(
-      new THREE.Vector3(bay.x - intoRoom * 0.02, bay.y - TAPE_W / 2 - BOARD_TOP / 2, bay.z0 + ((SLOTS_PER_ROW - 1) * SLOT_PITCH) / 2),
-      boardQuat,
-      unitScale,
-    );
-    boards.setMatrixAt(i, boardMatrix);
-  });
-  scene.add(boards);
-
   // One tape per slot in every hosted row (the full 512), plus a desk stack.
   const stackLayers = 12;
   const standing = 6;
@@ -215,12 +191,6 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   // probe scene's tape count, and instance index == tape id.
   const pools = new CassettePools({ capacity: count });
   const tapes = pools.shell;
-  // Symbols live on the cream row tag at the row start (`tape_manager.gd`
-  // `_add_row_tag`), 0.150 x 0.0625 m, not on every spine.
-  const tagGeometry = new THREE.PlaneGeometry(0.15, 0.0625);
-  const tags = new THREE.InstancedMesh(tagGeometry, labelMaterial(buildAtlas()), ROWS.length);
-  const labelOffset = new Float32Array(ROWS.length * 2);
-
   const matrix = new THREE.Matrix4();
   const quaternion = new THREE.Quaternion();
   const faceQuaternion = new THREE.Quaternion();
@@ -260,21 +230,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     index += 1;
   }
 
-  ROWS.forEach((row, i) => {
-    const intoRoom = row.wall === 'right' ? -1 : 1;
-    matrix.compose(
-      // Tag plate: centred on the row, flush at its start, in the tapes' plane
-      // (look-target-1st-03, godot-look/04_shelf).
-      new THREE.Vector3(row.x, row.y, row.z0 + (ROW_LEN - 0.15) / 2),
-      quaternion.setFromEuler(new THREE.Euler(0, (intoRoom * Math.PI) / 2, 0)),
-      scale,
-    );
-    tags.setMatrixAt(i, matrix);
-    labelOffset.set(labelCellOffset(row.group), i * 2);
-  });
-  tags.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(labelOffset, 2));
   tapes.count = index;
-  scene.add(pools.group, tags);
+  scene.add(pools.group);
   // Mask scene: tapes as flat white, no tint, no shading, so `1 - mask` is a
   // clean 0/1 tape footprint for the line pass to dilate.
   const maskTapes = tapes.clone();
@@ -930,13 +887,30 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   (window as unknown as { __probe: ProbeHandle }).__probe = handle;
   // The approved tag atlas replaces the procedural fallback as soon as it
   // loads; nothing measures or screenshots until it has.
-  loadAtlas()
+  const atlas = loadAtlas()
     .then((texture) => {
       (tags.material as THREE.ShaderMaterial).uniforms.uAtlas.value = texture;
-      handle.ready = true;
     })
-    .catch(() => {
-      handle.ready = true;
-    });
+    .catch(() => undefined);
+  // The window backdrop: the approved sunset photo, swapped in over the drawn
+  // fallback. `ready` waits for it so no measurement is taken on a half-built
+  // window (LESSONS 6).
+  const sky = new Promise<void>((resolve) => {
+    new THREE.TextureLoader().load(
+      '/room/window_sunset.jpg',
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const material = skyMesh.material as THREE.MeshBasicMaterial;
+        material.map = texture;
+        material.needsUpdate = true;
+        resolve();
+      },
+      undefined,
+      () => resolve(),
+    );
+  });
+  Promise.all([atlas, sky]).then(() => {
+    handle.ready = true;
+  });
   return handle;
 }

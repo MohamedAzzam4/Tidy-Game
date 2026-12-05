@@ -306,7 +306,11 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
   })();
 
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
-  const dir = path.resolve(`tests/visual/shots/t1.2/${viewport.width}x${viewport.height}`);
+  // Shot folder tag: `t1.2` by default so the committed golden baseline keeps a
+  // reproducible source. A milestone that is expected to move the frames sets
+  // SHOT_TAG, e.g. SHOT_TAG=t1.6, and the diff runs against that folder.
+  const shotTag = process.env.SHOT_TAG ?? 't1.2';
+  const dir = path.resolve(`tests/visual/shots/${shotTag}/${viewport.width}x${viewport.height}`);
   fs.mkdirSync(dir, { recursive: true });
   for (const camera of CAMERAS) {
     await page.evaluate((name: string) => (window as unknown as { __probe: Probe }).__probe.setCamera(name), camera);

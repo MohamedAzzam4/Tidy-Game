@@ -1,0 +1,1107 @@
+import * as THREE from 'three';
+import {
+  BAYS,
+  BOARD_TOP,
+  ROOM,
+  ROWS,
+  ROW_LEN,
+  SLOTS_PER_ROW,
+  SLOT_PITCH,
+  SURFACES,
+  TAPE_W,
+  rowChannel,
+  type Bay,
+  type Row,
+} from './layout';
+import { labelCellOffset, labelMaterial, toonMaterial } from './materials';
+import { Rng } from '../game/rng';
+
+/**
+ * The room: shell, window, furniture and the twelve props of T1.6.
+ *
+ * Every position derives from `layout.ts` — the room extents, the bay list, the
+ * rows and the declared `SURFACES` — never from a hand-typed world coordinate
+ * (AGENTS.md guardrail 5, LESSONS 1). The one thing this module owns that the
+ * layout does not is furniture construction: a desk top whose surface is the
+ * desk surface, a carcass around the bays, a bench whose mat top is the bench
+ * surface.
+ *
+ * Two rules that are not obvious from the code:
+ *
+ * - **Nothing here casts a shadow.** The lighting rig was locked at G1 and the
+ *   sun's shadow map is part of the approved frame. A wall that cast a shadow
+ *   would turn the sun into a light shaft through the window and move every
+ *   measured pixel. The shell is drawn, not simulated; a sun shaft is a
+ *   lighting change and belongs to whoever is allowed to change lighting.
+ * - **No new lights.** The window is art, not an emitter. `lighting.ts` keeps
+ *   its stand-in fill for the window until a lighting task retires it.
+ */
+
+/** Surface colours. Every one sits well above the ink in luminance. */
+export const ROOM_COLOURS = {
+  /** `room.gd:82` wall albedo `#f7e7c6`, pulled a step warmer for the toon path. */
+  wall: '#efdcba',
+  ceiling: '#f4e7cc',
+  /** `room.gd:79` floor albedo. */
+  floor: '#bda98f',
+  /**
+   * Desk and bench. The user asked for "normal wood, a natural mid-tone, not
+   * dark and not glossy" on 2026-12-05. The approved build's desk is white
+   * albedo times `wood_furniture_grain.png`, whose mean is `#724022` (dark), so
+   * this is deliberately lighter than the approved texture: it is his call, not
+   * a drift.
+   */
+  wood: '#a07c56',
+  woodGrain: '#7c5a39',
+  woodLight: '#b18f68',
+  /** `room.gd:89-91` shelf woods. */
+  shelf: '#c39a6e',
+  shelfBack: '#8a6244',
+  frame: '#e7d8bb',
+  baseboard: '#dbc9a9',
+  metal: '#b9b3a2',
+  cream: '#f6ecd8',
+  card: '#d8c4a8',
+  leaf: '#6f9a58',
+  leafDeep: '#5d8549',
+  terracotta: '#bb7852',
+  /** Cutting mat: Godot's dark green lightened so the shade band stays off black. */
+  mat: '#7f9070',
+  /** Lamp metal and clock hands: `#3a2620` in Godot, lightened for the same reason. */
+  dark: '#6d4c38',
+  rug: '#c9a98b',
+} as const;
+
+export const ROOM_DIMS = {
+  /** `room.gd:294`: the floor slab is 0.12 thick with its top at y = 0. */
+  floorThickness: 0.12,
+  ceilingThickness: 0.12,
+  /** `room.gd:302-305`: 0.2 m walls, inner faces on the room extents. */
+  wallThickness: 0.2,
+  baseboardHeight: 0.14,
+  baseboardDepth: 0.05,
+  /**
+   * Window opening, `room.gd:305-315`: 1.9 x 1.5 m with its sill at 1.05 m,
+   * centred at x = -1.05, in the back wall.
+   */
+  window: {
+    centreX: -1.05,
+    width: 1.9,
+    sillY: 1.05,
+    height: 1.5,
+    frame: 0.09,
+    mullion: 0.06,
+  },
+  /** Furniture section sizes, from the approved build's `_box` calls. */
+  deskTopThickness: 0.08,
+  deskLeg: 0.1,
+  deskApron: 0.09,
+  benchTopThickness: 0.09,
+  matThickness: 0.012,
+  boardDepth: 0.34,
+  shelfPanel: 0.05,
+  shelfBack: 0.04,
+  dividerThickness: 0.04,
+  /** Dividers stop this far short of the board's front edge so they cannot hide a row tag. */
+  dividerSetback: 0.1,
+} as const;
+
+type SurfaceId = (typeof SURFACES)[number]['id'];
+
+const SURFACE_BY_ID = new Map<string, (typeof SURFACES)[number]>(SURFACES.map((entry) => [entry.id, entry]));
+
+function surface(id: SurfaceId) {
+  const found = SURFACE_BY_ID.get(id);
+  if (!found) throw new Error(`unknown surface ${id}`);
+  return found;
+}
+
+// --------------------------------------------------------------- textures
+
+/**
+ * A deterministic data texture. Drawn in code rather than shipped as a bitmap:
+ * the grain is a few dozen wobbly strokes, which reads drawn instead of
+ * photographic, and it is identical in the browser and in a unit test.
+ */
+function dataTexture(size: number, pixel: (x: number, y: number) => [number, number, number]): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const [r, g, b] = pixel(x, y);
+      const i = (y * size + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = 255;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.replace('#', ''), 16);
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
+const clamp255 = (value: number): number => Math.max(0, Math.min(255, Math.round(value)));
+
+/** Furniture grain: long wavy streaks along V, a few knots, no gloss. */
+export function woodGrainTexture(base = ROOM_COLOURS.wood, dark = ROOM_COLOURS.woodGrain, seed = 7): THREE.DataTexture {
+  const size = 256;
+  const rng = new Rng(seed);
+  const [br, bg, bb] = hexToRgb(base);
+  const [dr, dg, db] = hexToRgb(dark);
+  const streaks = Array.from({ length: 90 }, () => ({
+    x: rng.range(0, size),
+    width: rng.range(0.6, 3.4),
+    depth: rng.range(0.05, 0.2),
+    phase: rng.range(0, Math.PI * 2),
+    wobble: rng.range(1.2, 4.5),
+  }));
+  const knots = Array.from({ length: 5 }, () => ({ x: rng.range(0, size), y: rng.range(0, size), r: rng.range(3, 7) }));
+  return dataTexture(size, (x, y) => {
+    let k = 0;
+    for (const streak of streaks) {
+      const centre = streak.x + Math.sin((y / size) * Math.PI * 2 * streak.wobble + streak.phase) * 5;
+      const distance = Math.abs(((x - centre + size * 1.5) % size) - size * 0.5);
+      if (distance < streak.width) {
+        const falloff = 1 - distance / streak.width;
+        k = Math.max(k, streak.depth * falloff);
+      }
+    }
+    for (const knot of knots) {
+      const d = Math.hypot(x - knot.x, y - knot.y);
+      if (d < knot.r) k = Math.max(k, 0.45 * (1 - d / knot.r));
+    }
+    return [clamp255(br + (dr - br) * k), clamp255(bg + (dg - bg) * k), clamp255(bb + (db - bb) * k)];
+  });
+}
+
+/** Floor boards: planks along Z with a seam every `plank` pixels. */
+export function floorBoardTexture(base = ROOM_COLOURS.floor, seed = 11, plank = 64): THREE.DataTexture {
+  const size = 256;
+  const rng = new Rng(seed);
+  const [br, bg, bb] = hexToRgb(base);
+  const seams = Array.from({ length: size / plank }, (_, i) => ({ at: i * plank + rng.range(0, 3), tone: rng.range(-0.05, 0.05) }));
+  return dataTexture(size, (x, y) => {
+    const plankIndex = Math.floor(y / plank) % seams.length;
+    const seam = seams[plankIndex];
+    const distance = Math.abs(y - seam.at);
+    const tone = 1 + seam.tone;
+    if (distance < 1.2) return [clamp255(br * 0.78), clamp255(bg * 0.78), clamp255(bb * 0.78)];
+    const grain = 1 + Math.sin(x * 0.35 + plankIndex * 2.1) * 0.03 + Math.sin(y * 0.12) * 0.02;
+    return [clamp255(br * tone * grain), clamp255(bg * tone * grain), clamp255(bb * tone * grain)];
+  });
+}
+
+/** Plaster: very low-amplitude mottling so a big wall is not a flat fill. */
+export function plasterTexture(base = ROOM_COLOURS.wall, seed = 23): THREE.DataTexture {
+  const size = 128;
+  const rng = new Rng(seed);
+  const blobs = Array.from({ length: 40 }, () => ({ x: rng.range(0, size), y: rng.range(0, size), r: rng.range(6, 22), t: rng.range(-0.035, 0.035) }));
+  const [br, bg, bb] = hexToRgb(base);
+  return dataTexture(size, (x, y) => {
+    let k = 1;
+    for (const blob of blobs) {
+      const d = Math.hypot(x - blob.x, y - blob.y);
+      if (d < blob.r) k += blob.t * (1 - d / blob.r);
+    }
+    return [clamp255(br * k), clamp255(bg * k), clamp255(bb * k)];
+  });
+}
+
+/** A drawn sunset for the window, used when the photo is not loaded yet. */
+export function sunsetTexture(): THREE.DataTexture {
+  const size = 128;
+  const sky = hexToRgb('#f7e3bb');
+  const warm = hexToRgb('#f0b478');
+  const haze = hexToRgb('#e9c9a2');
+  return dataTexture(size, (x, y) => {
+    const v = y / size;
+    const band = v < 0.55 ? 0 : (v - 0.55) / 0.45;
+    const sun = Math.hypot((x - size * 0.62) / size, (y - size * 0.34) / size);
+    const glow = Math.max(0, 1 - sun * 2.6);
+    const cloud = Math.sin(v * 22 + x * 0.03) > 0.86 ? 0.18 : 0;
+    const mix = Math.min(1, band * 0.8 + glow * 0.7);
+    const warmR = sky[0] * (1 - mix) + warm[0] * mix + cloud * 20;
+    const warmG = sky[1] * (1 - mix) + warm[1] * mix + cloud * 18;
+    const warmB = sky[2] * (1 - mix) + warm[2] * mix + cloud * 14;
+    return [
+      clamp255(warmR * 0.92 + haze[0] * 0.08),
+      clamp255(warmG * 0.92 + haze[1] * 0.08),
+      clamp255(warmB * 0.92 + haze[2] * 0.08),
+    ];
+  });
+}
+
+/** Toon material with a texture. Same alpha-0 lit-surface marker as `toonMaterial`. */
+export function texturedToon(map: THREE.Texture, color = '#ffffff'): THREE.MeshToonMaterial {
+  const material = toonMaterial({ color });
+  material.map = map;
+  return material;
+}
+
+/**
+ * Unlit surface that still walks the tone curve: alpha 0 puts it in the lit
+ * path, so the window reads as part of the frame rather than pasted on top.
+ */
+function unlitMaterial(map: THREE.Texture, color = '#ffffff'): THREE.MeshBasicMaterial {
+  const material = new THREE.MeshBasicMaterial({ map, color });
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      '#include <opaque_fragment>\n\tgl_FragColor.a = 0.0;',
+    );
+  };
+  return material;
+}
+
+// --------------------------------------------------------------- helpers
+
+interface Built {
+  mesh: THREE.Mesh;
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+}
+
+/** Track what we create so a rebuild can dispose it (AGENTS.md guardrail 3). */
+class Builder {
+  readonly group = new THREE.Group();
+  readonly built: Built[] = [];
+  readonly textures: THREE.Texture[] = [];
+
+  box(
+    name: string,
+    size: readonly [number, number, number],
+    position: readonly [number, number, number],
+    material: THREE.Material,
+    rotation: readonly [number, number, number] = [0, 0, 0],
+    parent: THREE.Object3D = this.group,
+  ): THREE.Mesh {
+    const geometry = new THREE.BoxGeometry(size[0], size[1], size[2]);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    parent.add(mesh);
+    this.built.push({ mesh, geometry, material });
+    return mesh;
+  }
+
+  plane(
+    name: string,
+    size: readonly [number, number],
+    position: readonly [number, number, number],
+    material: THREE.Material,
+    rotation: readonly [number, number, number] = [0, 0, 0],
+    parent: THREE.Object3D = this.group,
+  ): THREE.Mesh {
+    const geometry = new THREE.PlaneGeometry(size[0], size[1]);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    parent.add(mesh);
+    this.built.push({ mesh, geometry, material });
+    return mesh;
+  }
+
+  cylinder(
+    name: string,
+    radius: number,
+    height: number,
+    position: readonly [number, number, number],
+    material: THREE.Material,
+    rotation: readonly [number, number, number] = [0, 0, 0],
+    parent: THREE.Object3D = this.group,
+    radialSegments = 20,
+  ): THREE.Mesh {
+    const geometry = new THREE.CylinderGeometry(radius, radius, height, radialSegments);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    parent.add(mesh);
+    this.built.push({ mesh, geometry, material });
+    return mesh;
+  }
+
+  torus(
+    name: string,
+    radius: number,
+    tube: number,
+    position: readonly [number, number, number],
+    material: THREE.Material,
+    rotation: readonly [number, number, number] = [0, 0, 0],
+    parent: THREE.Object3D = this.group,
+  ): THREE.Mesh {
+    const geometry = new THREE.TorusGeometry(radius, tube, 8, 32);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    parent.add(mesh);
+    this.built.push({ mesh, geometry, material });
+    return mesh;
+  }
+
+  cone(
+    name: string,
+    radiusTop: number,
+    radiusBottom: number,
+    height: number,
+    position: readonly [number, number, number],
+    material: THREE.Material,
+    rotation: readonly [number, number, number] = [0, 0, 0],
+    parent: THREE.Object3D = this.group,
+  ): THREE.Mesh {
+    const geometry = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 20, 1, true);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    parent.add(mesh);
+    this.built.push({ mesh, geometry, material });
+    return mesh;
+  }
+
+  dispose(): void {
+    for (const item of this.built) {
+      item.geometry.dispose();
+      item.material.dispose();
+    }
+    for (const texture of this.textures) texture.dispose();
+  }
+}
+
+// --------------------------------------------------------------- props
+
+export type PropMount = 'surface' | 'stack' | 'wall-back' | 'wall-left' | 'wall-right' | 'ceiling';
+
+export interface PropRecord {
+  /** Stable id, used by the report and the tests. */
+  id: string;
+  kind: string;
+  mount: PropMount;
+  /** Declared support: a `SURFACES` id for a surface mount, or the wall's plane. */
+  surfaceId: string;
+  /** The object the prop is drawn as, for a bounding-box read. */
+  object: THREE.Object3D;
+  /** World point that has to sit on the support, within 5 mm. */
+  contact: THREE.Vector3;
+  /** What the prop is made of, in one line, for the checkpoint report. */
+  note: string;
+}
+
+/** The twelve props of T1.6, in the order the task lists them. */
+export const PROP_IDS = [
+  'desk-lamp',
+  'plant-left',
+  'plant-right',
+  'hanging-plant',
+  'boombox',
+  'wall-clock',
+  'poster-saturn',
+  'poster-stripes',
+  'poster-sunset',
+  'book-lower',
+  'book-upper',
+  'mug',
+] as const;
+
+// --------------------------------------------------------------- room shell
+
+export interface RoomOptions {
+  /** Window backdrop. Falls back to a drawn sunset when absent. */
+  sky?: THREE.Texture;
+}
+
+export interface RoomBuild {
+  group: THREE.Group;
+  props: PropRecord[];
+  /** Furniture surfaces the props sit on, as world boxes (max.y is the top). */
+  surfaces: Map<string, THREE.Box3>;
+  /** Row labels, one instance per row. */
+  labels: THREE.InstancedMesh | null;
+  dispose: () => void;
+}
+
+/** Floor, ceiling, four walls with the window opening, and the baseboards. */
+export function buildRoom(options: RoomOptions = {}): THREE.Group {
+  const b = new Builder();
+  const { halfX, halfZ, height } = ROOM;
+  const { floorThickness, ceilingThickness, wallThickness, baseboardHeight, baseboardDepth } = ROOM_DIMS;
+
+  const floorMap = floorBoardTexture();
+  floorMap.repeat.set(halfX, halfZ);
+  // Planks run front to back, not across the frame: the seams read as a floor
+  // rather than as stripes painted on it.
+  floorMap.rotation = Math.PI / 2;
+  floorMap.center.set(0.5, 0.5);
+  b.textures.push(floorMap);
+  const wallMap = plasterTexture();
+  wallMap.repeat.set(halfX, height * 0.5);
+  b.textures.push(wallMap);
+
+  const floorMaterial = texturedToon(floorMap, '#ffffff');
+  const wallMaterial = texturedToon(wallMap, ROOM_COLOURS.wall);
+  const ceilingMaterial = toonMaterial({ color: ROOM_COLOURS.ceiling });
+  const frameMaterial = toonMaterial({ color: ROOM_COLOURS.frame });
+
+  // Floor slab: top exactly at y = 0, so every floor contact is y = 0.
+  b.box('room-floor', [halfX * 2, floorThickness, halfZ * 2], [0, -floorThickness / 2, 0], floorMaterial);
+  b.box('room-ceiling', [halfX * 2, ceilingThickness, halfZ * 2], [0, height + ceilingThickness / 2, 0], ceilingMaterial);
+
+  // Walls sit outside the room extents, so their inner faces are on ±halfX, ±halfZ.
+  const t = wallThickness;
+  b.box('wall-left', [t, height, halfZ * 2], [-halfX - t / 2, height / 2, 0], wallMaterial);
+  b.box('wall-right', [t, height, halfZ * 2], [halfX + t / 2, height / 2, 0], wallMaterial);
+  b.box('wall-front', [halfX * 2, height, t], [0, height / 2, halfZ + t / 2], wallMaterial);
+
+  // Back wall around the window opening (`room.gd:305-310`).
+  const w = ROOM_DIMS.window;
+  const leftEdge = w.centreX - w.width / 2;
+  const rightEdge = w.centreX + w.width / 2;
+  const backZ = -halfZ - t / 2;
+  const leftWidth = leftEdge + halfX;
+  const rightWidth = halfX - rightEdge;
+  b.box('wall-back-left', [leftWidth, height, t], [-halfX + leftWidth / 2, height / 2, backZ], wallMaterial);
+  b.box('wall-back-right', [rightWidth, height, t], [rightEdge + rightWidth / 2, height / 2, backZ], wallMaterial);
+  b.box('wall-back-sill', [w.width, w.sillY, t], [w.centreX, w.sillY / 2, backZ], wallMaterial);
+  const headHeight = height - (w.sillY + w.height);
+  b.box('wall-back-head', [w.width, headHeight, t], [w.centreX, w.sillY + w.height + headHeight / 2, backZ], wallMaterial);
+
+  // Baseboards along every wall, skipping the window bay.
+  const baseY = baseboardHeight / 2;
+  const baseboard = (name: string, size: readonly [number, number, number], at: readonly [number, number, number]): void => {
+    b.box(name, size, at, frameMaterial);
+  };
+  baseboard('baseboard-front', [halfX * 2, baseboardHeight, baseboardDepth], [0, baseY, halfZ - baseboardDepth / 2]);
+  baseboard('baseboard-left', [baseboardDepth, baseboardHeight, halfZ * 2], [-halfX + baseboardDepth / 2, baseY, 0]);
+  baseboard('baseboard-right', [baseboardDepth, baseboardHeight, halfZ * 2], [halfX - baseboardDepth / 2, baseY, 0]);
+  baseboard('baseboard-back-left', [leftWidth, baseboardHeight, baseboardDepth], [-halfX + leftWidth / 2, baseY, -halfZ + baseboardDepth / 2]);
+  baseboard('baseboard-back-right', [rightWidth, baseboardHeight, baseboardDepth], [rightEdge + rightWidth / 2, baseY, -halfZ + baseboardDepth / 2]);
+
+  // Window: backdrop, frame, mullions, sill.
+  const skyMap = options.sky ?? sunsetTexture();
+  if (!options.sky) b.textures.push(skyMap as THREE.DataTexture);
+  const glass = unlitMaterial(skyMap, '#fff6e6');
+  b.plane('window-sky', [w.width - 0.02, w.height - 0.02], [w.centreX, w.sillY + w.height / 2, -halfZ + 0.015], glass);
+  const frameDepth = 0.1;
+  const frameZ = -halfZ + 0.05;
+  const f = w.frame;
+  b.box('window-frame-top', [w.width + 0.16, f, frameDepth], [w.centreX, w.sillY + w.height + f / 2, frameZ], frameMaterial);
+  b.box('window-frame-bottom', [w.width + 0.16, f, frameDepth], [w.centreX, w.sillY - f / 2, frameZ], frameMaterial);
+  b.box('window-frame-left', [f, w.height + f * 2, frameDepth], [w.centreX - w.width / 2 - f / 2, w.sillY + w.height / 2, frameZ], frameMaterial);
+  b.box('window-frame-right', [f, w.height + f * 2, frameDepth], [w.centreX + w.width / 2 + f / 2, w.sillY + w.height / 2, frameZ], frameMaterial);
+  b.box('window-mullion-v', [w.mullion, w.height, frameDepth * 0.6], [w.centreX, w.sillY + w.height / 2, frameZ], frameMaterial);
+  b.box('window-mullion-h', [w.width, w.mullion, frameDepth * 0.6], [w.centreX, w.sillY + w.height / 2, frameZ], frameMaterial);
+  b.box('window-sill', [w.width + 0.26, 0.07, 0.22], [w.centreX, w.sillY - f, -halfZ + 0.11], frameMaterial);
+
+  b.group.name = 'room-shell';
+  return b.group;
+}
+
+// --------------------------------------------------------------- desk
+
+/**
+ * The sorting desk. Its top surface is the declared `desk` surface: the tapes
+ * and stacks in the probe sit at 0.82 m and must keep sitting there.
+ */
+export function buildDesk(): THREE.Group {
+  const b = new Builder();
+  const desk = surface('desk');
+  const top = desk.centre.y;
+  const thickness = ROOM_DIMS.deskTopThickness;
+  const half = desk.half;
+  const grain = woodGrainTexture();
+  grain.repeat.set(3.2, 1.8);
+  b.textures.push(grain);
+  const wood = texturedToon(grain, '#ffffff');
+
+  b.box('desk-top', [half.x * 2, thickness, half.z * 2], [desk.centre.x, top - thickness / 2, desk.centre.z], wood);
+
+  const leg = ROOM_DIMS.deskLeg;
+  const legInsetX = half.x - leg * 1.2;
+  const legInsetZ = half.z - leg * 0.9;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      b.box(
+        `desk-leg-${sx > 0 ? 'r' : 'l'}${sz > 0 ? 'f' : 'b'}`,
+        [leg, top - thickness, leg],
+        [desk.centre.x + sx * legInsetX, (top - thickness) / 2, desk.centre.z + sz * legInsetZ],
+        wood,
+      );
+    }
+  }
+  const apron = ROOM_DIMS.deskApron;
+  const apronY = top - thickness - apron / 2;
+  b.box('desk-apron-front', [half.x * 2 - leg * 2, apron, 0.05], [desk.centre.x, apronY, desk.centre.z + half.z - 0.06], wood);
+  b.box('desk-apron-back', [half.x * 2 - leg * 2, apron, 0.05], [desk.centre.x, apronY, desk.centre.z - half.z + 0.06], wood);
+  b.box('desk-apron-left', [0.05, apron, half.z * 2 - 0.16], [desk.centre.x - half.x + 0.07, apronY, desk.centre.z], wood);
+
+  b.group.name = 'desk';
+  return b.group;
+}
+
+// --------------------------------------------------------------- shelves
+
+interface UnitExtent {
+  /** Inner face of the back panel, i.e. where the boards end. */
+  backX: number;
+  /** Front edge of the boards. */
+  frontX: number;
+  z0: number;
+  z1: number;
+  levels: number[];
+  top: number;
+  bays: readonly Bay[];
+  /** +1 when the unit faces -X (right wall), -1 when it faces +X (left wall). */
+  facing: 1 | -1;
+}
+
+function unitExtent(wall: 'right' | 'back'): UnitExtent {
+  const bays = BAYS.filter((bay) => bay.wall === wall);
+  const levels = [...new Set(bays.map((bay) => bay.level))].sort((a, b) => a - b);
+  const zStarts = bays.map((bay) => bay.z0);
+  const z0 = Math.min(...zStarts) - 0.13;
+  const z1 = Math.max(...zStarts) + ROW_LEN + 0.11;
+  const depth = ROOM_DIMS.boardDepth;
+  // Boards sit 0.02 m off the slot centre, toward the wall (`probe.ts` board
+  // placement), so the carcass is derived from the same offset.
+  const boardCentre = bays[0].x + (wall === 'right' ? -0.02 : 0.02);
+  const backX = wall === 'right' ? boardCentre + depth / 2 : boardCentre - depth / 2;
+  const frontX = wall === 'right' ? boardCentre - depth / 2 : boardCentre + depth / 2;
+  const topLevel = levels[levels.length - 1];
+  return {
+    backX,
+    frontX,
+    z0,
+    z1,
+    levels,
+    top: topLevel + BOARD_TOP + 0.32,
+    bays,
+    facing: wall === 'right' ? 1 : -1,
+  };
+}
+
+/** The 66 bay boards, one instance per bay, exactly where the rows expect them. */
+export function buildShelfBoards(): THREE.InstancedMesh {
+  const geometry = new THREE.BoxGeometry(ROOM_DIMS.boardDepth, BOARD_TOP, ROW_LEN + 0.1);
+  const boards = new THREE.InstancedMesh(geometry, toonMaterial({ color: ROOM_COLOURS.shelf }), BAYS.length);
+  boards.name = 'shelf-boards';
+  const matrix = new THREE.Matrix4();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3(1, 1, 1);
+  BAYS.forEach((bay, index) => {
+    const intoRoom = bay.wall === 'right' ? 1 : -1;
+    matrix.compose(
+      new THREE.Vector3(
+        bay.x - intoRoom * 0.02,
+        bay.y - TAPE_W / 2 - BOARD_TOP / 2,
+        bay.z0 + ((SLOTS_PER_ROW - 1) * SLOT_PITCH) / 2,
+      ),
+      quaternion,
+      scale,
+    );
+    boards.setMatrixAt(index, matrix);
+  });
+  boards.instanceMatrix.needsUpdate = true;
+  return boards;
+}
+
+/** The carcass around the boards: back panel, sides, dividers, top rail, plinth. */
+export function buildShelves(): { group: THREE.Group; surfaces: Map<string, THREE.Box3> } {
+  const b = new Builder();
+  const surfaces = new Map<string, THREE.Box3>();
+  const wood = toonMaterial({ color: ROOM_COLOURS.shelf });
+  const back = toonMaterial({ color: ROOM_COLOURS.shelfBack });
+  const { shelfPanel, shelfBack, dividerThickness, dividerSetback } = ROOM_DIMS;
+
+  for (const wall of ['right', 'back'] as const) {
+    const unit = unitExtent(wall);
+    const length = unit.z1 - unit.z0;
+    const centreZ = (unit.z0 + unit.z1) / 2;
+    const depth = Math.abs(unit.frontX - unit.backX);
+    const centreX = (unit.frontX + unit.backX) / 2;
+    const tag = wall === 'right' ? 'right' : 'left';
+
+    // Back panel: on the wall side of the boards.
+    const backCentreX = unit.backX + (wall === 'right' ? shelfBack / 2 : -shelfBack / 2);
+    b.box(`shelf-${tag}-back`, [shelfBack, unit.top, length], [backCentreX, unit.top / 2, centreZ], back);
+
+    // Side panels at both ends.
+    for (const [label, z] of [['near', unit.z0], ['far', unit.z1]] as const) {
+      b.box(`shelf-${tag}-side-${label}`, [depth, unit.top, shelfPanel], [centreX, unit.top / 2, z], wood);
+    }
+
+    // Dividers between windows, set back from the board's front edge so a row
+    // tag at the start of a row cannot be hidden behind one.
+    const windows = [...new Set(unit.bays.map((bay) => bay.window))].sort((a, b) => a - b);
+    for (let i = 0; i < windows.length - 1; i += 1) {
+      const gapStart = windows[i] + ROW_LEN;
+      const gapEnd = windows[i + 1];
+      if (gapEnd - gapStart < dividerThickness * 2) continue;
+      const z = (gapStart + gapEnd) / 2;
+      const dividerDepth = depth - dividerSetback;
+      const dividerX = unit.backX + (wall === 'right' ? -dividerDepth / 2 : dividerDepth / 2);
+      b.box(`shelf-${tag}-divider-${i}`, [dividerDepth, unit.top, dividerThickness], [dividerX, unit.top / 2, z], wood);
+    }
+
+    // Top rail and plinth.
+    b.box(`shelf-${tag}-top`, [depth + 0.04, 0.07, length + 0.06], [centreX, unit.top + 0.035, centreZ], wood);
+    b.box(`shelf-${tag}-plinth`, [depth, unit.levels[0], length], [centreX, unit.levels[0] / 2, centreZ], wood);
+
+    surfaces.set(
+      `shelf-${tag}-top`,
+      new THREE.Box3(
+        new THREE.Vector3(centreX - depth / 2, unit.top + 0.07, centreZ - length / 2),
+        new THREE.Vector3(centreX + depth / 2, unit.top + 0.07, centreZ + length / 2),
+      ),
+    );
+  }
+
+  b.group.name = 'shelves';
+  return { group: b.group, surfaces };
+}
+
+/** Row tag plane: the approved 2.4:1 strip, centred on the row start. */
+export const ROW_TAG = { width: 0.15, height: 0.0625 } as const;
+
+/** Row labels: cream chip with the group's colour and printed symbol, one per row. */
+export function buildRowLabels(atlas: THREE.Texture): THREE.InstancedMesh {
+  const geometry = new THREE.PlaneGeometry(ROW_TAG.width, ROW_TAG.height);
+  const labels = new THREE.InstancedMesh(geometry, labelMaterial(atlas), ROWS.length);
+  labels.name = 'row-labels';
+  const matrix = new THREE.Matrix4();
+  const quaternion = new THREE.Quaternion();
+  const scale = new THREE.Vector3(1, 1, 1);
+  const offsets = new Float32Array(ROWS.length * 2);
+  ROWS.forEach((row: Row, index: number) => {
+    const intoRoom = row.wall === 'right' ? -1 : 1;
+    matrix.compose(
+      new THREE.Vector3(row.x, row.y, row.z0 + (ROW_LEN - ROW_TAG.width) / 2),
+      quaternion.setFromEuler(new THREE.Euler(0, (intoRoom * Math.PI) / 2, 0)),
+      scale,
+    );
+    labels.setMatrixAt(index, matrix);
+    offsets.set(labelCellOffset(row.group), index * 2);
+  });
+  labels.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(offsets, 2));
+  labels.instanceMatrix.needsUpdate = true;
+  return labels;
+}
+
+// --------------------------------------------------------------- bench
+
+/** Repair bench: top, legs, apron, cutting mat and the return spot. */
+export function buildBench(): { group: THREE.Group; surfaces: Map<string, THREE.Box3> } {
+  const b = new Builder();
+  const surfaces = new Map<string, THREE.Box3>();
+  const { matThickness, benchTopThickness, deskLeg } = ROOM_DIMS;
+
+  // The mat's top is the declared bench anchor (`interaction.gd:16-17`).
+  const matTop = 0.885;
+  const matCentre: [number, number, number] = [2.75, matTop - matThickness / 2, 1.75];
+  const benchTop = matTop - matThickness;
+  const benchCentreX = matCentre[0];
+  const benchCentreZ = matCentre[2];
+  const benchHalfX = 0.95;
+  const benchHalfZ = 0.425;
+
+  const grain = woodGrainTexture(ROOM_COLOURS.wood, ROOM_COLOURS.woodGrain, 19);
+  grain.repeat.set(2.4, 1.2);
+  b.textures.push(grain);
+  const wood = texturedToon(grain, '#ffffff');
+
+  b.box('bench-top', [benchHalfX * 2, benchTopThickness, benchHalfZ * 2], [benchCentreX, benchTop - benchTopThickness / 2, benchCentreZ], wood);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      b.box(
+        `bench-leg-${sx > 0 ? 'r' : 'l'}${sz > 0 ? 'f' : 'b'}`,
+        [deskLeg, benchTop - benchTopThickness, deskLeg],
+        [benchCentreX + sx * (benchHalfX - 0.09), (benchTop - benchTopThickness) / 2, benchCentreZ + sz * (benchHalfZ - 0.09)],
+        wood,
+      );
+    }
+  }
+  b.box('bench-apron', [benchHalfX * 2 - 0.2, 0.06, 0.05], [benchCentreX, benchTop - benchTopThickness - 0.03, benchCentreZ - benchHalfZ + 0.05], wood);
+
+  const matMaterial = toonMaterial({ color: ROOM_COLOURS.mat });
+  b.box('bench-mat', [0.36, matThickness, 0.28], matCentre, matMaterial);
+
+  // Return spot: a cream pad with a drawn chevron, where a repaired tape goes
+  // back to its row. Flat, 2 mm proud of the mat, no ink of its own.
+  const returnSpot: [number, number, number] = [matCentre[0] + 0.22, matTop + 0.002, matCentre[2] + 0.1];
+  const padMaterial = toonMaterial({ color: ROOM_COLOURS.cream });
+  b.box('bench-return-spot', [0.1, 0.004, 0.072], [returnSpot[0], matTop + 0.002, returnSpot[2]], padMaterial);
+  const chevron = toonMaterial({ color: ROOM_COLOURS.dark });
+  b.box('bench-return-chevron-a', [0.04, 0.001, 0.006], [returnSpot[0] - 0.008, matTop + 0.0045, returnSpot[2] + 0.008], chevron, [0, Math.PI / 4, 0]);
+  b.box('bench-return-chevron-b', [0.04, 0.001, 0.006], [returnSpot[0] + 0.008, matTop + 0.0045, returnSpot[2] + 0.008], chevron, [0, -Math.PI / 4, 0]);
+
+  surfaces.set(
+    'bench-mat',
+    new THREE.Box3(
+      new THREE.Vector3(matCentre[0] - 0.18, 0, matCentre[2] - 0.14),
+      new THREE.Vector3(matCentre[0] + 0.18, matTop, matCentre[2] + 0.14),
+    ),
+  );
+
+  b.group.name = 'bench';
+  return { group: b.group, surfaces };
+}
+
+// --------------------------------------------------------------- props
+
+function plant(
+  b: Builder,
+  id: string,
+  at: readonly [number, number, number],
+  seed: number,
+  height = 0.42,
+): THREE.Group {
+  const group = new THREE.Group();
+  group.name = id;
+  group.position.set(at[0], at[1], at[2]);
+  b.group.add(group);
+  const potMaterial = toonMaterial({ color: ROOM_COLOURS.terracotta });
+  const leafMaterial = toonMaterial({ color: ROOM_COLOURS.leaf });
+  const leafDeep = toonMaterial({ color: ROOM_COLOURS.leafDeep });
+  b.cone(`${id}-pot`, 0.13, 0.1, 0.17, [0, 0.085, 0], potMaterial, [0, 0, 0], group);
+  const rng = new Rng(seed);
+  for (let i = 0; i < 9; i += 1) {
+    const angle = rng.range(0, Math.PI * 2);
+    const tilt = rng.range(0.25, 0.9);
+    const length = height * rng.range(0.55, 1);
+    const leaf = b.box(
+      `${id}-leaf-${i}`,
+      [0.02, length, 0.075],
+      [Math.cos(angle) * 0.05, 0.16 + length * 0.35, Math.sin(angle) * 0.05],
+      i % 3 === 0 ? leafDeep : leafMaterial,
+      [tilt * Math.sin(angle), rng.range(0, Math.PI), tilt * Math.cos(angle)],
+      group,
+    );
+    leaf.name = `${id}-leaf-${i}`;
+  }
+  return group;
+}
+
+/** The twelve props. Every one declares the surface it stands on or mounts to. */
+export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Group; props: PropRecord[] } {
+  const b = new Builder();
+  const props: PropRecord[] = [];
+  const record = (
+    id: string,
+    kind: string,
+    mount: PropMount,
+    surfaceId: string,
+    object: THREE.Object3D,
+    contact: THREE.Vector3,
+    note: string,
+  ): void => {
+    props.push({ id, kind, mount, surfaceId, object, contact, note });
+  };
+
+  const desk = surface('desk');
+  const deskTop = desk.centre.y;
+  const woodMaterial = toonMaterial({ color: ROOM_COLOURS.wood });
+  const metal = toonMaterial({ color: ROOM_COLOURS.metal });
+  const dark = toonMaterial({ color: ROOM_COLOURS.dark });
+  const cream = toonMaterial({ color: ROOM_COLOURS.cream });
+
+  // 1. Desk lamp, back-left corner of the desk.
+  {
+    const group = new THREE.Group();
+    group.name = 'desk-lamp';
+    const x = desk.centre.x - desk.half.x + 0.24;
+    const z = desk.centre.z - desk.half.z + 0.2;
+    group.position.set(x, deskTop, z);
+    b.group.add(group);
+    b.cylinder('desk-lamp-base', 0.085, 0.022, [0, 0.011, 0], dark, [0, 0, 0], group);
+    b.cylinder('desk-lamp-stem', 0.012, 0.34, [0, 0.19, 0], dark, [0, 0, 0], group, 12);
+    b.cone('desk-lamp-shade', 0.055, 0.13, 0.11, [0.045, 0.37, 0], metal, [0, 0, -0.35], group);
+    b.plane('desk-lamp-bulb', [0.09, 0.09], [0.045, 0.335, 0], cream, [-Math.PI / 2, 0, 0], group);
+    record('desk-lamp', 'lamp', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'metal shade, dark stem, 0.37 m tall');
+  }
+
+  // 2-3. Two potted plants on the floor.
+  {
+    const left: [number, number, number] = [-ROOM.halfX + 0.42, 0, ROOM.halfZ - 0.95];
+    const group = plant(b, 'plant-left', left, 31, 0.46);
+    record('plant-left', 'plant', 'surface', 'floor', group, new THREE.Vector3(left[0], 0, left[2]), 'terracotta pot, nine leaves');
+
+    const right: [number, number, number] = [ROOM.halfX - 0.45, 0, -ROOM.halfZ + 0.55];
+    const group2 = plant(b, 'plant-right', right, 37, 0.4);
+    record('plant-right', 'plant', 'surface', 'floor', group2, new THREE.Vector3(right[0], 0, right[2]), 'terracotta pot, nine leaves');
+  }
+
+  // 4. Hanging plant from the ceiling.
+  {
+    const group = new THREE.Group();
+    group.name = 'hanging-plant';
+    const x = 0.55;
+    const z = -0.35;
+    group.position.set(x, ROOM.height, z);
+    b.group.add(group);
+    const cordMaterial = dark;
+    for (let i = 0; i < 3; i += 1) {
+      const angle = (i / 3) * Math.PI * 2;
+      b.cylinder(
+        `hanging-plant-cord-${i}`,
+        0.004,
+        0.62,
+        [Math.cos(angle) * 0.09, -0.31, Math.sin(angle) * 0.09],
+        cordMaterial,
+        [Math.cos(angle) * 0.16, 0, Math.sin(angle) * 0.16],
+        group,
+        6,
+      );
+    }
+    const potMaterial = toonMaterial({ color: ROOM_COLOURS.terracotta });
+    b.cone('hanging-plant-pot', 0.11, 0.085, 0.16, [0, -0.7, 0], potMaterial, [Math.PI, 0, 0], group);
+    const rng = new Rng(41);
+    const leafMaterial = toonMaterial({ color: ROOM_COLOURS.leaf });
+    for (let i = 0; i < 7; i += 1) {
+      const angle = rng.range(0, Math.PI * 2);
+      b.box(
+        `hanging-plant-leaf-${i}`,
+        [0.018, 0.22, 0.06],
+        [Math.cos(angle) * 0.08, -0.78 - rng.range(0, 0.1), Math.sin(angle) * 0.08],
+        leafMaterial,
+        [rng.range(-0.5, 0.5), rng.range(0, Math.PI), rng.range(-0.5, 0.5)],
+        group,
+      );
+    }
+    record('hanging-plant', 'plant', 'ceiling', 'ceiling', group, new THREE.Vector3(x, ROOM.height, z), 'three cords, pot at 2.5 m');
+  }
+
+  // 5. Boombox on the right shelf unit's top.
+  {
+    const shelfTop = surfaces.get('shelf-right-top');
+    if (!shelfTop) throw new Error('shelf-right-top surface missing');
+    const y = shelfTop.max.y;
+    const x = (shelfTop.min.x + shelfTop.max.x) / 2;
+    const z = 0.4;
+    const group = new THREE.Group();
+    group.name = 'boombox';
+    group.position.set(x, y, z);
+    b.group.add(group);
+    const shell = toonMaterial({ color: '#8f8a7e' });
+    b.box('boombox-body', [0.24, 0.11, 0.34], [0, 0.055, 0], shell, [0, 0, 0], group);
+    b.cylinder('boombox-speaker-left', 0.05, 0.012, [-0.06, 0.055, -0.171], dark, [Math.PI / 2, 0, 0], group);
+    b.cylinder('boombox-speaker-right', 0.05, 0.012, [-0.06, 0.055, 0.171], dark, [Math.PI / 2, 0, 0], group);
+    b.box('boombox-deck', [0.1, 0.05, 0.12], [0.05, 0.055, 0], cream, [0, 0, 0], group);
+    b.cylinder('boombox-handle', 0.008, 0.2, [0.0, 0.13, 0], metal, [0, 0, Math.PI / 2], group, 8);
+    record('boombox', 'boombox', 'surface', 'shelf-right-top', group, new THREE.Vector3(x, y, z), 'grey shell, two drivers, cream deck');
+  }
+
+  // 6. Wall clock on the back wall, right of the window.
+  {
+    const x = 0.95;
+    const y = 2.58;
+    const z = -ROOM.halfZ + 0.03;
+    const group = new THREE.Group();
+    group.name = 'wall-clock';
+    group.position.set(x, y, z);
+    b.group.add(group);
+    b.cylinder('wall-clock-body', 0.17, 0.05, [0, 0, 0], woodMaterial, [Math.PI / 2, 0, 0], group);
+    b.cylinder('wall-clock-face', 0.145, 0.006, [0, 0, 0.028], cream, [Math.PI / 2, 0, 0], group);
+    b.box('wall-clock-hand-hour', [0.012, 0.06, 0.004], [0, 0.026, 0.034], dark, [0, 0, 0], group);
+    b.box('wall-clock-hand-minute', [0.008, 0.09, 0.004], [0.034, 0.006, 0.034], dark, [0, 0, Math.PI / 2], group);
+    record('wall-clock', 'clock', 'wall-back', 'wall-back', group, new THREE.Vector3(x, y, -ROOM.halfZ), '0.34 m dial, cream face');
+  }
+
+  // 7-9. Three posters: two on the back wall left of the window, one on the right wall.
+  {
+    const posters: { id: string; size: [number, number]; at: [number, number, number]; rotY: number; note: string }[] = [
+      { id: 'poster-saturn', size: [0.5, 0.64], at: [-2.85, 2.28, -ROOM.halfZ + 0.012], rotY: 0, note: 'ringed planet, drawn disc + ring' },
+      { id: 'poster-stripes', size: [0.46, 0.6], at: [-2.85, 1.56, -ROOM.halfZ + 0.012], rotY: 0, note: 'retro stripes, five bars' },
+      { id: 'poster-sunset', size: [0.52, 0.68], at: [ROOM.halfX - 0.012, 2.52, -0.9], rotY: -Math.PI / 2, note: 'sunset cassette, disc + cassette body' },
+    ];
+    const paper = toonMaterial({ color: ROOM_COLOURS.cream });
+    const inkShapes = toonMaterial({ color: ROOM_COLOURS.dark });
+    const accent = toonMaterial({ color: '#b25449' });
+    const accentTwo = toonMaterial({ color: '#4f8a86' });
+    for (const poster of posters) {
+      const group = new THREE.Group();
+      group.name = poster.id;
+      group.position.set(poster.at[0], poster.at[1], poster.at[2]);
+      group.rotation.y = poster.rotY;
+      b.group.add(group);
+      b.plane(`${poster.id}-paper`, poster.size, [0, 0, 0], paper, [0, 0, 0], group);
+      const [w, h] = poster.size;
+      if (poster.id === 'poster-saturn') {
+        b.cylinder(`${poster.id}-disc`, h * 0.24, 0.004, [0, h * 0.08, 0.004], accent, [Math.PI / 2, 0, 0], group, 24);
+        // The ring is a flattened torus, tilted: a bar through a disc reads as
+        // a lollipop, which is what the first pass drew.
+        const ring = b.torus(`${poster.id}-ring`, h * 0.36, 0.006, [0, h * 0.08, 0.006], inkShapes, [0, 0, -0.32], group);
+        ring.scale.set(1, 0.32, 1);
+        b.box(`${poster.id}-bar`, [w * 0.44, 0.008, 0.004], [0, -h * 0.3, 0.004], inkShapes, [0, 0, 0], group);
+      } else if (poster.id === 'poster-stripes') {
+        for (let i = 0; i < 5; i += 1) {
+          b.box(
+            `${poster.id}-stripe-${i}`,
+            [w * 0.72, h * 0.09, 0.004],
+            [0, h * 0.28 - i * h * 0.14, 0.004],
+            i % 2 === 0 ? accentTwo : accent,
+            [0, 0, 0],
+            group,
+          );
+        }
+      } else {
+        b.cylinder(`${poster.id}-sun`, h * 0.2, 0.004, [0, h * 0.22, 0.004], accent, [Math.PI / 2, 0, 0], group, 20);
+        b.box(`${poster.id}-cassette`, [w * 0.6, h * 0.3, 0.005], [0, -h * 0.18, 0.005], inkShapes, [0, 0, 0], group);
+        b.box(`${poster.id}-label`, [w * 0.36, h * 0.12, 0.003], [0, -h * 0.14, 0.008], paper, [0, 0, 0], group);
+      }
+      const onBackWall = poster.rotY === 0;
+      const contact = onBackWall
+        ? new THREE.Vector3(poster.at[0], poster.at[1], -ROOM.halfZ)
+        : new THREE.Vector3(ROOM.halfX, poster.at[1], poster.at[2]);
+      record(poster.id, 'poster', onBackWall ? 'wall-back' : 'wall-right', onBackWall ? 'wall-back' : 'wall-right', group, contact, poster.note);
+    }
+  }
+
+  // 10-11. Two stacked books on the desk.
+  {
+    const baseX = desk.centre.x + desk.half.x - 0.42;
+    const baseZ = desk.centre.z - desk.half.z + 0.26;
+    const bookColours = ['#8a6244', '#4f8a86'];
+    let y = deskTop;
+    for (let i = 0; i < 2; i += 1) {
+      const thickness = i === 0 ? 0.045 : 0.038;
+      const id = i === 0 ? 'book-lower' : 'book-upper';
+      const group = new THREE.Group();
+      group.name = id;
+      group.position.set(baseX, y, baseZ);
+      group.rotation.y = i === 0 ? 0.12 : -0.08;
+      b.group.add(group);
+      const cover = toonMaterial({ color: bookColours[i] });
+      const pages = toonMaterial({ color: ROOM_COLOURS.cream });
+      // Cover, then the page block inset from it on three sides, so the book has
+      // a board and a text block instead of being one coloured slab.
+      b.box(`${id}-cover`, [0.195, thickness, 0.14], [0, thickness / 2, 0], cover, [0, 0, 0], group);
+      b.box(`${id}-pages`, [0.183, thickness * 0.74, 0.128], [0.006, thickness / 2, 0], pages, [0, 0, 0], group);
+      b.box(`${id}-spine`, [0.012, thickness * 1.02, 0.142], [-0.098, thickness / 2, 0], cover, [0, 0, 0], group);
+      record(
+        id,
+        'book',
+        i === 0 ? 'surface' : 'stack',
+        i === 0 ? 'desk' : 'book-lower',
+        group,
+        new THREE.Vector3(baseX, y, baseZ),
+        i === 0 ? 'bottom of a two-book stack' : 'rests on the lower book',
+      );
+      y += thickness;
+    }
+  }
+
+  // 12. Mug on the desk.
+  {
+    const x = desk.centre.x - desk.half.x + 0.45;
+    const z = desk.centre.z + desk.half.z - 0.22;
+    const group = new THREE.Group();
+    group.name = 'mug';
+    group.position.set(x, deskTop, z);
+    b.group.add(group);
+    b.cylinder('mug-body', 0.042, 0.095, [0, 0.0475, 0], cream, [0, 0, 0], group);
+    b.cylinder('mug-handle', 0.03, 0.012, [0.045, 0.055, 0], cream, [0, 0, Math.PI / 2], group, 12);
+    record('mug', 'mug', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'cream ceramic, 0.095 m tall');
+  }
+
+  b.group.name = 'props';
+  return { group: b.group, props };
+}
+
+// --------------------------------------------------------------- assembly
+
+/**
+ * Build the whole room and return it with the props and surfaces the tests and
+ * the debug surface read. The caller adds `group` to its scene.
+ */
+export function buildRoomScene(options: RoomOptions & { atlas?: THREE.Texture } = {}): RoomBuild {
+  const group = new THREE.Group();
+  group.name = 'room';
+
+  const shell = buildRoom(options);
+  const desk = buildDesk();
+  const shelves = buildShelves();
+  const bench = buildBench();
+
+  group.add(shell, desk, shelves.group, bench.group);
+
+  const surfaces = new Map<string, THREE.Box3>(shelves.surfaces);
+  // The floor slab's top is a surface in its own right: props stand on it.
+  surfaces.set(
+    'floor',
+    new THREE.Box3(new THREE.Vector3(-ROOM.halfX, 0, -ROOM.halfZ), new THREE.Vector3(ROOM.halfX, 0, ROOM.halfZ)),
+  );
+  for (const [id, box] of bench.surfaces) surfaces.set(id, box);
+  // The desk's own surface box, derived from the layout, for prop contacts.
+  const deskSurface = surface('desk');
+  surfaces.set(
+    'desk',
+    new THREE.Box3(
+      new THREE.Vector3(deskSurface.centre.x - deskSurface.half.x, 0, deskSurface.centre.z - deskSurface.half.z),
+      new THREE.Vector3(deskSurface.centre.x + deskSurface.half.x, deskSurface.centre.y, deskSurface.centre.z + deskSurface.half.z),
+    ),
+  );
+
+  const propsBuilt = buildProps(surfaces);
+  const props = propsBuilt.props;
+  const propGroup = propsBuilt.group;
+  group.add(propGroup);
+
+  const boards = buildShelfBoards();
+  group.add(boards);
+
+  const labels = options.atlas ? buildRowLabels(options.atlas) : null;
+  if (labels) group.add(labels);
+
+  const disposables = [shell, desk, shelves.group, bench.group, propGroup];
+
+  return {
+    group,
+    props,
+    surfaces,
+    labels,
+    dispose: () => {
+      for (const root of disposables) {
+        root.traverse((node) => {
+          const mesh = node as THREE.Mesh;
+          if (mesh.geometry) mesh.geometry.dispose();
+          const material = mesh.material;
+          if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+          else if (material) material.dispose();
+        });
+      }
+      boards.geometry.dispose();
+      (boards.material as THREE.Material).dispose();
+      labels?.geometry.dispose();
+      if (labels) (labels.material as THREE.Material).dispose();
+    },
+  };
+}
+
+/** Rows whose channel a prop must never enter (decor never blocks play). */
+export function rowChannels(): { row: Row; box: THREE.Box3 }[] {
+  return ROWS.map((row) => {
+    const channel = rowChannel(row);
+    return {
+      row,
+      box: new THREE.Box3(
+        new THREE.Vector3(channel.min.x, channel.min.y, channel.min.z),
+        new THREE.Vector3(channel.max.x, channel.max.y, channel.max.z),
+      ),
+    };
+  });
+}
