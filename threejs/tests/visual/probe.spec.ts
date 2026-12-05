@@ -278,19 +278,32 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
   expect(sceneShells.shells, `shells assigned to tape instances: ${JSON.stringify(sceneShells.shells)}`).toHaveLength(8);
 
   // Context, not a gate: how many of those shells are actually visible on a lit
-  // face at the approved cameras. Plum and mauve sit buried in the desk stack
-  // at `02_pile`/`05_macro` and sub-pixel at `01_room`, so this is reported
-  // rather than asserted; the assertion above is the one that can be proven.
+  // face at the approved cameras, and how far apart they render. Sampled per
+  // camera and compared only within a camera: two shells read under different
+  // lights are not comparable, and merging them across cameras is what let the
+  // table report cherry and honey 2.74 apart while they were sampled in two
+  // different lights.
   const tapeSamples = await page.evaluate(() => {
     const probe = (window as unknown as { __probe: Probe }).__probe;
-    const merged = new Map<string, ReturnType<Probe['tapeSample']>[number]>();
+    const out: Record<string, ReturnType<Probe['tapeSample']>> = {};
     for (const camera of ['02_pile', '05_macro', '01_room', '04_shelf']) {
-      for (const sample of probe.tapeSample(camera)) {
-        if (!merged.has(sample.shell)) merged.set(sample.shell, sample);
+      out[camera] = probe.tapeSample(camera);
+    }
+    return out;
+  });
+
+  const closestTapePair = (() => {
+    let best = { camera: '', a: '', b: '', delta: Number.POSITIVE_INFINITY };
+    for (const [camera, samples] of Object.entries(tapeSamples)) {
+      for (let i = 0; i < samples.length; i += 1) {
+        for (let j = i + 1; j < samples.length; j += 1) {
+          const delta = deltaE2000(samples[i].rgb, samples[j].rgb);
+          if (delta < best.delta) best = { camera, a: samples[i].shell, b: samples[j].shell, delta };
+        }
       }
     }
-    return [...merged.values()];
-  });
+    return best;
+  })();
 
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
   const dir = path.resolve(`tests/visual/shots/t1.2/${viewport.width}x${viewport.height}`);
@@ -321,6 +334,7 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     gradeOnly: { inkExactPixels: gradeOnly.stats.inkExactPixels, artPixels: gradeOnly.art.count, cherry: cherry.rgb },
     legibility,
     tapeSamples,
+    closestTapePair,
     errors,
   };
   fs.writeFileSync(path.join(dir, 'measurements.json'), JSON.stringify(measurements, null, 2));

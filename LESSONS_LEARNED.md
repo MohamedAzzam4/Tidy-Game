@@ -200,3 +200,21 @@ repeat.
     config-derived surface fails the test.
     Measured 2026-12-05 (T1.5, 1280x800): 530 boxes, worst box-centre drift
     from the instance matrix 0.0000 mm at print precision (gate 0.1 mm).
+
+20. **A colour table that merges samples across cameras invents collisions.**
+    Symptom: the probe's per-shell tape table reported cherry and honey 2.74 dE
+    apart, which read as "two gameplay shells render the same". Carried for two
+    checkpoints as "suspect attribution".
+    Root cause, in two parts. The table kept the first sample per shell across
+    four cameras, so two shells could be compared under two different lights;
+    and the visibility ray tested only the tape mesh, so a sample could sit on
+    the tag mesh, which is cream paper on the same face. Measured after the fix
+    (2026-12-05, T1.7): the samples were on the right instances all along -
+    cherry is instance 63 in both desk cameras - but the desk's warm key over
+    the orange probe tabletop renders cherry (207,116,45) there while the same
+    instance renders (150,39,27) at `04_shelf`. The collision is the desk
+    light, not the palette and not the sampling.
+    Prevention: `tapeSample()` records the instance index and requires the tape
+    to be the first hit across *both* instanced meshes; the table is reported
+    per camera and compared only within a camera, with the closest pair and its
+    camera named. Context numbers get the same provenance as gates.

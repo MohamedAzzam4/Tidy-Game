@@ -45,6 +45,8 @@ export interface TapeSample {
   rgb: [number, number, number];
   pxHeight: number;
   flatness: number;
+  /** Instance index the sample came from, so a wrong sample is traceable. */
+  instance: number;
 }
 
 export interface ProbeHandle {
@@ -407,11 +409,16 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       // A tape's centre sits behind whatever tape is stacked above it, so the
       // projected point is not proof that this tape is the one on screen. Cast
       // through that point and keep the sample only when this instance is the
-      // first thing the ray hits: otherwise the colour belongs to a neighbour
-      // and the per-shell table would be quietly wrong.
+      // first thing the ray hits.
+      //
+      // The tags are a *separate* instanced mesh standing on the same face, so
+      // testing `tapes` alone lets the ray pass while the pixel under the sample
+      // is cream label paper: the sample then reports paper, not shell, and two
+      // shells read from paper land within a few dE of each other. Test both
+      // meshes and require this tape to be in front.
       raycaster.setFromCamera(new THREE.Vector2(at.x, at.y), camera);
-      const hit = raycaster.intersectObject(tapes, false)[0];
-      if (!hit || hit.instanceId !== i) continue;
+      const hit = raycaster.intersectObjects([tapes, tags], false)[0];
+      if (!hit || hit.object !== tapes || hit.instanceId !== i) continue;
       const previous = best.get(shell);
       if (previous && previous.pxHeight >= pxHeight) continue;
       best.set(shell, {
@@ -421,6 +428,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
         rgb: [Math.round(sum[0] / 9), Math.round(sum[1] / 9), Math.round(sum[2] / 9)] as [number, number, number],
         pxHeight: Math.round(pxHeight * 10) / 10,
         flatness,
+        instance: i,
       });
     }
     return [...best.values()];
