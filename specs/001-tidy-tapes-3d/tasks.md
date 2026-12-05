@@ -343,8 +343,17 @@ overall count moves from 28 to 29.
   body and the cabinet keeps the body; the cabinet is the fuller of the two.
   No third sound was invented to match a name. Still to do: the row ripple
   (0.045 s stagger, +0.022 m lift, 0.09 up / 0.12 down, `tape_manager.gd:242-245`),
-  reduced-motion variants, and `tests/e2e/rowcomplete.spec.ts` (T-ROWCOMPLETE,
-  T-MILESTONE).
+  reduced-motion variants, and the T-ROWCOMPLETE half of
+  `tests/e2e/rowcomplete.spec.ts`. The ripple itself is built
+  (`src/game/ripple.ts`, pure function of time, unit-tested at exact times:
+  0.045 s stagger, +0.022 m, 0.09 up / 0.12 down, a row of eight lasting
+  0.525 s) and wired into the page with a reduced-motion skip; T-MILESTONE
+  passes through the page. **T-ROWCOMPLETE is blocked on a real finding, not on
+  the ripple**: `isLoaded` refuses a tape with another resting on it, so only
+  the top one to five tapes of the pile can be picked at any moment, and at
+  seed 1 those do not line up with any single row's group, so the page cannot
+  complete a row by dragging. That is a finding about the pile's reachability
+  for the next run.
 - **First cabinet ripple (from T2.1, 2026-12-05)**: a right-wall cabinet block
   can cross a shelf level boundary - blocks are four consecutive bays in shelf
   order and the right wall has seven windows per level (see the T2.1 row and

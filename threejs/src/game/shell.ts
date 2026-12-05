@@ -12,6 +12,7 @@ import { installHud } from '../three/hud';
 import { applyPreset } from '../three/cameras';
 import { installDebug } from '../three/debug';
 import { ROWS, SLOTS_PER_ROW, slotWorld } from '../three/layout';
+import { rippleDuration, rippleOffset } from './ripple';
 import { createSfx } from '../audio/sfx';
 
 /**
@@ -57,6 +58,8 @@ export interface Shell {
   trayLoad(id: number): 'loaded' | 'full' | 'already' | 'refused';
   /** Start a drag on a tape sitting in the tray. */
   trayDragOut(slot: number, x: number, y: number): boolean;
+  /** The row ripple's state, for a test that must see it start and stop. */
+  ripple(): { active: boolean; row: number | null };
   dispose(): void;
 }
 
@@ -117,6 +120,37 @@ export function bootGame(options: ShellOptions): Shell {
   const setCamera = (name: string): void => applyPreset(camera, name);
   setCamera('01_room');
 
+  /**
+   * T2.6: the row ripple. One at a time, slot order, and only when the player
+   * has not asked for reduced motion. The model owns "this row completed"; this
+   * is only how the page shows it.
+   */
+  let ripple: { row: number; startMs: number } | null = null;
+  const reducedMotion = (): boolean =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const advanceRipple = (nowMs: number): void => {
+    if (ripple === null) return;
+    const view = model.board().rows[ripple.row];
+    const row = ROWS[ripple.row];
+    const elapsed = nowMs - ripple.startMs;
+    if (view && row) {
+      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
+        const id = view.slots[slot];
+        if (id === null || id === undefined) continue;
+        const world = slotWorld(row, slot);
+        const lift = rippleOffset(elapsed, slot);
+        pools.writeMatrix(id, poseFor('seated', { x: world.x, y: world.y + lift, z: world.z }));
+      }
+    }
+    if (elapsed >= rippleDuration(SLOTS_PER_ROW)) {
+      ripple = null;
+      for (const id of view?.slots ?? []) if (id !== null) syncInstance(id);
+    }
+  };
+
   const slotFree = (row: number, slot: number, from: { row: number; slot: number } | null): boolean => {
     if (from !== null && from.row === row && from.slot === slot) return true;
     const view = model.board().rows[row];
@@ -156,6 +190,7 @@ export function bootGame(options: ShellOptions): Shell {
       for (const kind of outcome.milestones) {
         hud.milestone(kind);
         sfx.play(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : 'cabinet');
+        if (kind === 'row' && !reducedMotion()) ripple = { row, startMs: performance.now() };
       }
       return outcome.ok;
     },
@@ -187,7 +222,9 @@ export function bootGame(options: ShellOptions): Shell {
   window.addEventListener('resize', onResize);
 
   renderer.setAnimationLoop(() => {
-    interaction.update(performance.now());
+    const now = performance.now();
+    interaction.update(now);
+    advanceRipple(now);
     ink.render(scene, camera, tapeScene);
   });
 
@@ -234,6 +271,7 @@ export function bootGame(options: ShellOptions): Shell {
     tray: () => interaction.trayState(),
     trayLoad: (id) => interaction.trayLoad(id),
     trayDragOut: (slot, x, y) => interaction.trayDragOut(slot, x, y),
+    ripple: () => ({ active: ripple !== null, row: ripple?.row ?? null }),
     freeSlots: (row) => {
       const view = model.board().rows[row];
       if (!view) return [];
