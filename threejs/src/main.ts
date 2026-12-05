@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { disposeAll, registerDisposable } from './three/dispose';
+import { bootProbe } from './three/probe';
 
 /**
  * Boot the app: one renderer, one scene, one requestAnimationFrame loop.
@@ -62,7 +63,11 @@ export function boot(): void {
   };
   const onRestored = (): void => {
     disposeAll();
-    boot();
+    if (new URLSearchParams(window.location.search).has('probe')) {
+  bootProbe(document.body);
+} else {
+  boot();
+}
   };
   renderer.domElement.addEventListener('webglcontextlost', onLost);
   renderer.domElement.addEventListener('webglcontextrestored', onRestored);
@@ -78,4 +83,8 @@ export function boot(): void {
   });
 }
 
-boot();
+if (new URLSearchParams(window.location.search).has('probe')) {
+  bootProbe(document.body);
+} else {
+  boot();
+}
