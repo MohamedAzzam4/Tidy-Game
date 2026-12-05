@@ -4,6 +4,7 @@ import { applyToneMapping, createLightingRig } from './lighting';
 import { buildRoomScene } from './room';
 import { CassettePools } from './cassettes';
 import { installInteraction, type DragState, type DropResult } from './interaction';
+import { installInput, type InputState } from './input';
 import { createSfx } from '../audio/sfx';
 import { applyPreset } from './cameras';
 import { installDebug } from './debug';
@@ -84,6 +85,10 @@ export interface ProbeHandle {
   endDrag(): DropResult | null;
   cancelDrag(): void;
   drag(): DragState;
+  /** T2.4: the input matrix's current state. */
+  input(): InputState;
+  /** Rows this page has seen a spine-pull out of, in order. */
+  unfiled(): Array<{ row: number; slot: number }>;
   /** One instance matrix straight off the mesh. */
   tapeMatrix(index: number): number[];
   /** The aim ray at a pointer position, for independent geometry checks. */
@@ -278,6 +283,26 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     desk: { centre: SURFACES[0].centre, half: { x: SURFACES[0].half.x, z: SURFACES[0].half.z } },
     isSlotFree: (row, slot, from) =>
       (from !== null && from.row === row && from.slot === slot) || vacated.has(slotKey(row, slot)),
+    onUnfile: (row, slot) => unfiled.push({ row, slot }),
+    // The input layer's mode follows the drag, whichever way the drag started:
+    // a pointer or a test hook. Without this the matrix's Esc row cannot fire.
+    onDragStart: () => input.send({ type: 'click', onTape: true }),
+    onDragEnd: () => input.send({ type: 'release', target: 'none' }),
+  });
+
+  // T2.4: the input matrix, wired for what exists on this page. The drag's own
+  // pointer handling stays in `installInteraction`; the input layer owns the
+  // keys, and Esc reaches the drag through the `cancelDrag` effect.
+  const unfiled: Array<{ row: number; slot: number }> = [];
+  const input = installInput({
+    dom: renderer.domElement,
+    requestLock: () => {
+      const target = renderer.domElement as HTMLElement & { requestPointerLock?: () => void };
+      target.requestPointerLock?.();
+    },
+    onEvent: (_event, transition) => {
+      if (transition.effects.includes('cancelDrag')) interaction.cancelDrag();
+    },
   });
   // Mask scene: tapes as flat white, no tint, no shading, so `1 - mask` is a
   // clean 0/1 tape footprint for the line pass to dilate.
@@ -933,6 +958,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     endDrag: () => interaction.endDrag(),
     cancelDrag: () => interaction.cancelDrag(),
     drag: () => interaction.dragState(),
+    input: () => input.state(),
+    unfiled: () => [...unfiled],
     tapeMatrix: (index: number) => {
       const matrix = new THREE.Matrix4();
       tapes.getMatrixAt(index, matrix);

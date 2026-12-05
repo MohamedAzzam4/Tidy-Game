@@ -149,6 +149,16 @@ export interface InteractionOptions {
    */
   isSlotFree?: (row: number, slot: number, from: { row: number; slot: number } | null) => boolean;
   onDrop?: (drop: DropResult) => void;
+  /**
+   * Spine-pull: picking a shelved tape takes it out of its row. The model hears
+   * it here, at the grab, so a tape that is in the air is already loose and the
+   * row it came from can be refilled while it is held.
+   */
+  onUnfile?: (row: number, slot: number) => void;
+  /** A drag became live, so the input layer can enter `drag` mode. */
+  onDragStart?: (id: number) => void;
+  /** The drag is over as an input gesture: dropped, cancelled, or settled. */
+  onDragEnd?: () => void;
 }
 
 export interface DropResult {
@@ -188,6 +198,8 @@ export interface DragState {
   pose: number[] | null;
   /** How many settles were cut short. */
   interruptions: number;
+  /** Where the held tape came from: a row (spine-pull) or loose on a surface. */
+  grabbed: 'shelf' | 'loose' | null;
 }
 
 export interface Interaction {
@@ -269,6 +281,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     sounds,
     pose: null,
     interruptions: 0,
+    grabbed: null,
   };
 
   const play = (name: SoundName): void => {
@@ -360,6 +373,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const ray = aim(x, y);
     grab = beginGrab(ray, origin, base, origin.y);
     from = slotOf(origin, rows);
+    drag.grabbed = from === null ? 'loose' : 'shelf';
+    if (from !== null) options.onUnfile?.(from.row, from.slot);
     drag.phase = 'dragging';
     drag.tape = id;
     drag.elapsedMs = 0;
@@ -370,6 +385,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.planeY = grab.planeY;
     drag.drop = null;
     drag.pose = base.elements.slice();
+    options.onDragStart?.(id);
     return true;
   };
 
@@ -389,6 +405,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const position = new THREE.Vector3(...(drag.position ?? [0, 0, 0]));
     const drop = dropTarget(position);
     drag.drop = drop;
+    options.onDragEnd?.();
     options.onDrop?.(drop);
 
     if (drop.kind === 'return') {
@@ -438,6 +455,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
       interruptions += 1;
       drag.interruptions = interruptions;
     }
+    if (drag.tape !== null) options.onDragEnd?.();
     grab = null;
     from = null;
     drag.phase = 'idle';
