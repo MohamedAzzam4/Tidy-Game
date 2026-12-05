@@ -45,9 +45,9 @@ const surfaceTop = (id: string): number => {
 };
 
 describe('T-SPATIAL-STATIC: prop contacts', () => {
-  it('declares exactly the twelve props T1.6 lists', () => {
+  it('declares exactly the props the room is specified to have', () => {
     expect(props.map((prop) => prop.id).sort()).toEqual([...PROP_IDS].sort());
-    expect(props).toHaveLength(12);
+    expect(props).toHaveLength(14);
   });
 
   it('every prop contact sits on its declared support within 5 mm', () => {
@@ -188,24 +188,22 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
     expect(offsets.count).toBe(ROWS.length);
   });
 
-  it('keeps the locked lighting: the two plants are the only shadow casters', () => {
+  it('keeps the locked lighting: the plants are the only shadow casters', () => {
     // The room shipped with no shadow casters, because the lighting is locked.
-    // The user asked for the plant as real geometry that sits on a surface and
-    // casts a shadow, so the plant parts are the one exception. Anything else
+    // The user asked for plants as real geometry that sit on a surface and cast
+    // a shadow, so the plant parts are the one exception. Anything else
     // appearing here means something new started casting.
     const casters: string[] = [];
     scene.group.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (mesh.isMesh && mesh.castShadow) casters.push(mesh.name || '(unnamed)');
     });
-    expect(casters.sort()).toEqual([
-      'plant-left-leaves',
-      'plant-left-pot',
-      'plant-left-stems',
-      'plant-right-leaves',
-      'plant-right-pot',
-      'plant-right-stems',
-    ]);
+    const plantIds = props.filter((prop) => prop.kind === 'plant' && prop.id !== 'hanging-plant').map((prop) => prop.id);
+    const expected = plantIds.flatMap((id) =>
+      id.includes('snake') ? [`${id}-leaves`, `${id}-pot`] : [`${id}-leaves`, `${id}-pot`, `${id}-stems`],
+    );
+    expect(plantIds).toHaveLength(6);
+    expect(casters.sort()).toEqual(expected.sort());
   });
 
   it('adds no lights', () => {

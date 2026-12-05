@@ -444,17 +444,19 @@ export interface PropRecord {
   note: string;
 }
 
-/** The twelve props of T1.6, in the order the task lists them. */
+/** The props of T1.6 plus the user's later plant and poster steering. */
 export const PROP_IDS = [
   'desk-lamp',
   'plant-left',
   'plant-right',
+  'plant-fiddle-back',
+  'plant-snake-corner',
+  'plant-fiddle-bench',
+  'plant-snake-wall',
   'hanging-plant',
   'boombox',
   'wall-clock',
-  'poster-saturn',
-  'poster-stripes',
-  'poster-sunset',
+  'poster-cassette',
   'book-lower',
   'book-upper',
   'mug',
@@ -852,6 +854,8 @@ export interface LeafShape {
   fold: number;
   uSteps?: number;
   vSteps?: number;
+  /** Optional vertex colour by position on the blade (u along, v across, -1..1). */
+  tint?: (u: number, v: number) => THREE.ColorRepresentation;
 }
 
 /**
@@ -864,6 +868,8 @@ export function leafGeometry(outline: LeafOutline, shape: LeafShape): THREE.Buff
   const uSteps = shape.uSteps ?? 8;
   const vSteps = shape.vSteps ?? 10;
   const positions: number[] = [];
+  const colours: number[] = [];
+  const colour = new THREE.Color();
   const indices: number[] = [];
   for (let iu = 0; iu <= uSteps; iu += 1) {
     const u = iu / uSteps;
@@ -880,6 +886,10 @@ export function leafGeometry(outline: LeafOutline, shape: LeafShape): THREE.Buff
         shape.fold * Math.abs(v) * half - shape.droop * u * u,
         shape.length * u,
       );
+      if (shape.tint) {
+        colour.set(shape.tint(u, v));
+        colours.push(colour.r, colour.g, colour.b);
+      }
     }
   }
   const stride = vSteps + 1;
@@ -894,6 +904,7 @@ export function leafGeometry(outline: LeafOutline, shape: LeafShape): THREE.Buff
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  if (shape.tint) geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -907,6 +918,179 @@ function potGeometry(): THREE.BufferGeometry[] {
     new THREE.CylinderGeometry(0.118, 0.112, 0.016, 20).translate(0, 0.168, 0),
     new THREE.CylinderGeometry(0.104, 0.104, 0.012, 18).translate(0, 0.222, 0),
   ];
+}
+
+/**
+ * Fiddle-leaf fig, from the approved drawing: a broad violin-shaped blade, widest
+ * past the middle, a slight waist near the base and a wavy edge.
+ */
+export const FIDDLE_LEAF: LeafOutline = (u, side) => {
+  const t = Math.min(1, Math.max(0, u));
+  const blade = Math.sin(Math.PI * Math.pow(t, 1.25));
+  const waist = 1 - 0.14 * Math.exp(-(((t - 0.3) / 0.1) ** 2));
+  const wave = 1 + 0.05 * Math.sin(t * 17 + (side < 0 ? 0 : 2));
+  return blade * waist * wave;
+};
+
+/**
+ * Snake plant, from the approved drawing: a long blade that is narrow at the
+ * base, widest low, and comes to a point.
+ */
+export const SNAKE_LEAF: LeafOutline = (u, side) => {
+  const t = Math.min(1, Math.max(0, u));
+  const lean = side < 0 ? 1 : 0.94;
+  return Math.pow(Math.sin(Math.PI * Math.pow(t, 0.55)), 0.85) * lean;
+};
+
+/** Pot, group and the shared bookkeeping for the plants that are not the monstera. */
+function plantGroup(b: Builder, id: string, at: readonly [number, number, number]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = id;
+  group.position.set(at[0], at[1], at[2]);
+  b.group.add(group);
+  return group;
+}
+
+function addMerged(
+  b: Builder,
+  group: THREE.Group,
+  name: string,
+  parts: THREE.BufferGeometry[],
+  material: THREE.Material,
+  shadow = true,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+  mesh.name = name;
+  mesh.castShadow = shadow;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  b.built.push({ mesh, geometry: mesh.geometry, material });
+  return mesh;
+}
+
+/**
+ * Fiddle-leaf fig: a terracotta pot, one brown trunk with a slight lean, and
+ * nine big leaves alternating up it, the lowest the largest. Same leaf
+ * generator as the monstera, with its own outline.
+ */
+function fiddlePlant(
+  b: Builder,
+  id: string,
+  at: readonly [number, number, number],
+  seed: number,
+  outline: LeafOutline,
+): THREE.Group {
+  const group = plantGroup(b, id, at);
+  const terracotta = toonMaterial({ color: ROOM_COLOURS.terracotta });
+  const soil = toonMaterial({ color: '#4a3413' });
+  const leafMaterial = toonMaterial({ color: '#5f8a4c' });
+  const trunkMaterial = toonMaterial({ color: '#8a5a3a' });
+
+  const potParts = potGeometry();
+  addMerged(b, group, `${id}-pot`, [potParts[0], potParts[1], potParts[2]], terracotta);
+  const soilDisc = new THREE.Mesh(potParts[3], soil);
+  soilDisc.name = `${id}-soil`;
+  group.add(soilDisc);
+  b.built.push({ mesh: soilDisc, geometry: soilDisc.geometry, material: soil });
+
+  const rng = new Rng(seed);
+  const lean = rng.range(-0.05, 0.05);
+  const top = 1.0;
+  const trunkAt = (y: number): THREE.Vector3 => {
+    const k = (y - 0.2) / (top - 0.2);
+    return new THREE.Vector3(lean * k * k, y, -lean * 0.5 * k);
+  };
+  const trunk = new THREE.CatmullRomCurve3([trunkAt(0.2), trunkAt(0.5), trunkAt(0.78), trunkAt(top)]);
+  const trunkGeometry = new THREE.TubeGeometry(trunk, 14, 0.0135, 6, false);
+
+  const leafParts: THREE.BufferGeometry[] = [];
+  const count = 9;
+  for (let i = 0; i < count; i += 1) {
+    const k = i / (count - 1);
+    const y = 0.34 + k * 0.62;
+    const yaw = i * 2.5 + rng.range(-0.2, 0.2);
+    const size = 1.1 - k * 0.4;
+    const leaf = leafGeometry(outline, {
+      length: 0.42 * size * rng.range(0.92, 1.08),
+      width: 0.16 * size * rng.range(0.92, 1.08),
+      droop: rng.range(0.03, 0.07) * size,
+      fold: rng.range(0.1, 0.18),
+      uSteps: 10,
+      vSteps: 10,
+    });
+    const tilt = i === count - 1 ? 1.3 : rng.range(0.4, 0.85);
+    const base = trunkAt(y);
+    base.x += Math.sin(yaw) * 0.018;
+    base.z += Math.cos(yaw) * 0.018;
+    const matrix = new THREE.Matrix4().makeRotationY(yaw);
+    matrix.multiply(new THREE.Matrix4().makeRotationX(-tilt));
+    matrix.setPosition(base);
+    leafParts.push(leaf.applyMatrix4(matrix));
+  }
+  addMerged(b, group, `${id}-leaves`, leafParts, leafMaterial);
+  addMerged(b, group, `${id}-stems`, [trunkGeometry], trunkMaterial);
+  return group;
+}
+
+/**
+ * Snake plant: a woven basket pot and seven upright blades, dark green with
+ * paler bands and a light edge, leaning a little away from each other.
+ */
+function snakePlant(
+  b: Builder,
+  id: string,
+  at: readonly [number, number, number],
+  seed: number,
+  outline: LeafOutline,
+): THREE.Group {
+  const group = plantGroup(b, id, at);
+  const basket = toonMaterial({ color: '#c28a48' });
+  const soil = toonMaterial({ color: '#4a3413' });
+  const leafMaterial = toonMaterial({ color: '#ffffff' });
+  leafMaterial.vertexColors = true;
+
+  const potParts: THREE.BufferGeometry[] = [
+    new THREE.CylinderGeometry(0.13, 0.105, 0.25, 20).translate(0, 0.125, 0),
+    new THREE.TorusGeometry(0.13, 0.013, 6, 20).rotateX(Math.PI / 2).translate(0, 0.25, 0),
+    new THREE.TorusGeometry(0.121, 0.009, 6, 20).rotateX(Math.PI / 2).translate(0, 0.14, 0),
+    new THREE.TorusGeometry(0.114, 0.009, 6, 20).rotateX(Math.PI / 2).translate(0, 0.05, 0),
+  ];
+  addMerged(b, group, `${id}-pot`, potParts, basket);
+  const soilDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.01, 18).translate(0, 0.244, 0), soil);
+  soilDisc.name = `${id}-soil`;
+  group.add(soilDisc);
+  b.built.push({ mesh: soilDisc, geometry: soilDisc.geometry, material: soil });
+
+  const rng = new Rng(seed);
+  const blades: THREE.BufferGeometry[] = [];
+  const count = 7;
+  for (let i = 0; i < count; i += 1) {
+    const yaw = i * 2.39996 + rng.range(-0.15, 0.15);
+    const centre = i === 0;
+    const reach = centre ? 0.0 : rng.range(0.035, 0.06);
+    const leanAngle = centre ? 0.04 : rng.range(0.16, 0.42);
+    const length = (centre ? 0.58 : rng.range(0.34, 0.52));
+    const blade = leafGeometry(outline, {
+      length,
+      width: rng.range(0.042, 0.056),
+      droop: rng.range(0.0, 0.025),
+      fold: 0.45,
+      uSteps: 12,
+      vSteps: 6,
+      tint: (u, v) => {
+        const edge = Math.abs(v) > 0.8;
+        const band = Math.sin(u * 30 + v * 2.5) > 0.35;
+        if (edge) return '#93a24c';
+        return band ? '#5f7f3d' : '#3b6338';
+      },
+    });
+    const matrix = new THREE.Matrix4().makeRotationY(yaw);
+    matrix.multiply(new THREE.Matrix4().makeRotationX(-(Math.PI / 2 - leanAngle)));
+    matrix.setPosition(Math.sin(yaw) * reach, 0.235, Math.cos(yaw) * reach);
+    blades.push(blade.applyMatrix4(matrix));
+  }
+  addMerged(b, group, `${id}-leaves`, blades, leafMaterial);
+  return group;
 }
 
 /**
@@ -1035,15 +1219,28 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     record('desk-lamp', 'lamp', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'metal shade, dark stem, 0.37 m tall');
   }
 
-  // 2-3. Two potted plants on the floor.
+  // 2-3 and more. Potted plants on the floor, three kinds, spread round the room.
   {
-    const left: [number, number, number] = [-ROOM.halfX + 0.42, 0, ROOM.halfZ - 0.95];
-    const group = pottedPlant(b, 'plant-left', left, 31, MONSTERA_LEAF);
-    record('plant-left', 'plant', 'surface', 'floor', group, new THREE.Vector3(left[0], 0, left[2]), 'terracotta pot, seven monstera leaves on curved stems');
-
-    const right: [number, number, number] = [ROOM.halfX - 0.45, 0, -ROOM.halfZ + 0.55];
-    const group2 = pottedPlant(b, 'plant-right', right, 37, MONSTERA_LEAF);
-    record('plant-right', 'plant', 'surface', 'floor', group2, new THREE.Vector3(right[0], 0, right[2]), 'terracotta pot, seven monstera leaves on curved stems');
+    const floorPlants: {
+      id: string;
+      kind: 'monstera' | 'fiddle' | 'snake';
+      at: [number, number, number];
+      seed: number;
+      note: string;
+    }[] = [
+      { id: 'plant-left', kind: 'monstera', at: [-ROOM.halfX + 0.42, 0, ROOM.halfZ - 0.95], seed: 31, note: 'terracotta pot, seven monstera leaves on curved stems' },
+      { id: 'plant-right', kind: 'monstera', at: [ROOM.halfX - 0.45, 0, -ROOM.halfZ + 0.55], seed: 37, note: 'terracotta pot, seven monstera leaves on curved stems' },
+      { id: 'plant-fiddle-back', kind: 'fiddle', at: [0.45, 0, -3.1], seed: 41, note: 'terracotta pot, one trunk, nine fiddle-leaf leaves' },
+      { id: 'plant-snake-corner', kind: 'snake', at: [-3.45, 0, -3.1], seed: 43, note: 'woven basket, seven banded snake-plant blades' },
+      { id: 'plant-fiddle-bench', kind: 'fiddle', at: [1.2, 0, 2.75], seed: 47, note: 'terracotta pot, one trunk, nine fiddle-leaf leaves' },
+      { id: 'plant-snake-wall', kind: 'snake', at: [1.6, 0, -3.15], seed: 53, note: 'woven basket, seven banded snake-plant blades' },
+    ];
+    for (const entry of floorPlants) {
+      const build = entry.kind === 'fiddle' ? fiddlePlant : entry.kind === 'snake' ? snakePlant : pottedPlant;
+      const outline = entry.kind === 'fiddle' ? FIDDLE_LEAF : entry.kind === 'snake' ? SNAKE_LEAF : MONSTERA_LEAF;
+      const group = build(b, entry.id, entry.at, entry.seed, outline);
+      record(entry.id, 'plant', 'surface', 'floor', group, new THREE.Vector3(entry.at[0], 0, entry.at[2]), entry.note);
+    }
   }
 
   // 4. Hanging plant from the ceiling.
@@ -1122,54 +1319,18 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     record('wall-clock', 'clock', 'wall-back', 'wall-back', group, new THREE.Vector3(x, y, -ROOM.halfZ), '0.34 m dial, cream face');
   }
 
-  // 7-9. Three posters: two on the back wall left of the window, one on the right wall.
+  // 7. One poster: the cassette art on the back wall, left of the window. The two
+  // inherited Godot posters (planet, colour bars) and the sunset-disc one over the
+  // shelves are gone, on the user's say-so. The paper is cream until the art loads.
   {
-    const posters: { id: string; size: [number, number]; at: [number, number, number]; rotY: number; note: string }[] = [
-      { id: 'poster-saturn', size: [0.5, 0.64], at: [-2.85, 2.28, -ROOM.halfZ + 0.012], rotY: 0, note: 'ringed planet, drawn disc + ring' },
-      { id: 'poster-stripes', size: [0.46, 0.6], at: [-2.85, 1.56, -ROOM.halfZ + 0.012], rotY: 0, note: 'retro stripes, five bars' },
-      { id: 'poster-sunset', size: [0.52, 0.68], at: [ROOM.halfX - 0.012, 2.52, -0.9], rotY: -Math.PI / 2, note: 'sunset cassette, disc + cassette body' },
-    ];
-    const paper = toonMaterial({ color: ROOM_COLOURS.cream });
-    const inkShapes = toonMaterial({ color: ROOM_COLOURS.dark });
-    const accent = toonMaterial({ color: '#b25449' });
-    const accentTwo = toonMaterial({ color: '#4f8a86' });
-    for (const poster of posters) {
-      const group = new THREE.Group();
-      group.name = poster.id;
-      group.position.set(poster.at[0], poster.at[1], poster.at[2]);
-      group.rotation.y = poster.rotY;
-      b.group.add(group);
-      b.plane(`${poster.id}-paper`, poster.size, [0, 0, 0], paper, [0, 0, 0], group);
-      const [w, h] = poster.size;
-      if (poster.id === 'poster-saturn') {
-        b.cylinder(`${poster.id}-disc`, h * 0.24, 0.004, [0, h * 0.08, 0.004], accent, [Math.PI / 2, 0, 0], group, 24);
-        // The ring is a flattened torus, tilted: a bar through a disc reads as
-        // a lollipop, which is what the first pass drew.
-        const ring = b.torus(`${poster.id}-ring`, h * 0.36, 0.006, [0, h * 0.08, 0.006], inkShapes, [0, 0, -0.32], group);
-        ring.scale.set(1, 0.32, 1);
-        b.box(`${poster.id}-bar`, [w * 0.44, 0.008, 0.004], [0, -h * 0.3, 0.004], inkShapes, [0, 0, 0], group);
-      } else if (poster.id === 'poster-stripes') {
-        for (let i = 0; i < 5; i += 1) {
-          b.box(
-            `${poster.id}-stripe-${i}`,
-            [w * 0.72, h * 0.09, 0.004],
-            [0, h * 0.28 - i * h * 0.14, 0.004],
-            i % 2 === 0 ? accentTwo : accent,
-            [0, 0, 0],
-            group,
-          );
-        }
-      } else {
-        b.cylinder(`${poster.id}-sun`, h * 0.2, 0.004, [0, h * 0.22, 0.004], accent, [Math.PI / 2, 0, 0], group, 20);
-        b.box(`${poster.id}-cassette`, [w * 0.6, h * 0.3, 0.005], [0, -h * 0.18, 0.005], inkShapes, [0, 0, 0], group);
-        b.box(`${poster.id}-label`, [w * 0.36, h * 0.12, 0.003], [0, -h * 0.14, 0.008], paper, [0, 0, 0], group);
-      }
-      const onBackWall = poster.rotY === 0;
-      const contact = onBackWall
-        ? new THREE.Vector3(poster.at[0], poster.at[1], -ROOM.halfZ)
-        : new THREE.Vector3(ROOM.halfX, poster.at[1], poster.at[2]);
-      record(poster.id, 'poster', onBackWall ? 'wall-back' : 'wall-right', onBackWall ? 'wall-back' : 'wall-right', group, contact, poster.note);
-    }
+    const size: [number, number] = [0.6, 0.8];
+    const at: [number, number, number] = [-2.85, 1.95, -ROOM.halfZ + 0.012];
+    const group = new THREE.Group();
+    group.name = 'poster-cassette';
+    group.position.set(at[0], at[1], at[2]);
+    b.group.add(group);
+    b.plane('poster-cassette-paper', size, [0, 0, 0], toonMaterial({ color: ROOM_COLOURS.cream }), [0, 0, 0], group);
+    record('poster-cassette', 'poster', 'wall-back', 'wall-back', group, new THREE.Vector3(at[0], at[1], -ROOM.halfZ), 'cassette art on a plane, 0.6 x 0.8 m');
   }
 
   // 10-11. Two stacked books on the desk.
@@ -1304,5 +1465,32 @@ export function rowChannels(): { row: Row; box: THREE.Box3 }[] {
         new THREE.Vector3(channel.max.x, channel.max.y, channel.max.z),
       ),
     };
+  });
+}
+
+/**
+ * Put the poster art on the poster plane. The room builds with cream paper so it
+ * stays usable without a browser; the shell and the probe call this and wait
+ * on it before they report ready.
+ */
+export function loadPosterArt(root: THREE.Object3D, url = '/room/poster_cassette.jpg'): Promise<void> {
+  const paper = root.getObjectByName('poster-cassette-paper') as THREE.Mesh | undefined;
+  return new Promise<void>((resolve) => {
+    new THREE.TextureLoader().load(
+      url,
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        const material = paper?.material as THREE.MeshToonMaterial | undefined;
+        if (material) {
+          material.map = texture;
+          material.color.set('#ffffff');
+          material.needsUpdate = true;
+        }
+        resolve();
+      },
+      undefined,
+      () => resolve(),
+    );
   });
 }

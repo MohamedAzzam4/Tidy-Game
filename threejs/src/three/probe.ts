@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
 import { applyToneMapping, createLightingRig } from './lighting';
-import { buildRoomScene } from './room';
+import { buildRoomScene, loadPosterArt } from './room';
 import { CassettePools } from './cassettes';
 import { installInteraction, type DragState, type DropResult } from './interaction';
 import { installInput, type InputState } from './input';
@@ -1306,7 +1306,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       () => resolve(),
     );
   });
-  Promise.all([atlas, sky]).then(() => {
+  const poster = loadPosterArt(room.group);
+  Promise.all([atlas, sky, poster]).then(() => {
     handle.ready = true;
   });
   return handle;
