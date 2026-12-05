@@ -186,3 +186,17 @@ repeat.
     shows the same big left-hand shelf wall.
     Prevention: the rows stay where they are. What was missing is the shelf
     carcass around them, which is room geometry (T1.6), not a layout error.
+
+19. **A debug surface that re-derives from config cannot see the frame.**
+    Symptom: the M3-class failure this milestone exists to prevent - a
+    `boxes()` that computes placement from `layout.ts` keeps reporting the old
+    position after the mesh moves, so every test built on it passes while the
+    screen is wrong.
+    Root cause: reading the source of truth for placement instead of the
+    rendered result.
+    Prevention: `boxes()` decomposes each instance matrix and the geometry
+    bounding box; it never reads layout config. `tests/e2e/debug.spec.ts` moves
+    one instance 0.25 m and asserts its reported box moved by 0.25 m, so a
+    config-derived surface fails the test.
+    Measured 2026-12-05 (T1.5, 1280x800): 530 boxes, worst box-centre drift
+    from the instance matrix 0.0000 mm at print precision (gate 0.1 mm).

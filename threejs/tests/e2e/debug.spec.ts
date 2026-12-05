@@ -107,6 +107,7 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
   });
   const names = Object.keys(frames);
   expect(names.length, 'six approved camera presets').toBe(6);
+  let closestPair = { a: '', b: '', fraction: 1 };
   for (let i = 0; i < names.length; i += 1) {
     for (let j = i + 1; j < names.length; j += 1) {
       const a = frames[names[i]];
@@ -116,9 +117,16 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
         if (Math.abs(a[k] - b[k]) > 6) differing += 1;
       }
       const fraction = differing / a.length;
+      if (fraction < closestPair.fraction) closestPair = { a: names[i], b: names[j], fraction };
       expect(fraction, `${names[i]} and ${names[j]} must render different frames`).toBeGreaterThan(0.05);
     }
   }
+  // Printed so each checkpoint can quote what the surface actually measured.
+  console.log(
+    `T-DEBUG ${testInfo.project.name}: ${report.boxCount} tape boxes, worst centre drift ${(report.worstDrift * 1000).toFixed(4)} mm, ` +
+      `closest preset pair ${closestPair.a}/${closestPair.b} differs in ${(closestPair.fraction * 100).toFixed(1)}% of sampled pixels, ` +
+      `drawCalls ${report.state.counts.drawCalls}, instances ${report.state.counts.instances}`,
+  );
 
   // Evidence for the checkpoint: one screenshot per preset, taken through
   // `debug.setCamera`, so the frames come from the shipped surface rather than
