@@ -7,7 +7,7 @@ import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
 import { buildAtlas, shellColor } from '../three/materials';
 import { installInteraction, type DragState, type DropResult } from '../three/interaction';
-import { installInput } from '../three/input';
+import { installInput, type InputState } from '../three/input';
 import { installHud } from '../three/hud';
 import { applyPreset } from '../three/cameras';
 import { installDebug } from '../three/debug';
@@ -60,6 +60,13 @@ export interface Shell {
   trayDragOut(slot: number, x: number, y: number): boolean;
   /** The row ripple's state, for a test that must see it start and stop. */
   ripple(): { active: boolean; row: number | null };
+  /**
+   * The input layer's state. Exposed because a keyboard path (Escape during a
+   * drag) is otherwise invisible to a page test: without it a test can see that
+   * the tape did not come back but not whether the input layer was still in
+   * drag mode, which is the half that broke.
+   */
+  input(): InputState;
   dispose(): void;
 }
 
@@ -277,6 +284,7 @@ export function bootGame(options: ShellOptions): Shell {
     trayLoad: (id) => interaction.trayLoad(id),
     trayDragOut: (slot, x, y) => interaction.trayDragOut(slot, x, y),
     ripple: () => ({ active: ripple !== null, row: ripple?.row ?? null }),
+    input: () => input.state(),
     freeSlots: (row) => {
       const view = model.board().rows[row];
       if (!view) return [];

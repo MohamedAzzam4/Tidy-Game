@@ -23,6 +23,7 @@ type Shell = {
   tapeWorld: (id: number) => Vec3 | null;
   slotPoint: (row: number, slot: number) => Vec3 | null;
   tapeMatrix: (id: number) => number[];
+  input: () => { mode: string; held: number | null; pointerLocked: boolean };
   freeSlots: (row: number) => number[];
   tray: () => { slots: Array<number | null> };
   trayLoad: (id: number) => 'loaded' | 'full' | 'already' | 'refused';
@@ -407,12 +408,7 @@ test('T-SHELL: a cancel puts a defective tape back, and a pointer that leaves ca
   }
 });
 
-// fixme: the fix is in and one line of it is asserted in input.spec, but this
-// page test does not land yet: a real pointer sequence has to end on a point
-// whose drop is "nothing", and every candidate I tried resolved to a real
-// target (the phase read 'settling', not 'dragging'). The next run picks the
-// point by probing the page's own drop rule before moving the real pointer.
-test.fixme('T-SHELL: after a real invalid click the tape is still in the hand, and Escape puts it back', async ({ page }) => {
+test('T-SHELL: after a real invalid click the tape is still in the hand, and Escape puts it back', async ({ page }) => {
   await open(page);
   const size = page.viewportSize()!;
 
@@ -430,7 +426,27 @@ test.fixme('T-SHELL: after a real invalid click the tape is still in the hand, a
         const point = shell.project(...world);
         if (Math.abs(point[0]) > 0.7 || Math.abs(point[1]) > 0.7) continue;
         if (shell.hoverAt(point[0], point[1]) !== tape.id) continue;
-        return { camera, tape: tape.id, row: at.row, slot: at.slot, point };
+        // The empty point is chosen by the page's own drop rule: start the drag
+        // and ask what a release there would do. Only a 'return' is empty air -
+        // a point over the desk or a row is a real target and ends the drag
+        // legitimately, which is why the first version of this test read
+        // 'settling' instead of 'dragging'.
+        let empty: number[] | null = null;
+        for (const candidate of [
+          [0.95, 0.9], [0.9, -0.9], [-0.95, 0.9], [0.95, 0.0],
+          [-0.9, -0.9], [0.0, 0.95], [-0.6, 0.95], [0.6, -0.95],
+        ]) {
+          if (shell.beginDrag(point[0], point[1]) !== true) continue;
+          shell.updateDrag(candidate[0], candidate[1]);
+          const probe = shell.endDrag();
+          shell.cancelDrag();
+          if (probe && probe.kind === 'return') {
+            empty = candidate;
+            break;
+          }
+        }
+        if (empty === null) continue;
+        return { camera, tape: tape.id, row: at.row, slot: at.slot, point, empty };
       }
     }
     return null;
@@ -442,20 +458,23 @@ test.fixme('T-SHELL: after a real invalid click the tape is still in the hand, a
     y: ((1 - point[1]) / 2) * size.height,
   });
   const onTape = toClient(setup!.point);
+  const emptyAt = toClient(setup!.empty);
 
   // A real pointer: press on the tape, move to empty air, release. This is the
   // sequence the verifier broke - the release must not end the drag.
   await page.mouse.move(onTape.x, onTape.y);
   await page.mouse.down();
-  await page.mouse.move(onTape.x + 40, onTape.y - 40, { steps: 4 });
+  await page.mouse.move(emptyAt.x, emptyAt.y, { steps: 4 });
   await page.mouse.up();
 
   const held = await page.evaluate(() => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
-    return { phase: shell.drag().phase, sounds: shell.drag().sounds };
+    return { phase: shell.drag().phase, sounds: shell.drag().sounds, input: shell.input() };
   });
   expect(held.phase).toBe('dragging');
   expect(held.sounds).toContain('invalid');
+  // The input layer must still be in drag mode, or Escape has nothing to cancel.
+  expect(held.input.mode).toBe('drag');
 
   // Escape still reaches a cancel, because the input layer was never told the
   // drag had ended.

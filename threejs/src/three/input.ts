@@ -251,9 +251,6 @@ export function installInput(options: InputOptions): Input {
     emit({ type: 'mouseMove' });
   };
 
-  const onPointerUp = (): void => {
-    emit({ type: 'release' });
-  };
 
   const onContextMenu = (event: MouseEvent): void => {
     event.preventDefault();
@@ -264,8 +261,12 @@ export function installInput(options: InputOptions): Input {
     emit({ type: 'lockResult', granted: document.pointerLockElement === options.dom });
   };
 
+  // No pointerup listener: a release is the interaction's decision, not the
+  // DOM's. Listening here made every pointerup end drag mode, including the
+  // click on empty air that is supposed to leave the tape in the hand - and
+  // with drag mode gone, Escape had nothing to cancel (found by the verifier,
+  // 2026-12-05). The interaction announces a real end through `onDragEnd`.
   window.addEventListener('keydown', onKeyDown);
-  options.dom.addEventListener('pointerup', onPointerUp);
   options.dom.addEventListener('contextmenu', onContextMenu);
   window.addEventListener('mousemove', onMouseMove);
   document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -278,7 +279,6 @@ export function installInput(options: InputOptions): Input {
     },
     dispose: () => {
       window.removeEventListener('keydown', onKeyDown);
-      options.dom.removeEventListener('pointerup', onPointerUp);
       options.dom.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
