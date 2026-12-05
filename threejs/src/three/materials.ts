@@ -62,7 +62,7 @@ const TOON_FRAGMENT = /* glsl */ `
     band = max(band, uShadeFloor);
     vec3 base = uColor * vTint;
     vec3 lit = base * (uAmbient + band * (1.0 - uAmbient));
-    gl_FragColor = vec4(lit, 1.0);
+    gl_FragColor = vec4(lit, 0.0);
   }
 `;
 
@@ -160,7 +160,10 @@ export function buildAtlas(): THREE.CanvasTexture {
     }
   }
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
+  // Printed art is display-space by definition: the atlas texel IS the colour
+  // that must appear on screen (#2C1B15 ink on #f6ecd8 cream), so it is stored
+  // raw and never colour-managed or tone-mapped.
+  texture.colorSpace = THREE.NoColorSpace;
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
@@ -168,8 +171,12 @@ export function buildAtlas(): THREE.CanvasTexture {
 
 /** Atlas cell offset for a group id: one 8x4 grid, column = group % 8. */
 export function labelCellOffset(group: number): [number, number] {
-  const col = group % ATLAS_COLS;
-  const row = Math.floor(group / ATLAS_COLS);
+  // buildAtlas draws colourId across columns and symbolId down rows
+  // (`tape_manager.gd` tags are `tag_c{color}_s{symbol}.png`).
+  const colorId = Math.floor(group / 4);
+  const symbolId = group % 4;
+  const col = colorId;
+  const row = symbolId;
   // CanvasTexture is flipY, so the top atlas row sits at the highest v.
   return [col / ATLAS_COLS, (ATLAS_ROWS - 1 - row) / ATLAS_ROWS];
 }
@@ -189,7 +196,8 @@ export function labelMaterial(atlas: THREE.Texture): THREE.ShaderMaterial {
       uniform sampler2D uAtlas;
       varying vec2 vUv;
       void main() {
-        gl_FragColor = texture2D(uAtlas, vUv);
+        // alpha 1 marks printed art: the grade pass keeps it in display space.
+        gl_FragColor = vec4(texture2D(uAtlas, vUv).rgb, 1.0);
       }
     `,
     uniforms: { uAtlas: { value: atlas } },

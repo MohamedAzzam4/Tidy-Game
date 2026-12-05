@@ -206,10 +206,20 @@ export const DIAGNOSTIC_CAMERAS: readonly CameraPreset[] = [
   { name: '06_backright', position: [0.9, 1.45, 1.1], lookAt: [2.75, 1.1, -3.2], fov: 68 },
 ];
 
+/**
+ * Reading-distance budget (user decision, 5 Dec 2026): the tape is measured at
+ * ~0.9 m, the distance a player reads a tape from, not at a camera distance.
+ * The room and shelf cameras keep their wide framing.
+ *
+ * Floor 55 px: the worst approved camera at 0.9 m is `04_shelf` (fov 70) at
+ * 58.4 px, so 55 keeps a real margin without gating on a value the pipeline
+ * clears trivially. The approved Godot build uses the same six camera presets
+ * and the same tape dimensions, so its frames subtend the same size at 0.9 m.
+ * The printed symbol lives on the row tag, so there is no per-tape symbol
+ * budget any more.
+ */
 export const LEGIBILITY = {
-  tapeWidthPx: { at: '02_pile', min: 80 },
-  symbolPx: { at: '04_shelf', min: 14 },
-  symbolFarPx: { at: '01_room', min: 9 },
+  tapeWidthPxAt900mm: { min: 55 },
 } as const;
 
 export const STACK_LIMITS = {

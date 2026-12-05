@@ -14,6 +14,10 @@ export default defineConfig({
       args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'],
     },
   },
+  projects: [
+    { name: '1280x800', use: { viewport: { width: 1280, height: 800 } } },
+    { name: '1920x1080', use: { viewport: { width: 1920, height: 1080 } } },
+  ],
   webServer: {
     command: 'npm run dev',
     url: 'http://localhost:3100',

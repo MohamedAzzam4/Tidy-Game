@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
-import { buildAtlas, labelCellOffset, labelMaterial, shellColor, toonMaterial } from './materials';
+import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, shellColor, toonMaterial } from './materials';
 import {
   BAYS,
   BOARD_TOP,
@@ -26,6 +26,7 @@ export interface Legibility {
   symbolPx: number;
   tapeAt900mmPx: number;
   symbolAt900mmPx: number;
+  rect: { x: number; y: number; w: number; h: number };
 }
 
 export interface ProbeHandle {
@@ -33,6 +34,10 @@ export interface ProbeHandle {
   setCamera(name: string): void;
   setInkStrength(value: number): void;
   legibility(cameraName: string): Legibility;
+  paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
+  labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
+  meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
+  inkStrength(): number;
   debugScene(): { boards: number; tapes: number; tags: number; tail: number[][]; board0: number[] };
   readPixels(step?: number): { width: number; height: number; data: number[] };
   inkStats(): {
@@ -171,7 +176,12 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   tags.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(labelOffset, 2));
   tapes.count = index;
   scene.add(tapes, tags);
-  tapeScene.add(tapes.clone());
+  // Mask scene: tapes as flat white, no tint, no shading, so `1 - mask` is a
+  // clean 0/1 tape footprint for the line pass to dilate.
+  const maskTapes = tapes.clone();
+  (maskTapes as THREE.Mesh).material = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  maskTapes.instanceColor = null;
+  tapeScene.add(maskTapes);
 
   const ink = new InkPass(renderer, window.innerWidth, window.innerHeight);
 
@@ -236,6 +246,12 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       symbolPx: Number((Math.max(widthPx, heightPx) * 0.62 * 0.62).toFixed(2)),
       tapeAt900mmPx: Number(tapeAt900mmPx.toFixed(1)),
       symbolAt900mmPx: Number((tapeAt900mmPx * 0.62 * 0.62).toFixed(1)),
+      rect: {
+        x: Math.round(Math.min(...xs)),
+        y: Math.round(Math.min(...ys)),
+        w: Math.round(Math.max(...xs) - Math.min(...xs)),
+        h: Math.round(Math.max(...ys) - Math.min(...ys)),
+      },
     };
   };
 
@@ -308,6 +324,173 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     };
   };
 
+  // Palette card: the eight gameplay shells as flat quads 0.40 m in front of
+  // the 01_room camera. They render through the same ACES + sRGB + grade
+  // pipeline as everything else, so T-PALETTE is measured on rendered pixels
+  // with a recorded rectangle per shell.
+  const paletteCard = new THREE.Group();
+  const paletteRects: { group: number; shell: string; x: number; y: number; w: number; h: number }[] = [];
+  GAME_COLORS.forEach((shellIndex, i) => {
+    // Linear colour, alpha 0: the card is measured through ACES and the grade,
+    // exactly like a lit surface, not treated as printed art.
+    const material = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(SHELL[shellIndex]) } },
+      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; void main() { gl_FragColor = vec4(uColor, 0.0); }',
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.05), material);
+    mesh.name = `palette-${i}`;
+    mesh.userData.group = i;
+    paletteCard.add(mesh);
+    void shellIndex;
+  });
+  paletteCard.visible = false;
+  scene.add(paletteCard);
+
+  const layoutPaletteCard = (): void => {
+    paletteRects.length = 0;
+    setCamera('01_room');
+    camera.updateMatrixWorld();
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    const distance = 0.4;
+    const spacing = 0.055;
+    paletteCard.position.copy(camera.position).addScaledVector(forward, distance);
+    paletteCard.quaternion.copy(camera.quaternion);
+    paletteCard.children.forEach((child, i) => {
+      child.position.copy(right).multiplyScalar((i - 3.5) * spacing).addScaledVector(up, 0.0);
+      child.quaternion.identity();
+    });
+    paletteCard.updateMatrixWorld(true);
+    paletteCard.children.forEach((child) => {
+      const mesh = child as THREE.Mesh;
+      const box = new THREE.Box3().setFromObject(mesh);
+      const corners = [
+        [box.min.x, box.min.y, box.min.z], [box.max.x, box.min.y, box.min.z],
+        [box.min.x, box.max.y, box.min.z], [box.max.x, box.max.y, box.min.z],
+        [box.min.x, box.min.y, box.max.z], [box.max.x, box.min.y, box.max.z],
+        [box.min.x, box.max.y, box.max.z], [box.max.x, box.max.y, box.max.z],
+      ].map(([x, y, z]) => new THREE.Vector3(x, y, z).project(camera));
+      const xs = corners.map((p) => ((p.x + 1) / 2) * window.innerWidth);
+      const ys = corners.map((p) => ((1 - p.y) / 2) * window.innerHeight);
+      const inset = 4;
+      paletteRects.push({
+        group: mesh.userData.group as number,
+        shell: `#${(new THREE.Color(SHELL[GAME_COLORS[mesh.userData.group as number]]).getHexString())}`,
+        x: Math.round(Math.min(...xs) + inset),
+        y: Math.round(Math.min(...ys) + inset),
+        w: Math.max(2, Math.round(Math.max(...xs) - Math.min(...xs) - inset * 2)),
+        h: Math.max(2, Math.round(Math.max(...ys) - Math.min(...ys) - inset * 2)),
+      });
+    });
+  };
+
+  /** Show the palette card, render one frame, sample each shell's centre. */
+  const paletteSample = (): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[] => {
+    paletteCard.visible = true;
+    layoutPaletteCard();
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const scale = width / window.innerWidth;
+    const result = paletteRects.map((rect) => {
+      const cx = Math.round((rect.x + rect.w / 2) * scale);
+      const cy = Math.round((rect.y + rect.h / 2) * scale);
+      const i = ((height - 1 - cy) * width + cx) * 4;
+      return {
+        rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
+        shell: rect.shell,
+        rgb: [buffer[i], buffer[i + 1], buffer[i + 2]] as [number, number, number],
+      };
+    });
+    paletteCard.visible = false;
+    renderFrame();
+    return result;
+  };
+
+  /**
+   * Printed-art ink: pixels within `tolerance` of #2C1B15 that sit next to
+   * cream label paper. Returns the count and a 13x13 sample rectangle around
+   * the first hit, so the assertion records where it looked.
+   */
+  const labelInkStats = (tolerance = 2): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] } => {
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const ink = [44, 27, 21];
+    const cream = [246, 236, 216];
+    const near = (i: number, target: number[], tol: number): boolean =>
+      Math.abs(buffer[i] - target[0]) <= tol &&
+      Math.abs(buffer[i + 1] - target[1]) <= tol &&
+      Math.abs(buffer[i + 2] - target[2]) <= tol;
+    let count = 0;
+    let first: [number, number] | null = null;
+    for (let y = 2; y < height - 2; y += 1) {
+      for (let x = 2; x < width - 2; x += 1) {
+        const i = (y * width + x) * 4;
+        if (!near(i, ink, tolerance)) continue;
+        let creamNear = false;
+        for (let dy = -2; dy <= 2 && !creamNear; dy += 1) {
+          for (let dx = -2; dx <= 2; dx += 1) {
+            const j = ((y + dy) * width + (x + dx)) * 4;
+            if (near(j, cream, 6)) { creamNear = true; break; }
+          }
+        }
+        if (!creamNear) continue;
+        count += 1;
+        if (!first) first = [x, y];
+      }
+    }
+    const rect = first
+      ? { x: Math.max(0, first[0] - 6), y: Math.max(0, first[1] - 6), w: 13, h: 13 }
+      : { x: 0, y: 0, w: 0, h: 0 };
+    const at = first ? (first[1] * width + first[0]) * 4 : 0;
+    const sample: [number, number, number] = first
+      ? [buffer[at], buffer[at + 1], buffer[at + 2]]
+      : [0, 0, 0];
+    return { count, rect, sample };
+  };
+
+  /** Mean colour and pixel count inside a screen rectangle (top-left origin). */
+  const meanColor = (rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> } => {
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const scale = width / window.innerWidth;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    const counts: Record<string, number> = {};
+    for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+      for (let x = rect.x; x < rect.x + rect.w; x += 1) {
+        const sx = Math.round(x * scale);
+        const sy = Math.round(y * scale);
+        if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
+        const i = ((height - 1 - sy) * width + sx) * 4;
+        r += buffer[i]; g += buffer[i + 1]; b += buffer[i + 2];
+        n += 1;
+        const key = `${buffer[i]},${buffer[i + 1]},${buffer[i + 2]}`;
+        counts[key] = (counts[key] ?? 0) + 1;
+      }
+    }
+    return {
+      rgb: [Math.round(r / Math.max(n, 1)), Math.round(g / Math.max(n, 1)), Math.round(b / Math.max(n, 1))],
+      pixels: n,
+      counts,
+    };
+  };
+
   renderer.setAnimationLoop(() => renderFrame());
 
   const handle: ProbeHandle = {
@@ -315,6 +498,10 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     setCamera,
     setInkStrength: (value: number) => ink.setStrength(value),
     legibility,
+    paletteSample,
+    labelInkStats,
+    meanColor,
+    inkStrength: () => ink.strength,
     debugScene,
     readPixels,
     inkStats,

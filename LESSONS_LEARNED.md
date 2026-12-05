@@ -129,3 +129,34 @@ repeat.
   512 total). The directive's "684" is not expressible under that rule
   (684/32 = 21.375); OQ-2 asks whether to keep 512 or scale the cabinet
   count (e.g. 768).
+
+## Added during T1.2 (2026-12-05)
+
+15. **A grade applied in linear light destroys the ink.**
+    Symptom: printed symbols rendered pure `#000000`, the cream paper drifted,
+    and every shell lost its blue channel in shadow bands.
+    Root cause: saturation/contrast applied to linear values. A 1.08 contrast
+    about 0.5 clamps every channel below 0.037 to zero, and `#2C1B15` is
+    `(0.0252, 0.0110, 0.0075)` in linear light.
+    Prevention: grade and composite the line in display space, after tone
+    mapping and the sRGB encode. Assert the printed ink from rendered pixels.
+
+16. **Tone mapping that nothing consumes is not tone mapping.**
+    Symptom: the desk rendered the raw shader value, 24/255 from its ACES
+    value, while `renderer.toneMapping` was set and looked correct.
+    Root cause: a pass that renders into a render target gets `NoToneMapping`
+    from three, and a custom `ShaderMaterial` never receives the tone-mapping
+    chunk. Hand-rolled sRGB encoding bypassed the output conversion as well.
+    Prevention: the pipeline owns tone mapping explicitly in its grade pass,
+    with the exposure as a uniform, and a test asserts a known shell's rendered
+    colour differs from its authored hex.
+
+17. **A tape mask without dilation still draws a tape outline.**
+    Symptom: a 1 px `#2C1B15` line on every tape silhouette at strength 1.0,
+    and a wall-coloured blend of it at 0.74, while `ink.ts` documented tapes as
+    excluded.
+    Root cause: at the outermost silhouette pixel no tape fragment rasterises,
+    so the mask is 0 exactly where the line is drawn; and the mask scene was
+    rendering the shaded toon material, not flat white.
+    Prevention: mask with flat white and dilate the mask over the same taps the
+    depth edge uses; assert no ink pixel in a 3 px band around a tape edge.
