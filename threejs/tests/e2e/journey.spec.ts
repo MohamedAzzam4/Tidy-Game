@@ -29,6 +29,8 @@ type Probe = {
   vacateSlot(row: number, slot: number): number;
   setBlocked(id: number, value: boolean): void;
   filed(): Array<{ id: number; row: number; slot: number }>;
+  input(): { mode: string };
+  cancelDrag(): void;
   unfiled(): Array<{ row: number; slot: number }>;
 };
 
@@ -59,11 +61,27 @@ const installHelpers = () => {
   };
 };
 
+/**
+ * Wait for the drag to be over, with a bound.
+ *
+ * A test that hangs for the whole 300 s test timeout instead of failing is worse
+ * than no test: J-defect hung here for five minutes the first time the
+ * refusal rule changed, and the run reported nothing. So the wait fails after a
+ * few seconds and says what the page was actually doing.
+ */
 const waitIdle = async (page: import('@playwright/test').Page) => {
-  await page.waitForFunction(() => {
-    const probe = (window as unknown as { __probe: Probe }).__probe;
-    return probe.drag().phase === 'idle';
-  });
+  await page
+    .waitForFunction(() => {
+      const probe = (window as unknown as { __probe: Probe }).__probe;
+      return probe.drag().phase === 'idle';
+    }, undefined, { timeout: 5000 })
+    .catch(async () => {
+      const seen = await page.evaluate(() => {
+        const probe = (window as unknown as { __probe: Probe }).__probe;
+        return { phase: probe.drag().phase, tape: probe.drag().tape };
+      });
+      throw new Error(`the drag never went idle: phase ${seen.phase}, tape ${String(seen.tape)}`);
+    });
 };
 
 test('J-a: take a tape off the shelf and put it back in the same slot', async ({ page }) => {
@@ -208,13 +226,32 @@ test('J-defect: a defective tape finds a free slot and is refused with its own k
   expect(step!.dropped!.slot).toBe(step!.to.slot);
   expect(step!.sounds, 'a refusal sounds like a refusal').toContain('invalid');
   expect(step!.filed, 'a refused tape files nowhere').toEqual([]);
+
+  // STEP: the refusal keeps the tape in the hand.
+  // His rule for empty air, applied to a refusal: the tape does not fly back,
+  // the player still holds it, and he can try another slot without re-grabbing.
+  // One named step so that if he chooses the other way (a refusal returns the
+  // tape), this is the block that inverts.
+  const held = await page.evaluate(() => {
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    return { phase: probe.drag().phase, tape: probe.drag().tape, input: probe.input().mode };
+  });
+  expect(held.phase, 'a refusal leaves the drag live, not idle').toBe('dragging');
+  expect(held.tape).toBe(step!.hit.id);
+  expect(held.input, 'and the input layer is still in drag mode, so Escape still reaches it').toBe('drag');
+
+  // The way out is a cancel, and it puts the tape back where it came from.
+  await page.evaluate(() => {
+    const probe = (window as unknown as { __probe: Probe }).__probe;
+    probe.cancelDrag();
+  });
   await waitIdle(page);
   const after = await page.evaluate(
     ({ id, row, slot }: { id: number; row: number; slot: number }) => {
       const probe = (window as unknown as { __probe: Probe }).__probe;
       const m = probe.tapeMatrix(id);
       const world = probe.slotPoint(row, slot)!;
-      return { at: [m[12], m[13], m[14]], world };
+      return { at: [m[12], m[13], m[14]], world, at2: probe.drag().phase };
     },
     { id: step!.hit.id, row: step!.from.row, slot: step!.from.slot },
   );
