@@ -59,6 +59,7 @@ export interface ProbeHandle {
   setInkStrength(value: number): void;
   legibility(cameraName: string): Legibility;
   readingDistance(): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
+  readingSurface(): Record<string, unknown>;
   paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
   tapeSample(cameraName?: string): TapeSample[];
   /**
@@ -830,6 +831,104 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     };
   };
 
+  /**
+   * What the reading camera actually sees, in pixels and in millimetres. The
+   * 0.9 m rig reports a 16 px vertical run on a tape that is 92 mm tall and
+   * 15.75 mm thick, which is the opposite of what a camera looking along x
+   * should see; this reports the projected box, both runs, and whether any
+   * cream label paper is in frame, so the rig's number is explained rather than
+   * left standing.
+   */
+  const readingSurface = (): Record<string, unknown> => {
+    const measured = readingDistance();
+    const preset = DIAGNOSTIC_CAMERAS.find((entry) => entry.name === '04_shelf')!;
+    const target = new THREE.Vector3(preset.lookAt[0], preset.lookAt[1], preset.lookAt[2]);
+    let bestRow = ROWS[0];
+    let bestScore = Infinity;
+    for (const candidate of ROWS) {
+      const middle = slotWorld(candidate, 3);
+      const score = new THREE.Vector3(middle.x, middle.y, middle.z).distanceTo(target);
+      if (score < bestScore) {
+        bestScore = score;
+        bestRow = candidate;
+      }
+    }
+    const tape = slotWorld(bestRow, 3);
+    // The camera is already at the reading position; project the seated box's
+    // eight corners to get the on-screen extent of the surface it faces.
+    const corners: Array<[number, number, number]> = [];
+    for (const dx of [-TAPE_D / 2, TAPE_D / 2]) {
+      for (const dy of [-TAPE_W / 2, TAPE_W / 2]) {
+        for (const dz of [-TAPE_H / 2, TAPE_H / 2]) corners.push([tape.x + dx, tape.y + dy, tape.z + dz]);
+      }
+    }
+    const projected = corners.map(([x, y, z]) => {
+      const p = new THREE.Vector3(x, y, z).project(camera);
+      return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
+    });
+    const box = {
+      x: Math.min(...projected.map((p) => p.x)),
+      y: Math.min(...projected.map((p) => p.y)),
+      w: Math.max(...projected.map((p) => p.x)) - Math.min(...projected.map((p) => p.x)),
+      h: Math.max(...projected.map((p) => p.y)) - Math.min(...projected.map((p) => p.y)),
+    };
+
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const withTapes = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, withTapes);
+    tapes.visible = false;
+    tags.visible = false;
+    renderFrame();
+    const without = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, without);
+    tapes.visible = true;
+    tags.visible = true;
+    renderFrame();
+
+    const differs = (x: number, y: number): boolean => {
+      const i = ((height - 1 - y) * width + x) * 4;
+      return Math.abs(withTapes[i] - without[i]) + Math.abs(withTapes[i + 1] - without[i + 1]) + Math.abs(withTapes[i + 2] - without[i + 2]) > 60;
+    };
+    const cx = Math.round(box.x + box.w / 2);
+    const cy = Math.round(box.y + box.h / 2);
+    const runAt = (horizontal: boolean): number => {
+      let best = 0;
+      let run = 0;
+      const limit = horizontal ? width : height;
+      for (let i = 0; i < limit; i += 1) {
+        const hit = horizontal ? differs(i, cy) : differs(cx, i);
+        run = hit ? run + 1 : 0;
+        if (run > best) best = run;
+      }
+      return best;
+    };
+    // Cream label paper anywhere in the projected box.
+    let creamPx = 0;
+    for (let y = Math.max(0, Math.round(box.y)); y < Math.min(height, Math.round(box.y + box.h)); y += 1) {
+      for (let x = Math.max(0, Math.round(box.x)); x < Math.min(width, Math.round(box.x + box.w)); x += 1) {
+        const i = ((height - 1 - y) * width + x) * 4;
+        if (Math.abs(withTapes[i] - 246) <= 6 && Math.abs(withTapes[i + 1] - 236) <= 6 && Math.abs(withTapes[i + 2] - 216) <= 6) creamPx += 1;
+      }
+    }
+    return {
+      cameraPosition: camera.position.toArray().map((v) => Number(v.toFixed(3))),
+      slot: [Number(tape.x.toFixed(3)), Number(tape.y.toFixed(3)), Number(tape.z.toFixed(3))],
+      row: bestRow.index,
+      wall: bestRow.wall,
+      fov: camera.fov,
+      tapeMm: [TAPE_D * 1000, TAPE_W * 1000, TAPE_H * 1000],
+      projectedBox: { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) },
+      verticalRunPx: measured.widthPx,
+      verticalRunAtCentreColumn: runAt(false),
+      horizontalRunAtCentreRow: runAt(true),
+      creamPxInBox: creamPx,
+      readingRect: measured.rect,
+    };
+  };
+
   /** Show the palette card, render one frame, sample each shell's centre. */
   const paletteSample = (): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[] => {
     paletteCard.visible = true;
@@ -1016,6 +1115,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     legibility,
     paletteSample,
     readingDistance,
+    readingSurface,
     labelInkStats,
     frameStats,
     hoverAt: (x: number, y: number) => {
