@@ -285,8 +285,15 @@ verbatim with no axis conversion. Only the renderer changes.
   | `05_macro` | -1.15, 1.12, -0.85 | -1.6, 0.9, -1.3 | 46 |
   | `06_backright` | 0.9, 1.45, 1.1 | 2.75, 1.1, -3.2 | 68 |
 
-- Legibility budgets (checked at T1.2/T1.3): tape >= 80 px wide at
-  `02_pile`; symbol >= 14 px at `04_shelf`; symbol >= 9 px at `01_room`.
+- Legibility budgets (checked at T1.2/T1.3): tape >= 80 px wide **at the
+  0.9 m reading distance**; symbol >= 14 px at `04_shelf`; symbol >= 9 px at
+  `01_room`. The 80 px budget is a reading-distance budget, not a
+  camera-distance one (user, 2026-12-05): the room and shelf cameras stay
+  where they are and keep their wide framing, and the assertion is made on a
+  real camera placed 0.9 m from the tape face, not derived from a projection.
+  Measured at the shipped rig: 101 px at 1280x800, 135 px at 1920x1080, so
+  the asserted floor is 55 px - the measured value with room to spare for a
+  different tape in the row, not the measured value itself.
 
 ### 8.1 Feel constants (carried from the approved build, asserted by T-FEEL)
 

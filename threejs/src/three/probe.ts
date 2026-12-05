@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
+import { applyToneMapping, createLightingRig } from './lighting';
 import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, shellForColorId, toonMaterial } from './materials';
 import {
   BAYS,
@@ -36,6 +37,7 @@ export interface Legibility {
  * inside the 3x3 window, which catches an edge or an occluder.
  */
 export interface TapeSample {
+  camera: string;
   shell: string;
   rect: { x: number; y: number; w: number; h: number };
   rgb: [number, number, number];
@@ -51,11 +53,21 @@ export interface ProbeHandle {
   readingDistance(): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
   tapeSample(cameraName?: string): TapeSample[];
+  perimeterInk(
+    rect: { x: number; y: number; w: number; h: number },
+    margin?: number,
+    tolerance?: number,
+  ): { pixels: number; closest: number; at: { x: number; y: number } | null; scanned: number };
+  bodyInk(
+    rect: { x: number; y: number; w: number; h: number },
+    inset?: number,
+    tolerance?: number,
+  ): { pixels: number; closest: number; at: { x: number; y: number } | null; scanned: number };
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
   setExposure(value: number): void;
-  debugScene(): { boards: number; tapes: number; tags: number; tail: number[][]; board0: number[] };
+  debugScene(): { shells: string[]; boards: number; tapes: number; tags: number; tail: number[][]; board0: number[] };
   readPixels(step?: number): { width: number; height: number; data: number[] };
   inkStats(): {
     darkest: [number, number, number];
@@ -79,9 +91,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(1);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.8;
+  applyToneMapping(renderer);
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -91,62 +101,9 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   const tapeScene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.02, 60);
 
-  // Lighting rig ported from room.gd:246-292 (the approved build), one
-  // shadowed sun plus the fill lights that keep shelf interiors readable.
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-  const sun = new THREE.DirectionalLight('#ffeecb', 1.75);
-  sun.position.set(1.64, 6.16, -7.71); // Godot rotation (-38, 168, 0)
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  // The ortho frustum must cover the whole room projected along the light, or
-  // its edge shows up as a hard shadow boundary across a wall.
-  sun.shadow.camera.left = -8;
-  sun.shadow.camera.right = 8;
-  sun.shadow.camera.top = 8;
-  sun.shadow.camera.bottom = -8;
-  sun.shadow.camera.near = 0.5;
-  sun.shadow.camera.far = 30;
-  sun.shadow.bias = -0.0004; // Godot shadow_bias 0.04
-  sun.shadow.normalBias = 0.02; // Godot shadow_normal_bias 2.5, in metres here
-  scene.add(sun);
-
-  const sky = new THREE.DirectionalLight('#dfd4c4', 1.15);
-  sky.position.set(-2.0, 5.0, -6.0);
-  scene.add(sky);
-
-  // Room-side warm fill: the back wall faces +z and nothing else in the rig
-  // reaches it until the window exists (T1.6). Without this the wall reads far
-  // darker than the approved render and the sun's pool looks like a spotlight.
-  const roomFill = new THREE.DirectionalLight('#ffe9c9', 0.3);
-  roomFill.position.set(-0.5, 2.6, 4.0);
-  scene.add(roomFill);
-
-  const cool = new THREE.DirectionalLight('#a8bcd6', 0.85);
-  cool.position.set(-4.0, 2.5, 3.0);
-  scene.add(cool);
-
-  const bounce = new THREE.DirectionalLight('#ffc79a', 0.22);
-  bounce.position.set(0.5, -3.0, 1.5);
-  scene.add(bounce);
-
-  const shelfFill = new THREE.PointLight('#ffd9b0', 1.6, 3.6, 2);
-  shelfFill.position.set(-3.0, 1.5, -1.1);
-  scene.add(shelfFill);
-
-  const shelfFillRight = new THREE.PointLight('#ffd9b0', 1.3, 3.2, 2);
-  shelfFillRight.position.set(2.6, 1.6, -2.6);
-  scene.add(shelfFillRight);
-
-  const tableFill = new THREE.PointLight('#ffe3bd', 0.55, 3.2, 2);
-  tableFill.position.set(-1.35, 1.75, -1.05);
-  scene.add(tableFill);
-
-  // Low warm ambient so no surface reads near black. The approved build gets
-  // its brightness on the back wall from the window itself, which this probe
-  // does not have yet (T1.6); until then the ambient carries it.
-  scene.add(new THREE.AmbientLight('#e8d6b4', 0.3));
+  // The rig and the tone curve live in `lighting.ts`, asserted by
+  // `tests/unit/lighting.spec.ts` against the constants it exports.
+  createLightingRig(scene);
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
   floor.rotation.x = -Math.PI / 2;
@@ -395,6 +352,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
    */
   const tapeSample = (cameraName?: string): TapeSample[] => {
     if (cameraName) setCamera(cameraName);
+    const label = cameraName ?? 'current';
     renderFrame();
     const gl = renderer.getContext();
     const width = renderer.domElement.width;
@@ -408,6 +366,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     const centre = new THREE.Vector3();
     const top = new THREE.Vector3();
     const bottom = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster();
     const best = new Map<string, TapeSample>();
     for (let i = 0; i < tapes.count; i += 1) {
       tapes.getMatrixAt(i, m);
@@ -438,9 +397,18 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       }
       const flatness = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
       if (flatness > 4) continue;
+      // A tape's centre sits behind whatever tape is stacked above it, so the
+      // projected point is not proof that this tape is the one on screen. Cast
+      // through that point and keep the sample only when this instance is the
+      // first thing the ray hits: otherwise the colour belongs to a neighbour
+      // and the per-shell table would be quietly wrong.
+      raycaster.setFromCamera(new THREE.Vector2(at.x, at.y), camera);
+      const hit = raycaster.intersectObject(tapes, false)[0];
+      if (!hit || hit.instanceId !== i) continue;
       const previous = best.get(shell);
       if (previous && previous.pxHeight >= pxHeight) continue;
       best.set(shell, {
+        camera: label,
         shell,
         rect: { x: px, y: py, w: 3, h: 3 },
         rgb: [Math.round(sum[0] / 9), Math.round(sum[1] / 9), Math.round(sum[2] / 9)] as [number, number, number],
@@ -451,6 +419,103 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     return [...best.values()];
   };
 
+  /**
+   * Ink on a silhouette: every pixel in a `margin`-wide ring around `rect`,
+   * compared with the approved line colour. A hull outline or a depth line
+   * drawn on a tape shows up here; a single row through the middle does not
+   * prove anything about the rest of the perimeter.
+   */
+  const perimeterInk = (
+    rect: { x: number; y: number; w: number; h: number },
+    margin = 3,
+    tolerance = 6,
+  ): { pixels: number; closest: number; at: { x: number; y: number } | null; scanned: number } => {
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const ink = [44, 27, 21];
+    const x0 = Math.max(0, Math.round(rect.x) - margin);
+    const x1 = Math.min(width - 1, Math.round(rect.x + rect.w) + margin);
+    const y0 = Math.max(0, Math.round(rect.y) - margin);
+    const y1 = Math.min(height - 1, Math.round(rect.y + rect.h) + margin);
+    let pixels = 0;
+    let closest = 255;
+    let at: { x: number; y: number } | null = null;
+    let scanned = 0;
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        const inside = x > Math.round(rect.x) && x < Math.round(rect.x + rect.w) && y > Math.round(rect.y) && y < Math.round(rect.y + rect.h);
+        if (inside) continue;
+        const i = ((height - 1 - y) * width + x) * 4;
+        const distance = Math.max(
+          Math.abs(buffer[i] - ink[0]),
+          Math.abs(buffer[i + 1] - ink[1]),
+          Math.abs(buffer[i + 2] - ink[2]),
+        );
+        scanned += 1;
+        if (distance < closest) {
+          closest = distance;
+          at = { x, y };
+        }
+        if (distance <= tolerance) pixels += 1;
+      }
+    }
+    return { pixels, closest, at, scanned };
+  };
+
+  /**
+   * Ink on a tape's own face. A hull outline (the `#2b1a12` backstop) or a
+   * depth line drawn on a tape shows up as a rim just inside the silhouette,
+   * which is what this scans: the rect inset by `inset` px, so the tape's own
+   * antialiased boundary against the board is not counted as a line.
+   *
+   * The ring outside the silhouette is reported separately by `perimeterInk`
+   * and is context, not a gate: at `04_shelf` a row is ~5 px wide, so a 3 px
+   * ring is mostly shelf board and neighbouring geometry.
+   */
+  const bodyInk = (
+    rect: { x: number; y: number; w: number; h: number },
+    inset = 1,
+    tolerance = 6,
+  ): { pixels: number; closest: number; at: { x: number; y: number } | null; scanned: number } => {
+    renderFrame();
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const ink = [44, 27, 21];
+    const x0 = Math.round(rect.x) + inset;
+    const x1 = Math.round(rect.x + rect.w) - inset;
+    const y0 = Math.round(rect.y) + inset;
+    const y1 = Math.round(rect.y + rect.h) - inset;
+    let pixels = 0;
+    let closest = 255;
+    let at: { x: number; y: number } | null = null;
+    let scanned = 0;
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) {
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const i = ((height - 1 - y) * width + x) * 4;
+        const distance = Math.max(
+          Math.abs(buffer[i] - ink[0]),
+          Math.abs(buffer[i + 1] - ink[1]),
+          Math.abs(buffer[i + 2] - ink[2]),
+        );
+        scanned += 1;
+        if (distance < closest) {
+          closest = distance;
+          at = { x, y };
+        }
+        if (distance <= tolerance) pixels += 1;
+      }
+    }
+    return { pixels, closest, at, scanned };
+  };
+
   const debugScene = () => {
     const m = new THREE.Matrix4();
     const pos: number[][] = [];
@@ -459,7 +524,13 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       const v = new THREE.Vector3().setFromMatrixPosition(m);
       pos.push([Number(v.x.toFixed(3)), Number(v.y.toFixed(3)), Number(v.z.toFixed(3))]);
     }
-    return { boards: boards.count, tapes: tapes.count, tags: tags.count, tail: pos, board0: (() => { const v = new THREE.Vector3(); boards.getMatrixAt(0, m); v.setFromMatrixPosition(m); return [v.x, v.y, v.z]; })() };
+    const shellSet = new Set<string>();
+    const instanceColour = new THREE.Color();
+    for (let i = 0; i < tapes.count; i += 1) {
+      tapes.getColorAt(i, instanceColour);
+      shellSet.add(`#${instanceColour.getHexString()}`);
+    }
+    return { shells: [...shellSet].sort(), boards: boards.count, tapes: tapes.count, tags: tags.count, tail: pos, board0: (() => { const v = new THREE.Vector3(); boards.getMatrixAt(0, m); v.setFromMatrixPosition(m); return [v.x, v.y, v.z]; })() };
   };
 
   const readPixels = (step = 4): { width: number; height: number; data: number[] } => {
@@ -785,6 +856,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     meanColor,
     inkStrength: () => ink.strength,
     tapeSample,
+    perimeterInk,
+    bodyInk,
     debugScene,
     readPixels,
     inkStats,

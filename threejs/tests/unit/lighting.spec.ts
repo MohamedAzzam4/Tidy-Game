@@ -1,0 +1,63 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { LIGHTING, applyToneMapping, createLightingRig } from '../../src/three/lighting';
+
+/**
+ * T-LIGHT: the rig is a set of constants, and the constants are the approved
+ * build's. These are unit assertions on the rig object rather than on rendered
+ * pixels, so a drift in a light's energy or in the exposure fails here before
+ * anyone looks at a frame. The rendered checks (ink colour, palette
+ * separation, tape width at 0.9 m) live in `tests/visual/probe.spec.ts`.
+ */
+describe('T-LIGHT rig', () => {
+  const scene = new THREE.Scene();
+  const rig = createLightingRig(scene);
+
+  it('has exactly one shadow-casting light', () => {
+    const casters = scene.children.filter((child) => (child as THREE.Light).isLight && (child as THREE.DirectionalLight).castShadow);
+    expect(casters.map((light) => light.name)).toEqual(['sun']);
+  });
+
+  it('locks the sun to the approved constants', () => {
+    expect(rig.sun.color.getHexString()).toBe('ffeecb');
+    expect(rig.sun.intensity).toBeCloseTo(1.75, 5);
+    expect(rig.sun.shadow.mapSize.x).toBe(2048);
+    expect(rig.sun.shadow.camera.left).toBe(-8);
+    expect(rig.sun.shadow.camera.right).toBe(8);
+    expect(rig.sun.shadow.camera.far).toBe(30);
+    expect(rig.sun.shadow.bias).toBeCloseTo(-0.0004, 6);
+    expect(rig.sun.shadow.normalBias).toBeCloseTo(0.02, 6);
+  });
+
+  it('carries the fills the approved rig has, at the values that balance it', () => {
+    expect(rig.sky.color.getHexString()).toBe('dfd4c4');
+    expect(rig.sky.intensity).toBeCloseTo(1.15, 5);
+    expect(rig.cool.color.getHexString()).toBe('a8bcd6');
+    expect(rig.cool.intensity).toBeCloseTo(0.85, 5);
+    expect(rig.bounce.color.getHexString()).toBe('ffc79a');
+    expect(rig.shelfFill.distance).toBeCloseTo(3.6, 5);
+    expect(rig.shelfFillRight.distance).toBeCloseTo(3.2, 5);
+    expect(rig.ambient.color.getHexString()).toBe('e8d6b4');
+  });
+
+  it('has no SSAO pass', () => {
+    expect(LIGHTING.ssao).toBe(false);
+  });
+
+  it('applies ACES at exposure 0.80 in one place', () => {
+    // A stub, because constructing a WebGLRenderer needs a live GL context and
+    // these are the four properties the pipeline owns.
+    const stub = {
+      outputColorSpace: '',
+      toneMapping: -1,
+      toneMappingExposure: -1,
+      shadowMap: { enabled: false, type: -1 },
+    } as unknown as THREE.WebGLRenderer;
+    applyToneMapping(stub);
+    expect(stub.outputColorSpace).toBe(THREE.SRGBColorSpace);
+    expect(stub.toneMapping).toBe(THREE.ACESFilmicToneMapping);
+    expect(stub.toneMappingExposure).toBeCloseTo(0.8, 5);
+    expect(stub.shadowMap.enabled).toBe(true);
+    expect(stub.shadowMap.type).toBe(THREE.PCFSoftShadowMap);
+  });
+});

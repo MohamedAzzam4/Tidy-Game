@@ -159,7 +159,20 @@ repeat.
     so the mask is 0 exactly where the line is drawn; and the mask scene was
     rendering the shaded toon material, not flat white.
     Prevention: mask with flat white and dilate the mask over the same taps the
-    depth edge uses; assert no ink pixel in a 3 px band around a tape edge.
+    depth edge uses.
+    Test, corrected 2026-12-05 (D4): the original check sampled one 6 px band on
+    one row through the middle of the tape silhouette and compared against the
+    ink colour. That cannot tell "no outline" from "the outline is somewhere
+    else on the perimeter", and the 77/255 figure quoted from it does not
+    reproduce. Replaced by `probe.bodyInk()`: every pixel of the tape's own
+    face, inset 1 px so its antialiased boundary against the board is not
+    counted, must be further than 6/255 per channel from `#2C1B15`. That is the
+    hull test - an inverted hull or a depth line drawn on a tape shows up as a
+    rim just inside the silhouette.
+    The ring *outside* the silhouette is reported by `probe.perimeterInk()` as
+    context and is deliberately not a gate: at `04_shelf` a row is about 5 px
+    wide, so a 3 px ring is mostly shelf board and neighbouring geometry, and
+    asserting zero ink there fails on the board's own line.
 
 18. **"Back-wall" rows belong on the back-left shelf, not the z = -3.5 wall.**
     Symptom (raised by a reviewer, 2026-12-05): the 24 rows at x = -3.31 with
