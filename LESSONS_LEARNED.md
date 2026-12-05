@@ -232,3 +232,19 @@ repeat.
     exactly that and stay as permanent diagnostics - do not let a later cleanup
     delete them as debug cruft. The T2.3 drag spec waits with
     `waitForFunction(() => __probe.drag().phase === 'idle')`.
+
+22. **A test that recomputes the implementation's formula proves nothing.**
+    (2026-12-05, T2.3) Symptom: `dragPosition` subtracted the grab offset
+    where it had to add it, so a dragged tape trailed the cursor by twice the
+    offset. The unit test for grab-point fidelity passed anyway, because its
+    expected value was built with the same `add`/`subtract` the implementation
+    used - it agreed with whatever the code did.
+    Root cause: the expected value came from the code under test.
+    Prevention: the expected value has to come from an independent source -
+    the page's own camera arithmetic, a hand-worked number, or the original
+    build's formula written out separately. In T2.3 the page's ray-plane
+    intersection (0.234 m of drift) caught what the unit suite could not, and
+    that is now the pattern: the unit suite holds the constants, the page
+    holds the geometry. When a test and its subject share a helper, the test
+    is a tautology; check who computed the expectation before trusting a
+    green.
