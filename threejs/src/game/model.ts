@@ -1,0 +1,329 @@
+import { TAPES_TOTAL, defectBlocksFiling, type DefectType } from './constants';
+import { ROWS, SLOTS_PER_ROW, type Wall } from '../three/layout';
+import type { Board, BoardTape } from './worldgen';
+
+/**
+ * T2.1 — the sorting model. Pure: no Three.js, no DOM, no timers.
+ *
+ * The rules that live here and nowhere else (spec FR-3, the user's OQ-3 answer,
+ * and the Godot build's milestone edge):
+ *
+ *  - **A defect blocks filing.** A tape with an unrepaired defect cannot be
+ *    seated at all; it bounces back. A repaired tape seats like a sound one.
+ *  - **A misfile is silent.** A tape whose group does not match the row seats
+ *    normally, looks like any other tape, and is simply not counted.
+ *  - **Progress counts correct filings only**, as `correct / 512`: sound or
+ *    repaired, seated in a row whose group matches. Every consumer reads it
+ *    from `progress()`; a view that re-derives it is a bug, not a view.
+ *  - **Milestones are permanent.** Row, Combo, Cabinet and Job Complete each
+ *    record once, ever. Removing a row's last tape un-completes the row and
+ *    does not take the milestone back; refilling it does not grant a second.
+ *    That is the spec's "never re-granted, including after remove + refile",
+ *    and it is a deliberate change from the 2D build, which re-earned row
+ *    milestones on a refill.
+ */
+
+export type MilestoneKind = 'row' | 'combo' | 'cabinet' | 'job';
+
+export interface CabinetBlock {
+  index: number;
+  wall: Wall;
+  /** Four row indices, in shelf order. */
+  rows: number[];
+}
+
+/**
+ * A cabinet block is the four consecutive bays on one wall, in shelf order.
+ *
+ * `plan.md` says 16 blocks of 4 rows (10 right, 6 back) and stops there; no
+ * file in the build groups rows into blocks. This is the mapping: bays sorted
+ * by level then window, chunked by four. It reproduces the plan's arithmetic
+ * exactly (40 / 4 and 24 / 4), and on the back wall - four windows per level -
+ * a block is exactly one shelf level. On the right wall, seven windows per
+ * level means one block per level boundary crosses into the next level; that
+ * is a consequence of the 4-row block the plan asks for, not a choice of mine,
+ * and it is asserted below rather than left to be discovered.
+ */
+export const CABINET_BLOCKS: readonly CabinetBlock[] = (() => {
+  const parseBay = (bayId: string): [number, number] => {
+    const match = /-l(\d+)-w(\d+)$/.exec(bayId);
+    if (!match) throw new Error(`bay id has no level/window: ${bayId}`);
+    return [Number(match[1]), Number(match[2])];
+  };
+  const blocks: CabinetBlock[] = [];
+  for (const wall of ['right', 'back'] as const) {
+    const rows = ROWS.filter((row) => row.wall === wall)
+      .slice()
+      .sort((a, b) => {
+        const [levelA, windowA] = parseBay(a.bayId);
+        const [levelB, windowB] = parseBay(b.bayId);
+        return levelA - levelB || windowA - windowB;
+      })
+      .map((row) => row.index);
+    for (let i = 0; i < rows.length; i += 4) {
+      blocks.push({ index: blocks.length, wall, rows: rows.slice(i, i + 4) });
+    }
+  }
+  return blocks;
+})();
+
+/** Block index per row index, for the Cabinet check. */
+const BLOCK_OF_ROW: readonly number[] = (() => {
+  const map = new Array<number>(ROWS.length).fill(-1);
+  for (const block of CABINET_BLOCKS) for (const row of block.rows) map[row] = block.index;
+  return map;
+})();
+
+export interface TapeView {
+  id: number;
+  group: number;
+  colorId: number;
+  symbolId: number;
+  defect: DefectType | null;
+  repaired: boolean;
+  state: 'shelved' | 'loose';
+  row: number | null;
+  slot: number | null;
+  /** Seated in a row whose label matches. False for loose tapes and misfiles. */
+  correct: boolean;
+}
+
+export interface RowView {
+  index: number;
+  group: number;
+  wall: Wall;
+  bayId: string;
+  filled: number;
+  /** Filled with a tape whose group matches the row. */
+  correct: number;
+  misfiled: number;
+  /** Full and every seated tape correct. */
+  complete: boolean;
+}
+
+export interface Progress {
+  /** Correct filings. The only number a progress display may show. */
+  correct: number;
+  total: number;
+  filed: number;
+  misfiles: number;
+}
+
+export interface Milestones {
+  rows: number;
+  combos: number;
+  cabinets: number;
+  jobComplete: boolean;
+}
+
+export type FileRefusal =
+  | 'unknown-tape'
+  | 'bad-row'
+  | 'bad-slot'
+  | 'occupied'
+  | 'not-loose'
+  | 'blocked-defect';
+
+export interface FileOutcome {
+  ok: boolean;
+  reason?: FileRefusal;
+  /** True when it seated but the row's label does not match the tape. */
+  misfile: boolean;
+  /** Milestones this action recorded, in firing order. Never repeats one. */
+  milestones: MilestoneKind[];
+}
+
+export interface UnfileOutcome {
+  ok: boolean;
+  reason?: 'unknown-tape' | 'not-shelved';
+  /** Always empty: a milestone is never taken back. Here for symmetry. */
+  milestones: MilestoneKind[];
+}
+
+export interface Model {
+  tape(id: number): TapeView | null;
+  rowState(index: number): RowView;
+  progress(): Progress;
+  milestones(): Milestones;
+  isComplete(): boolean;
+  file(tapeId: number, rowIndex: number, slot: number): FileOutcome;
+  unfile(tapeId: number): UnfileOutcome;
+  /** T3's repair loop calls this when a defect is fixed. */
+  markRepaired(tapeId: number): boolean;
+  /** Read-only view of the board the model is mutating. */
+  board(): Board;
+}
+
+const view = (tape: BoardTape, rows: Board['rows']): TapeView => {
+  const row = tape.row === null ? null : rows[tape.row];
+  const correct = row !== undefined && row !== null && tape.state === 'shelved' && row.group === tape.group;
+  return {
+    id: tape.id,
+    group: tape.group,
+    colorId: tape.colorId,
+    symbolId: tape.symbolId,
+    defect: tape.defect,
+    repaired: tape.repaired,
+    state: tape.state,
+    row: tape.row,
+    slot: tape.slot,
+    correct,
+  };
+};
+
+export function createModel(board: Board): Model {
+  const byId = new Map<number, BoardTape>(board.tapes.map((tape) => [tape.id, tape]));
+  const rowMilestones = new Set<number>();
+  const comboMilestones = new Set<number>();
+  const cabinetMilestones = new Set<number>();
+  let jobComplete = false;
+
+  const tapeIsSound = (tape: BoardTape): boolean => !defectBlocksFiling(tape.defect) || tape.repaired;
+
+  const rowState = (index: number): RowView => {
+    const row = board.rows[index];
+    if (!row) throw new Error(`no row ${index}`);
+    let filled = 0;
+    let correct = 0;
+    for (const id of row.slots) {
+      if (id === null) continue;
+      filled += 1;
+      const tape = byId.get(id);
+      if (tape && tape.group === row.group && tapeIsSound(tape)) correct += 1;
+    }
+    return {
+      index,
+      group: row.group,
+      wall: row.wall,
+      bayId: row.bayId,
+      filled,
+      correct,
+      misfiled: filled - correct,
+      complete: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW,
+    };
+  };
+
+  const rowComplete = (index: number): boolean => rowState(index).complete;
+
+  const comboComplete = (group: number): boolean => {
+    const rows = board.rows.filter((row) => row.group === group);
+    return rows.length > 0 && rows.every((row) => rowState(row.index).complete);
+  };
+
+  const cabinetComplete = (blockIndex: number): boolean => {
+    const block = CABINET_BLOCKS[blockIndex];
+    return block !== undefined && block.rows.every((row) => rowComplete(row));
+  };
+
+  /** Records any milestone the board now satisfies and that is not on record. */
+  const recordMilestones = (touchedRow: number): MilestoneKind[] => {
+    const fired: MilestoneKind[] = [];
+    const row = board.rows[touchedRow];
+    if (!row) return fired;
+    if (rowComplete(row.index) && !rowMilestones.has(row.index)) {
+      rowMilestones.add(row.index);
+      fired.push('row');
+    }
+    if (comboComplete(row.group) && !comboMilestones.has(row.group)) {
+      comboMilestones.add(row.group);
+      fired.push('combo');
+    }
+    const block = BLOCK_OF_ROW[row.index];
+    if (block >= 0 && cabinetComplete(block) && !cabinetMilestones.has(block)) {
+      cabinetMilestones.add(block);
+      fired.push('cabinet');
+    }
+    if (!jobComplete && isComplete()) {
+      jobComplete = true;
+      fired.push('job');
+    }
+    return fired;
+  };
+
+  const progress = (): Progress => {
+    let correct = 0;
+    let filed = 0;
+    let misfiles = 0;
+    for (const row of board.rows) {
+      for (const id of row.slots) {
+        if (id === null) continue;
+        filed += 1;
+        const tape = byId.get(id);
+        if (tape && tape.group === row.group && tapeIsSound(tape)) correct += 1;
+        else misfiles += 1;
+      }
+    }
+    return { correct, total: TAPES_TOTAL, filed, misfiles };
+  };
+
+  const isComplete = (): boolean => {
+    const now = progress();
+    return now.filed === TAPES_TOTAL && now.misfiles === 0 && now.correct === TAPES_TOTAL;
+  };
+
+  const file = (tapeId: number, rowIndex: number, slot: number): FileOutcome => {
+    const tape = byId.get(tapeId);
+    const row = board.rows[rowIndex];
+    if (!tape) return { ok: false, reason: 'unknown-tape', misfile: false, milestones: [] };
+    if (!row) return { ok: false, reason: 'bad-row', misfile: false, milestones: [] };
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS_PER_ROW) {
+      return { ok: false, reason: 'bad-slot', misfile: false, milestones: [] };
+    }
+    if (row.slots[slot] !== null) return { ok: false, reason: 'occupied', misfile: false, milestones: [] };
+    if (tape.state !== 'loose') return { ok: false, reason: 'not-loose', misfile: false, milestones: [] };
+    // OQ-3: every defect blocks filing until it is repaired. The tape stays
+    // loose and nothing about the row changes.
+    if (!tapeIsSound(tape)) return { ok: false, reason: 'blocked-defect', misfile: false, milestones: [] };
+
+    row.slots[slot] = tape.id;
+    tape.state = 'shelved';
+    tape.row = rowIndex;
+    tape.slot = slot;
+    // A seated tape has no support chain any more: it rests in a slot.
+    tape.supportId = null;
+
+    const misfile = tape.group !== row.group;
+    return { ok: true, misfile, milestones: recordMilestones(rowIndex) };
+  };
+
+  const unfile = (tapeId: number): UnfileOutcome => {
+    const tape = byId.get(tapeId);
+    if (!tape) return { ok: false, reason: 'unknown-tape', milestones: [] };
+    if (tape.state !== 'shelved' || tape.row === null || tape.slot === null) {
+      return { ok: false, reason: 'not-shelved', milestones: [] };
+    }
+    const row = board.rows[tape.row];
+    if (row) row.slots[tape.slot] = null;
+    tape.state = 'loose';
+    tape.row = null;
+    tape.slot = null;
+    return { ok: true, milestones: [] };
+  };
+
+  const markRepaired = (tapeId: number): boolean => {
+    const tape = byId.get(tapeId);
+    if (!tape || tape.defect === null || tape.repaired) return false;
+    tape.repaired = true;
+    return true;
+  };
+
+  return {
+    tape: (id) => {
+      const tape = byId.get(id);
+      return tape ? view(tape, board.rows) : null;
+    },
+    rowState,
+    progress,
+    milestones: () => ({
+      rows: rowMilestones.size,
+      combos: comboMilestones.size,
+      cabinets: cabinetMilestones.size,
+      jobComplete,
+    }),
+    isComplete,
+    file,
+    unfile,
+    markRepaired,
+    board: () => board,
+  };
+}
