@@ -218,3 +218,17 @@ repeat.
     to be the first hit across *both* instanced meshes; the table is reported
     per camera and compared only within a camera, with the closest pair and its
     camera named. Context numbers get the same provenance as gates.
+
+21. **An animation measured by sleeping measures the harness.** (2026-12-05, T2.2)
+    Symptom: the hover nudge read 0.0011 m of lift against the approved
+    0.015 m - a factor of fourteen, which reads as a broken animation.
+    Root cause: the e2e slept 200 ms and then sampled one frame. Headless
+    Chrome under swiftshader renders sparsely, and the first frame after the
+    hover was at progress 0.0025, so the nudge had barely begun. Two test bugs,
+    no page bug.
+    Prevention: anything that measures an animation polls the animation's own
+    reported state until that state says it finished or reached its value, and
+    never sleeps. `interaction.stats()` and the drag's `dragState()` exist for
+    exactly that and stay as permanent diagnostics - do not let a later cleanup
+    delete them as debug cruft. The T2.3 drag spec waits with
+    `waitForFunction(() => __probe.drag().phase === 'idle')`.
