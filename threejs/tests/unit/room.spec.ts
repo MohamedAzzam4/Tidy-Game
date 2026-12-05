@@ -188,13 +188,24 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
     expect(offsets.count).toBe(ROWS.length);
   });
 
-  it('leaves the locked lighting alone: nothing in the room casts a shadow', () => {
+  it('keeps the locked lighting: the two plants are the only shadow casters', () => {
+    // The room shipped with no shadow casters, because the lighting is locked.
+    // The user asked for the plant as real geometry that sits on a surface and
+    // casts a shadow, so the plant parts are the one exception. Anything else
+    // appearing here means something new started casting.
     const casters: string[] = [];
     scene.group.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (mesh.isMesh && mesh.castShadow) casters.push(mesh.name || '(unnamed)');
     });
-    expect(casters).toEqual([]);
+    expect(casters.sort()).toEqual([
+      'plant-left-leaves',
+      'plant-left-pot',
+      'plant-left-stems',
+      'plant-right-leaves',
+      'plant-right-pot',
+      'plant-right-stems',
+    ]);
   });
 
   it('adds no lights', () => {

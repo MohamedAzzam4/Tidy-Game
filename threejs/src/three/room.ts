@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   BAYS,
   BOARD_TOP,
@@ -499,7 +500,12 @@ export function buildRoom(options: RoomOptions = {}): THREE.Group {
   const frameMaterial = toonMaterial({ color: ROOM_COLOURS.frame });
 
   // Floor slab: top exactly at y = 0, so every floor contact is y = 0.
-  b.box('room-floor', [halfX * 2, floorThickness, halfZ * 2], [0, -floorThickness / 2, 0], floorMaterial);
+  // The floor receives shadows because the plants cast them: the sun is the one
+  // shadowed light, and a plant standing on a floor that cannot receive a shadow
+  // reads as pasted on. Nothing else casts, so the only shadow in the room is a
+  // plant's.
+  const floor = b.box('room-floor', [halfX * 2, floorThickness, halfZ * 2], [0, -floorThickness / 2, 0], floorMaterial);
+  floor.receiveShadow = true;
   b.box('room-ceiling', [halfX * 2, ceilingThickness, halfZ * 2], [0, height + ceilingThickness / 2, 0], ceilingMaterial);
 
   // Walls sit outside the room extents, so their inner faces are on ±halfX, ±halfZ.
@@ -808,36 +814,186 @@ export function buildBench(): { group: THREE.Group; surfaces: Map<string, THREE.
 
 // --------------------------------------------------------------- props
 
-function plant(
+// --------------------------------------------------------------- plants
+
+/**
+ * Half-width of a leaf at `u` along the midrib, as a fraction of the widest
+ * point, for one side of the blade. Swappable by design: the monstera's splits
+ * are notches cut into this function, and a fiddle-leaf or a snake plant is the
+ * same generator with a different outline.
+ */
+export type LeafOutline = (u: number, side: -1 | 1) => number;
+
+/**
+ * Monstera, from the approved drawing: heart-shaped blade, three splits a side,
+ * cut from the edge inward and not mirrored, which is what stops it reading as
+ * a fern.
+ */
+export const MONSTERA_LEAF: LeafOutline = (u, side) => {
+  const t = Math.min(1, Math.max(0, u));
+  const blade = Math.sin(Math.PI * Math.pow(t, 0.62));
+  const notches = side < 0 ? [0.34, 0.56, 0.78] : [0.44, 0.66, 0.87];
+  let cut = 1;
+  for (const at of notches) {
+    const d = Math.abs(t - at);
+    if (d < 0.05) cut = Math.min(cut, 0.16 + (d / 0.05) * 0.84);
+  }
+  return blade * cut;
+};
+
+export interface LeafShape {
+  /** Along the midrib, metres. */
+  length: number;
+  /** Half-width at the widest point, metres. */
+  width: number;
+  /** How far the blade curls back along its length. */
+  droop: number;
+  /** How much the blade folds up either side of the midrib. */
+  fold: number;
+  uSteps?: number;
+  vSteps?: number;
+}
+
+/**
+ * One leaf as a curved surface, not a card: the midrib runs along +y, the blade
+ * across x, and the fold and droop give it a crease and a curve. The normals
+ * come from the surface, so the ink pass draws a line along the midrib and
+ * around the blade like it does for every other prop.
+ */
+export function leafGeometry(outline: LeafOutline, shape: LeafShape): THREE.BufferGeometry {
+  const uSteps = shape.uSteps ?? 8;
+  const vSteps = shape.vSteps ?? 10;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let iu = 0; iu <= uSteps; iu += 1) {
+    const u = iu / uSteps;
+    for (let iv = 0; iv <= vSteps; iv += 1) {
+      const v = -1 + (2 * iv) / vSteps;
+      const side: -1 | 1 = v < 0 ? -1 : 1;
+      const half = outline(u, side) * shape.width;
+      // Local space: x across the blade, z along the midrib, y the normal. The
+      // blade lies in the x-z plane and faces up, which is how a monstera holds
+      // its leaves; the droop curls the tip down and the fold creases it either
+      // side of the midrib.
+      positions.push(
+        v * half,
+        shape.fold * Math.abs(v) * half - shape.droop * u * u,
+        shape.length * u,
+      );
+    }
+  }
+  const stride = vSteps + 1;
+  for (let iu = 0; iu < uSteps; iu += 1) {
+    for (let iv = 0; iv < vSteps; iv += 1) {
+      const a = iu * stride + iv;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** A tapered pot with a rim and a soil disc, as in the drawing. */
+function potGeometry(): THREE.BufferGeometry[] {
+  return [
+    new THREE.CylinderGeometry(0.115, 0.088, 0.19, 20).translate(0, 0.095, 0),
+    new THREE.CylinderGeometry(0.125, 0.122, 0.036, 20).translate(0, 0.205, 0),
+    new THREE.CylinderGeometry(0.118, 0.112, 0.016, 20).translate(0, 0.168, 0),
+    new THREE.CylinderGeometry(0.104, 0.104, 0.012, 18).translate(0, 0.222, 0),
+  ];
+}
+
+/**
+ * A potted plant as objects: a pot, stems along curves, and seven leaves built
+ * from the outline it is given. Merged per material, so a plant is three draw
+ * calls rather than twenty.
+ */
+function pottedPlant(
   b: Builder,
   id: string,
   at: readonly [number, number, number],
   seed: number,
-  height = 0.42,
+  outline: LeafOutline,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = id;
   group.position.set(at[0], at[1], at[2]);
   b.group.add(group);
-  const potMaterial = toonMaterial({ color: ROOM_COLOURS.terracotta });
+
+  const terracotta = toonMaterial({ color: ROOM_COLOURS.terracotta });
+  const soil = toonMaterial({ color: '#4a3413' });
   const leafMaterial = toonMaterial({ color: ROOM_COLOURS.leaf });
-  const leafDeep = toonMaterial({ color: ROOM_COLOURS.leafDeep });
-  b.cone(`${id}-pot`, 0.13, 0.1, 0.17, [0, 0.085, 0], potMaterial, [0, 0, 0], group);
+  const stemMaterial = toonMaterial({ color: ROOM_COLOURS.leafDeep });
+
+  const potParts = potGeometry();
+  const pot = new THREE.Mesh(mergeGeometries([potParts[0], potParts[1], potParts[2]]), terracotta);
+  pot.name = `${id}-pot`;
+  pot.castShadow = true;
+  pot.receiveShadow = true;
+  group.add(pot);
+  b.built.push({ mesh: pot, geometry: pot.geometry, material: terracotta });
+
+  const soilDisc = new THREE.Mesh(potParts[3], soil);
+  soilDisc.name = `${id}-soil`;
+  group.add(soilDisc);
+  b.built.push({ mesh: soilDisc, geometry: soilDisc.geometry, material: soil });
+
   const rng = new Rng(seed);
-  for (let i = 0; i < 9; i += 1) {
-    const angle = rng.range(0, Math.PI * 2);
-    const tilt = rng.range(0.25, 0.9);
-    const length = height * rng.range(0.55, 1);
-    const leaf = b.box(
-      `${id}-leaf-${i}`,
-      [0.02, length, 0.075],
-      [Math.cos(angle) * 0.05, 0.16 + length * 0.35, Math.sin(angle) * 0.05],
-      i % 3 === 0 ? leafDeep : leafMaterial,
-      [tilt * Math.sin(angle), rng.range(0, Math.PI), tilt * Math.cos(angle)],
-      group,
+  const leafParts: THREE.BufferGeometry[] = [];
+  const stemParts: THREE.BufferGeometry[] = [];
+  const count = 7;
+  for (let i = 0; i < count; i += 1) {
+    // Golden angle around the pot, so the leaves never line up.
+    const yaw = i * 2.39996 + rng.range(-0.18, 0.18);
+    const baseY = 0.26 + (i / (count - 1)) * 0.36 + rng.range(-0.02, 0.02);
+    const reach = rng.range(0.03, 0.1);
+    const tilt = rng.range(0.85, 1.2);
+    const base = new THREE.Vector3(Math.cos(yaw) * reach, baseY, Math.sin(yaw) * reach);
+
+    const leaf = leafGeometry(outline, {
+      length: rng.range(0.3, 0.42),
+      width: rng.range(0.12, 0.17),
+      droop: rng.range(0.06, 0.12),
+      fold: rng.range(0.2, 0.3),
+    });
+    // Point the midrib up and outward, then turn the leaf around the pot. The
+    // tilt is measured from horizontal: a leaf held out at 50 to 70 degrees
+    // shows its face to the room instead of its edge.
+    const matrix = new THREE.Matrix4().makeRotationY(yaw);
+    matrix.multiply(new THREE.Matrix4().makeRotationX(-tilt));
+    matrix.setPosition(base.x, base.y, base.z);
+    leafParts.push(leaf.applyMatrix4(matrix));
+
+    // A stem from the soil to the leaf base, bowing outward on the way.
+    const start = new THREE.Vector3(Math.cos(yaw) * 0.035, 0.2, Math.sin(yaw) * 0.035);
+    const control = new THREE.Vector3(
+      (start.x + base.x) / 2 + Math.cos(yaw) * 0.02,
+      0.2 + (base.y - 0.2) * 0.62,
+      (start.z + base.z) / 2 + Math.sin(yaw) * 0.02,
     );
-    leaf.name = `${id}-leaf-${i}`;
+    const curve = new THREE.QuadraticBezierCurve3(start, control, base);
+    stemParts.push(new THREE.TubeGeometry(curve, 8, 0.0085, 5, false));
   }
+
+  const leaves = new THREE.Mesh(mergeGeometries(leafParts), leafMaterial);
+  leaves.name = `${id}-leaves`;
+  leaves.castShadow = true;
+  leaves.receiveShadow = true;
+  group.add(leaves);
+  b.built.push({ mesh: leaves, geometry: leaves.geometry, material: leafMaterial });
+
+  const stems = new THREE.Mesh(mergeGeometries(stemParts), stemMaterial);
+  stems.name = `${id}-stems`;
+  stems.castShadow = true;
+  group.add(stems);
+  b.built.push({ mesh: stems, geometry: stems.geometry, material: stemMaterial });
+
   return group;
 }
 
@@ -882,12 +1038,12 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   // 2-3. Two potted plants on the floor.
   {
     const left: [number, number, number] = [-ROOM.halfX + 0.42, 0, ROOM.halfZ - 0.95];
-    const group = plant(b, 'plant-left', left, 31, 0.46);
-    record('plant-left', 'plant', 'surface', 'floor', group, new THREE.Vector3(left[0], 0, left[2]), 'terracotta pot, nine leaves');
+    const group = pottedPlant(b, 'plant-left', left, 31, MONSTERA_LEAF);
+    record('plant-left', 'plant', 'surface', 'floor', group, new THREE.Vector3(left[0], 0, left[2]), 'terracotta pot, seven monstera leaves on curved stems');
 
     const right: [number, number, number] = [ROOM.halfX - 0.45, 0, -ROOM.halfZ + 0.55];
-    const group2 = plant(b, 'plant-right', right, 37, 0.4);
-    record('plant-right', 'plant', 'surface', 'floor', group2, new THREE.Vector3(right[0], 0, right[2]), 'terracotta pot, nine leaves');
+    const group2 = pottedPlant(b, 'plant-right', right, 37, MONSTERA_LEAF);
+    record('plant-right', 'plant', 'surface', 'floor', group2, new THREE.Vector3(right[0], 0, right[2]), 'terracotta pot, seven monstera leaves on curved stems');
   }
 
   // 4. Hanging plant from the ceiling.
