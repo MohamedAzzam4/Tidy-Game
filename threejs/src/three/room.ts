@@ -675,8 +675,13 @@ export function buildShelves(): { group: THREE.Group; surfaces: Map<string, THRE
   return { group: b.group, surfaces };
 }
 
-/** Row tag plane: the approved 2.4:1 strip, centred on the row start. */
-export const ROW_TAG = { width: 0.15, height: 0.0625 } as const;
+/**
+ * The row tag, option A (user, 2026-12-05): the concept's chip, 0.030 m wide by
+ * 0.058 m tall, sitting 0.016 m before the first slot so it covers no slot at
+ * all. The height follows the atlas cell's aspect (160x310) so the glyph is not
+ * stretched: 0.030 x 310/160 = 0.0581.
+ */
+export const ROW_TAG = { width: 0.03, height: 0.058125, gapBeforeRow: 0.016 } as const;
 
 /** Row labels: cream chip with the group's colour and printed symbol, one per row. */
 export function buildRowLabels(atlas: THREE.Texture): THREE.InstancedMesh {
@@ -690,7 +695,7 @@ export function buildRowLabels(atlas: THREE.Texture): THREE.InstancedMesh {
   ROWS.forEach((row: Row, index: number) => {
     const intoRoom = row.wall === 'right' ? -1 : 1;
     matrix.compose(
-      new THREE.Vector3(row.x, row.y, row.z0 + (ROW_LEN - ROW_TAG.width) / 2),
+      new THREE.Vector3(row.x, row.y, row.z0 - ROW_TAG.gapBeforeRow - ROW_TAG.width / 2),
       quaternion.setFromEuler(new THREE.Euler(0, (intoRoom * Math.PI) / 2, 0)),
       scale,
     );

@@ -75,11 +75,20 @@ at 6:40 AM. A first-person shot is diffed against set 2 and against
 
 - **Row tags:** `threejs/public/tags/tag_cX_sY.png` are the approved textures
   from `origin/3d-first-pass:godot/fp/tex/`, copied verbatim by
-  `threejs/scripts/fetch-tags.sh` (column = colorId, row = symbolId). They are
-  never redrawn on this branch. `threejs/scripts/build-atlas.mjs` composes
-  `public/label-atlas.png` from them and verifies the set is complete; the
-  runtime loads that atlas as printed art, uncolour-managed, so the ink texel
-  `#2C1B15` on cream `#f6ecd8` is exactly what reaches the screen.
+  `threejs/scripts/fetch-tags.sh` (column = colorId, row = symbolId). The 32
+  source cells are never redrawn on this branch; their symbol ink is what the
+  atlas carries.
+  `threejs/scripts/build-atlas.mjs` composes `public/label-atlas.png` and
+  verifies the set is complete; the runtime loads that atlas as printed art,
+  uncolour-managed, so the ink texel `#2C1B15` on cream `#f6ecd8` is exactly
+  what reaches the screen.
+  **Changed 2026-12-05 (option A, the user's pick):** the atlas is no longer
+  the approved 288x120 strip. `scripts/compose-atlas.py` recomposes it at
+  **160x310 cells, atlas 1280x1240**, from the same 32 approved tags — the
+  symbol shapes are lifted and scaled uniformly, not redrawn — and the tag
+  plane in `src/three/room.ts` is **0.030 x 0.0581 m**, sitting 0.016 m before
+  the row start so it covers zero slots. The approved strip art stays in
+  `public/tags/` and in git history.
 
 ## Tech pins
 

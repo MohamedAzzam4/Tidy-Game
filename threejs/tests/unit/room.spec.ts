@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import {
   PROP_IDS,
   ROOM_COLOURS,
+  ROW_TAG,
   buildRoomScene,
   rowChannels,
   type PropRecord,
 } from '../../src/three/room';
-import { BAYS, BOARD_TOP, ROOM, ROWS, ROWS_PER_GROUP, TAPE_W } from '../../src/three/layout';
+import { BAYS, BOARD_TOP, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { INK } from '../../src/three/materials';
 
 /**
@@ -202,6 +203,67 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
       if ((node as THREE.Light).isLight) lights.push(node.name || node.type);
     });
     expect(lights).toEqual([]);
+  });
+});
+
+describe('row tag (option A, user 2026-12-05)', () => {
+  it('is the concept chip, not the approved strip', () => {
+    expect(ROW_TAG.width).toBeCloseTo(0.03, 4);
+    expect(ROW_TAG.height).toBeCloseTo(0.0581, 3);
+    const labels = scene.labels as THREE.InstancedMesh;
+    const parameters = (labels.geometry as THREE.PlaneGeometry).parameters;
+    expect(parameters.width).toBeCloseTo(ROW_TAG.width, 6);
+    expect(parameters.height).toBeCloseTo(ROW_TAG.height, 6);
+  });
+
+  it('covers zero slots, counted rather than asserted', () => {
+    const labels = scene.labels as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const quaternion = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    let covered = 0;
+    const detail: string[] = [];
+    ROWS.forEach((row, index) => {
+      labels.getMatrixAt(index, matrix);
+      matrix.decompose(position, quaternion, scale);
+      const tagStart = position.z - ROW_TAG.width / 2;
+      const tagEnd = position.z + ROW_TAG.width / 2;
+      let rowCovered = 0;
+      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
+        const slotStart = row.z0 + slot * SLOT_PITCH - TAPE_H / 2;
+        const slotEnd = row.z0 + slot * SLOT_PITCH + TAPE_H / 2;
+        if (slotEnd > tagStart && slotStart < tagEnd) rowCovered += 1;
+      }
+      covered += rowCovered;
+      if (rowCovered > 0) detail.push(`row ${index}: ${rowCovered} slot(s)`);
+    });
+    expect(detail).toEqual([]);
+    expect(covered).toBe(0);
+  });
+
+  it('keeps the tag in front of the row, clear of the first slot', () => {
+    const labels = scene.labels as THREE.InstancedMesh;
+    const matrix = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const quaternion = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    let tightest = Number.POSITIVE_INFINITY;
+    ROWS.forEach((row, index) => {
+      labels.getMatrixAt(index, matrix);
+      matrix.decompose(position, quaternion, scale);
+      const tagEnd = position.z + ROW_TAG.width / 2;
+      const firstSlotStart = row.z0 - TAPE_H / 2;
+      tightest = Math.min(tightest, firstSlotStart - tagEnd);
+    });
+    expect(tightest).toBeGreaterThan(0.004);
+  });
+
+  it('matches the atlas cell aspect so no glyph is stretched', () => {
+    const planeAspect = ROW_TAG.width / ROW_TAG.height;
+    // 160x310 cells, scripts/compose-atlas.py.
+    const cellAspect = 160 / 310;
+    expect(Math.abs(planeAspect - cellAspect)).toBeLessThan(0.005);
   });
 });
 

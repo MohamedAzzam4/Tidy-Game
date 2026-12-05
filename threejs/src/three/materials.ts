@@ -126,8 +126,10 @@ export const ATLAS_ROWS = 4;
  * needs no binary assets; the approved PNGs stay the visual reference.
  */
 export function buildAtlas(): THREE.CanvasTexture {
-  const cellW = 256;
-  const cellH = 160;
+  // Same cell ratio as the shipped atlas (option A, 160x310): a fallback with a
+  // different aspect would stretch every glyph while it is on screen.
+  const cellW = 160;
+  const cellH = 310;
   const canvas = document.createElement('canvas');
   canvas.width = cellW * ATLAS_COLS;
   canvas.height = cellH * ATLAS_ROWS;
@@ -139,12 +141,13 @@ export function buildAtlas(): THREE.CanvasTexture {
       const y = row * cellH;
       ctx.fillStyle = INK.label;
       ctx.fillRect(x, y, cellW, cellH);
+      // Colour chip on top, symbol below: the option A layout.
       ctx.fillStyle = SHELL[GAME_COLORS[col]];
-      ctx.fillRect(x + 8, y + 8, cellW * 0.24, cellH - 16);
+      ctx.fillRect(x + cellW * 0.22, y + cellH * 0.11, cellW * 0.56, cellW * 0.56);
       ctx.fillStyle = INK.line;
-      const size = Math.min(cellW, cellH) * 0.62;
+      const size = cellW * 0.66;
       ctx.save();
-      ctx.translate(x + cellW * 0.52, y + (cellH - size) / 2);
+      ctx.translate(x + (cellW - size) / 2, y + cellH * 0.55);
       SYMBOLS[row](ctx, size);
       ctx.restore();
     }
