@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
-import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, shellColor, toonMaterial } from './materials';
+import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, toonMaterial } from './materials';
 import {
   BAYS,
   BOARD_TOP,
@@ -34,6 +34,7 @@ export interface ProbeHandle {
   setCamera(name: string): void;
   setInkStrength(value: number): void;
   legibility(cameraName: string): Legibility;
+  readingDistance(): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   paletteSample(): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
@@ -80,7 +81,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-  const sun = new THREE.DirectionalLight('#ffeecb', 2.35);
+  const sun = new THREE.DirectionalLight('#ffeecb', 1.75);
   sun.position.set(1.64, 6.16, -7.71); // Godot rotation (-38, 168, 0)
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -96,41 +97,41 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   sun.shadow.normalBias = 0.02; // Godot shadow_normal_bias 2.5, in metres here
   scene.add(sun);
 
-  const sky = new THREE.DirectionalLight('#dfd4c4', 1.7);
+  const sky = new THREE.DirectionalLight('#dfd4c4', 1.15);
   sky.position.set(-2.0, 5.0, -6.0);
   scene.add(sky);
 
   // Room-side warm fill: the back wall faces +z and nothing else in the rig
   // reaches it until the window exists (T1.6). Without this the wall reads far
   // darker than the approved render and the sun's pool looks like a spotlight.
-  const roomFill = new THREE.DirectionalLight('#ffe9c9', 0.62);
+  const roomFill = new THREE.DirectionalLight('#ffe9c9', 0.45);
   roomFill.position.set(-0.5, 2.6, 4.0);
   scene.add(roomFill);
 
-  const cool = new THREE.DirectionalLight('#a8bcd6', 0.7);
+  const cool = new THREE.DirectionalLight('#a8bcd6', 0.5);
   cool.position.set(-4.0, 2.5, 3.0);
   scene.add(cool);
 
-  const bounce = new THREE.DirectionalLight('#ffc79a', 0.3);
+  const bounce = new THREE.DirectionalLight('#ffc79a', 0.22);
   bounce.position.set(0.5, -3.0, 1.5);
   scene.add(bounce);
 
-  const shelfFill = new THREE.PointLight('#ffd9b0', 4.0, 3.6, 2);
+  const shelfFill = new THREE.PointLight('#ffd9b0', 2.8, 3.6, 2);
   shelfFill.position.set(-3.0, 1.5, -1.1);
   scene.add(shelfFill);
 
-  const shelfFillRight = new THREE.PointLight('#ffd9b0', 3.2, 3.2, 2);
+  const shelfFillRight = new THREE.PointLight('#ffd9b0', 2.2, 3.2, 2);
   shelfFillRight.position.set(2.6, 1.6, -2.6);
   scene.add(shelfFillRight);
 
-  const tableFill = new THREE.PointLight('#ffe3bd', 1.3, 3.2, 2);
+  const tableFill = new THREE.PointLight('#ffe3bd', 0.95, 3.2, 2);
   tableFill.position.set(-1.35, 1.75, -1.05);
   scene.add(tableFill);
 
   // Low warm ambient so no surface reads near black. The approved build gets
   // its brightness on the back wall from the window itself, which this probe
   // does not have yet (T1.6); until then the ambient carries it.
-  scene.add(new THREE.AmbientLight('#e8d6b4', 0.55));
+  scene.add(new THREE.AmbientLight('#e8d6b4', 0.4));
 
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.halfX * 2, ROOM.halfZ * 2), toonMaterial({ color: '#c2ae98' }));
   floor.rotation.x = -Math.PI / 2;
@@ -276,7 +277,9 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   ROWS.forEach((row, i) => {
     const intoRoom = row.wall === 'right' ? -1 : 1;
     matrix.compose(
-      new THREE.Vector3(row.x + intoRoom * 0.16, row.y - TAPE_W * 0.32, row.z0 - 0.032),
+      // Tag plate: centred on the row, flush at its start, in the tapes' plane
+      // (look-target-1st-03, godot-look/04_shelf).
+      new THREE.Vector3(row.x, row.y, row.z0 + (ROW_LEN - 0.15) / 2),
       quaternion.setFromEuler(new THREE.Euler(0, (intoRoom * Math.PI) / 2, 0)),
       scale,
     );
@@ -496,6 +499,75 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     });
   };
 
+  /**
+   * Measured tape width at the 0.9 m reading distance. Puts a camera 0.9 m
+   * square in front of one tape, renders, and counts the contiguous run of
+   * tape pixels down the centre column. This is a pixel measurement, not the
+   * projection arithmetic the old budget used.
+   */
+  const readingDistance = (): { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } } => {
+    const preset = DIAGNOSTIC_CAMERAS.find((entry) => entry.name === '04_shelf')!;
+    const target = new THREE.Vector3(preset.lookAt[0], preset.lookAt[1], preset.lookAt[2]);
+    let bestRow = ROWS[0];
+    let bestScore = Infinity;
+    for (const candidate of ROWS) {
+      const middle = slotWorld(candidate, 3);
+      const score = new THREE.Vector3(middle.x, middle.y, middle.z).distanceTo(target);
+      if (score < bestScore) { bestScore = score; bestRow = candidate; }
+    }
+    const tape = slotWorld(bestRow, 3);
+    const intoRoom = bestRow.wall === 'right' ? -1 : 1;
+    camera.position.set(tape.x + intoRoom * 0.9, tape.y, tape.z);
+    camera.fov = 46;
+    camera.updateProjectionMatrix();
+    camera.lookAt(new THREE.Vector3(tape.x, tape.y, tape.z));
+    camera.updateMatrixWorld();
+    renderFrame();
+
+    const gl = renderer.getContext();
+    const width = renderer.domElement.width;
+    const height = renderer.domElement.height;
+    const buffer = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    const cx = Math.round(width / 2);
+    // Render the same camera twice, once with the tapes hidden, and count the
+    // rows where the two frames differ: that is the tape's pixel height.
+    const withTapes = buffer.slice();
+    tapes.visible = false;
+    tags.visible = false;
+    renderFrame();
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
+    tapes.visible = true;
+    tags.visible = true;
+    renderFrame();
+    // Longest contiguous run of strongly differing pixels in the centre column:
+    // hiding the tapes also lifts soft shadow and AO on the board, so only a
+    // large difference counts as tape.
+    let top = -1;
+    let bottom = -1;
+    let runStart = -1;
+    let bestLen = 0;
+    for (let y = 0; y <= height; y += 1) {
+      let hit = false;
+      if (y < height) {
+        const i = (y * width + cx) * 4;
+        const diff = Math.abs(withTapes[i] - buffer[i]) + Math.abs(withTapes[i + 1] - buffer[i + 1]) + Math.abs(withTapes[i + 2] - buffer[i + 2]);
+        hit = diff > 60;
+      }
+      if (hit && runStart < 0) runStart = y;
+      if (!hit && runStart >= 0) {
+        if (y - runStart > bestLen) { bestLen = y - runStart; top = runStart; bottom = y - 1; }
+        runStart = -1;
+      }
+    }
+    const widthPx = top >= 0 ? bottom - top + 1 : 0;
+    return {
+      widthPx,
+      distanceM: 0.9,
+      rect: { x: cx - 2, y: Math.max(0, height - 1 - bottom), w: 5, h: widthPx },
+    };
+  };
+
   /** Show the palette card, render one frame, sample each shell's centre. */
   const paletteSample = (): { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[] => {
     paletteCard.visible = true;
@@ -625,14 +697,25 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     setExposure: (value: number) => ink.setExposure(value),
     legibility,
     paletteSample,
+    readingDistance,
     labelInkStats,
     meanColor,
     inkStrength: () => ink.strength,
     debugScene,
     readPixels,
     inkStats,
-    ready: true,
+    ready: false,
   };
   (window as unknown as { __probe: ProbeHandle }).__probe = handle;
+  // The approved tag atlas replaces the procedural fallback as soon as it
+  // loads; nothing measures or screenshots until it has.
+  loadAtlas()
+    .then((texture) => {
+      (tags.material as THREE.ShaderMaterial).uniforms.uAtlas.value = texture;
+      handle.ready = true;
+    })
+    .catch(() => {
+      handle.ready = true;
+    });
   return handle;
 }

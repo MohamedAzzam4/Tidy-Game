@@ -71,6 +71,16 @@ at 6:40 AM. A first-person shot is diffed against set 2 and against
 | `docs/references/godot-look/rep_defects.png` | engine | Approved defect visuals (one per type) |
 | `docs/references/godot-look/rep_repaired.png` | engine | Approved repaired-tape close-up |
 
+## Asset provenance
+
+- **Row tags:** `threejs/public/tags/tag_cX_sY.png` are the approved textures
+  from `origin/3d-first-pass:godot/fp/tex/`, copied verbatim by
+  `threejs/scripts/fetch-tags.sh` (column = colorId, row = symbolId). They are
+  never redrawn on this branch. `threejs/scripts/build-atlas.mjs` composes
+  `public/label-atlas.png` from them and verifies the set is complete; the
+  runtime loads that atlas as printed art, uncolour-managed, so the ink texel
+  `#2C1B15` on cream `#f6ecd8` is exactly what reaches the screen.
+
 ## Tech pins
 
 - `three` **0.186.x** (exact: `0.186.1`). Vanilla Three.js + Vite +

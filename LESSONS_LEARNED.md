@@ -160,3 +160,16 @@ repeat.
     rendering the shaded toon material, not flat white.
     Prevention: mask with flat white and dilate the mask over the same taps the
     depth edge uses; assert no ink pixel in a 3 px band around a tape edge.
+
+18. **"Back-wall" rows belong on the back-left shelf, not the z = -3.5 wall.**
+    Symptom (raised by a reviewer, 2026-12-05): the 24 rows at x = -3.31 with
+    slots advancing in Z were reported as "floating in the open along a plane
+    parallel to the left wall".
+    Root cause of the report: the bay family is named `back` in the ported
+    data, which reads as the back wall.
+    Source: `room.gd:1035-1036` builds "a tall tape shelf against the back-left
+    wall, facing +X" at `x = -ROOM_X + 0.55 = -3.45`, spanning z -3.34 to -1.0,
+    with tapes at `x + 0.14 = -3.31` stepping in z. `godot-look/01_room.png`
+    shows the same big left-hand shelf wall.
+    Prevention: the rows stay where they are. What was missing is the shelf
+    carcass around them, which is room geometry (T1.6), not a layout error.

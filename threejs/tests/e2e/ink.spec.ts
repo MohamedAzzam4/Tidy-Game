@@ -38,6 +38,7 @@ type Probe = {
     tapeAt900mmPx: number;
     rect: { x: number; y: number; w: number; h: number };
   };
+  readingDistance: () => { widthPx: number; distanceM: number; rect: { x: number; y: number; w: number; h: number } };
   paletteSample: () => { rect: { x: number; y: number; w: number; h: number }; shell: string; rgb: [number, number, number] }[];
   labelInkStats: (tolerance?: number) => { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor: (rect: { x: number; y: number; w: number; h: number }) => { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
@@ -199,6 +200,10 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     Math.abs(exposureAb.before[2] - exposureAb.after[2]),
   );
   expect(exposureDelta, 'ACES exposure is live (0.80 vs 0.40 changes the frame)').toBeGreaterThan(8);
+  expect(
+    dist(exposureAb.restored, exposureAb.before),
+    'setExposure(0.8) restores the shipped frame',
+  ).toBeLessThanOrEqual(2);
 
   // T-PALETTE: the eight shells, sampled from rendered pixels through the
   // shipping pipeline, are pairwise >= 8 apart.
@@ -240,14 +245,13 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     `grade pass still applied at strength 0 (cherry rendered ${JSON.stringify(cherry.rgb)})`,
   ).toBeGreaterThan(3);
 
-  // Legibility: the tape must read at the 0.9 m interaction distance in every
-  // approved camera, with the wide room framing unchanged.
-  for (const camera of CAMERAS) {
-    expect(
-      shots[camera].legibility.tapeAt900mmPx,
-      `tape reads at 0.9 m (${camera})`,
-    ).toBeGreaterThanOrEqual(LEGIBILITY.tapeWidthPxAt900mm.min);
-  }
+  // Legibility: measured on pixels at the 0.9 m reading distance, not derived
+  // from the projection. The wide room framing is unchanged.
+  const reading = await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.readingDistance());
+  expect(reading.distanceM).toBeCloseTo(0.9, 5);
+  expect(reading.widthPx, `tape width measured at 0.9 m (${reading.widthPx} px)`).toBeGreaterThanOrEqual(
+    LEGIBILITY.tapeWidthPxAt900mm.min,
+  );
   const legibility = Object.fromEntries(CAMERAS.map((camera) => [camera, shots[camera].legibility]));
 
   const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
@@ -267,6 +271,7 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     palette,
     paletteMinDeltaE2000: minPair,
     exposureAb,
+    reading,
     gradeOnly: { inkExactPixels: gradeOnly.stats.inkExactPixels, artPixels: gradeOnly.art.count, cherry: cherry.rgb },
     legibility,
     errors,

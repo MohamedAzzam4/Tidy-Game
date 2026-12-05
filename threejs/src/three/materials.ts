@@ -30,7 +30,9 @@ export function shellColor(group: number): THREE.Color {
 
 /** Three-band gradient map: shade floor, mid, lit (`toon.gdshader` 0.48 / 0.52). */
 const GRADIENT = (() => {
-  const texture = new THREE.DataTexture(new Uint8Array([0, 122, 255]), 3, 1, THREE.RedFormat);
+  // A shade band must be a darkened albedo, never black: 0 in the gradient map
+  // multiplies the diffuse to zero and turns every unlit face into a void.
+  const texture = new THREE.DataTexture(new Uint8Array([110, 190, 255]), 3, 1, THREE.RedFormat);
   texture.minFilter = THREE.NearestFilter;
   texture.magFilter = THREE.NearestFilter;
   texture.needsUpdate = true;
@@ -145,6 +147,30 @@ export function buildAtlas(): THREE.CanvasTexture {
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   return texture;
+}
+
+/**
+ * The approved tag atlas, composed from the `tag_cX_sY.png` textures by
+ * `scripts/build-atlas.mjs`. Printed art is display-space, so the texture is
+ * never colour-managed: the texel is the colour that must appear on screen.
+ */
+export function loadAtlas(url = '/label-atlas.png'): Promise<THREE.Texture> {
+  return new Promise((resolve, reject) => {
+    new THREE.TextureLoader().load(
+      url,
+      (texture) => {
+        texture.colorSpace = THREE.NoColorSpace;
+        texture.magFilter = THREE.LinearFilter;
+        // No mipmaps: a mip averages the glyph with the cream and the printed
+        // ink stops being #2C1B15 on screen, which is a promise, not a detail.
+        texture.minFilter = THREE.LinearFilter;
+        texture.generateMipmaps = false;
+        resolve(texture);
+      },
+      undefined,
+      () => reject(new Error(`label atlas failed to load: ${url}`)),
+    );
+  });
 }
 
 /** Atlas cell offset for a group id: one 8x4 grid, column = group % 8. */

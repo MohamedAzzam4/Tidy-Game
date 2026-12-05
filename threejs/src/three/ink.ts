@@ -83,10 +83,11 @@ export class InkPass {
       depthBuffer: true,
       depthTexture: new THREE.DepthTexture(width, height),
       type: THREE.HalfFloatType,
+      samples: 4,
     });
-    this.gradeTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
-    this.maskTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: true });
-    this.normalTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
+    this.gradeTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, samples: 4 });
+    this.maskTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: true, samples: 4 });
+    this.normalTarget = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, samples: 4 });
 
     this.gradeMaterial = new THREE.ShaderMaterial({
       uniforms: {
@@ -162,8 +163,8 @@ export class InkPass {
         inkColor: { value: displayColor(options.ink ?? INK.line) },
         thickness: { value: options.thickness ?? 1.3 },
         strength: { value: options.strength ?? 0.74 },
-        depthSaturation: { value: options.depthSaturation ?? 1.1 },
-        depthContrast: { value: options.depthContrast ?? 1.14 },
+        depthSaturation: { value: options.depthSaturation ?? 1.0 },
+        depthContrast: { value: options.depthContrast ?? 1.0 },
         lumGateLo: { value: options.lumGateLo ?? 0.02 },
         lumGateHi: { value: options.lumGateHi ?? 0.26 },
         // Thresholds are tuned against the linearised depth below, not against
