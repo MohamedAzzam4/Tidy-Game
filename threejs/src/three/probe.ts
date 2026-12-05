@@ -3,6 +3,7 @@ import { InkPass } from './ink';
 import { applyToneMapping, createLightingRig } from './lighting';
 import { buildRoomScene } from './room';
 import { CassettePools } from './cassettes';
+import { installInteraction } from './interaction';
 import { applyPreset } from './cameras';
 import { installDebug } from './debug';
 import { GAME_COLORS, SHELL, buildAtlas, loadAtlas, shellColor, shellForColorId } from './materials';
@@ -72,6 +73,8 @@ export interface ProbeHandle {
     inset?: number,
     tolerance?: number,
   ): { pixels: number; closest: number; at: { x: number; y: number } | null; scanned: number };
+  hoverAt(x: number, y: number): number | null;
+  hovered(): number | null;
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
@@ -232,6 +235,18 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
 
   tapes.count = index;
   scene.add(pools.group);
+
+  // T2.2: picking and hover on the real pool. A tape in the desk stack is
+  // loaded while another layer rests on it; a seated tape never is. Instance
+  // index is tape id in this scene, so the rule is a range check.
+  const STACK_FIRST = ROWS.length * SLOTS_PER_ROW;
+  const STACK_LAST = STACK_FIRST + stackLayers - 1;
+  const interaction = installInteraction({
+    camera,
+    dom: renderer.domElement,
+    tapes,
+    isLoaded: (id) => id >= STACK_FIRST && id < STACK_LAST,
+  });
   // Mask scene: tapes as flat white, no tint, no shading, so `1 - mask` is a
   // clean 0/1 tape footprint for the line pass to dilate.
   const maskTapes = tapes.clone();
@@ -820,7 +835,10 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   };
   window.addEventListener('resize', onResize);
 
-  renderer.setAnimationLoop(() => renderFrame());
+  renderer.setAnimationLoop(() => {
+    interaction.update(performance.now());
+    renderFrame();
+  });
 
   /**
    * Test hook: shift one tape's instance matrix. `debug.spec.ts` moves a tape
@@ -872,6 +890,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     paletteSample,
     readingDistance,
     labelInkStats,
+    hoverAt: (x: number, y: number) => {
+      interaction.setPointer(x, y);
+      return interaction.hovered();
+    },
+    hovered: () => interaction.hovered(),
     meanColor,
     inkStrength: () => ink.strength,
     tapeSample,
