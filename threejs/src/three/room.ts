@@ -43,7 +43,7 @@ export const ROOM_COLOURS = {
   wall: '#efdcba',
   ceiling: '#f4e7cc',
   /** `room.gd:79` floor albedo. */
-  floor: '#bda98f',
+  floor: '#b08a62',
   /**
    * Desk and bench. The user asked for "normal wood, a natural mid-tone, not
    * dark and not glossy" on 2026-12-05. The approved build's desk is white
@@ -185,20 +185,46 @@ export function woodGrainTexture(base = ROOM_COLOURS.wood, dark = ROOM_COLOURS.w
   });
 }
 
-/** Floor boards: planks along Z with a seam every `plank` pixels. */
-export function floorBoardTexture(base = ROOM_COLOURS.floor, seed = 11, plank = 64): THREE.DataTexture {
+/**
+ * Floor boards.
+ *
+ * The first pass drew evenly spaced seams across a flat fill, which reads as
+ * pale tile, not wood (raised by main on 2026-12-05, and he has asked for wood
+ * twice). This draws boards instead: four lanes with their own tone, seams down
+ * the lane edges, a break inside each lane at a different height so the joints
+ * do not line up across the floor, and lengthwise grain streaks that follow the
+ * board direction.
+ */
+export function floorBoardTexture(base = ROOM_COLOURS.floor, seed = 11): THREE.DataTexture {
   const size = 256;
+  const lanes = 4;
+  const laneWidth = size / lanes;
   const rng = new Rng(seed);
+  const tone = Array.from({ length: lanes }, () => rng.range(-0.06, 0.06));
+  // Staggered breaks: each lane breaks at its own height, and the break is
+  // wrapped so the texture still tiles.
+  const breaks = Array.from({ length: lanes }, () => Math.floor(rng.range(0, size)));
   const [br, bg, bb] = hexToRgb(base);
-  const seams = Array.from({ length: size / plank }, (_, i) => ({ at: i * plank + rng.range(0, 3), tone: rng.range(-0.05, 0.05) }));
+  const grainPhase = Array.from({ length: lanes }, () => rng.range(0, Math.PI * 2));
   return dataTexture(size, (x, y) => {
-    const plankIndex = Math.floor(y / plank) % seams.length;
-    const seam = seams[plankIndex];
-    const distance = Math.abs(y - seam.at);
-    const tone = 1 + seam.tone;
-    if (distance < 1.2) return [clamp255(br * 0.78), clamp255(bg * 0.78), clamp255(bb * 0.78)];
-    const grain = 1 + Math.sin(x * 0.35 + plankIndex * 2.1) * 0.03 + Math.sin(y * 0.12) * 0.02;
-    return [clamp255(br * tone * grain), clamp255(bg * tone * grain), clamp255(bb * tone * grain)];
+    const lane = Math.min(lanes - 1, Math.floor(x / laneWidth));
+    const laneOffset = x - lane * laneWidth;
+    // Seam between boards: 1.5 px of darker wood, not a black rule.
+    if (laneOffset < 1.5) {
+      return [clamp255(br * 0.66), clamp255(bg * 0.66), clamp255(bb * 0.66)];
+    }
+    // Board end, staggered per lane.
+    const breakDistance = Math.abs(((y - breaks[lane] + size * 1.5) % size) - size * 0.5);
+    const nearBreak = size * 0.5 - breakDistance;
+    if (nearBreak < 1.5) {
+      return [clamp255(br * 0.7), clamp255(bg * 0.7), clamp255(bb * 0.7)];
+    }
+    // Grain along the board, with a slow wave so it is not a ruled pattern.
+    const wave = Math.sin((x * 0.9 + grainPhase[lane]) + Math.sin(y * 0.035) * 2.2);
+    const fine = Math.sin(y * 0.55 + lane * 2.7) * 0.5 + Math.sin(y * 1.9 + lane) * 0.25;
+    const grain = 1 + wave * 0.035 + fine * 0.02;
+    const k = (1 + tone[lane]) * grain;
+    return [clamp255(br * k), clamp255(bg * k), clamp255(bb * k)];
   });
 }
 
