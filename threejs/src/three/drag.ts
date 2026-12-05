@@ -28,6 +28,17 @@ export const DRAG = {
   minY: 0.3,
   snapMaxDistanceM: 0.12,
   snapMaxRowDeltaY: 0.3,
+  /**
+   * How far the player can reach to file: the camera-to-target distance a drop
+   * is allowed from. Placeholder, and the only place this number lives.
+   *
+   * The build had no cap because the player walks; ours does not yet, and the
+   * camera presets sit 3.0-4.75 m from the shelves, so an arm's-length value
+   * would block every filing. Set generously for now. When the player can walk,
+   * tighten this to about arm's length (~0.8 m) - one line, nothing else reads
+   * it.
+   */
+  maxReachM: 6.0,
   settle: { moveMs: 120, hopUpM: 0.006, hopUpMs: 50, hopDownMs: 70 },
   deskYawStep: Math.PI / 12,
   /**
@@ -75,6 +86,60 @@ export function dragAim(ray: THREE.Ray, grab: GrabState): THREE.Vector3 {
   const point = ray.origin.clone().addScaledVector(ray.direction, grab.distance);
   point.y = Math.max(point.y, DRAG.minY);
   return point;
+}
+
+/**
+ * The point under the cursor on the surface being pointed at, which is what a
+ * drop tests.
+ *
+ * The build aims at a fixed distance along the ray (`interaction.gd:204`,
+ * `:208-218`) because its player stands at arm's length from the shelf. Our
+ * shell's cameras sit metres away, so a fixed distance puts the aim point
+ * metres short of the board and no filing lands. Here the ray is crossed with
+ * the shelf planes instead, and a row is only a candidate when the crossing
+ * lands near one of its slots; the nearest crossing is not the answer, because
+ * a ray aimed at an upper shelf crosses every lower row's plane first. The desk
+ * top is the fallback surface, and `dragAim` remains the last resort so an aim
+ * at nothing behaves exactly as before.
+ *
+ * The held tape's own depth is untouched: it stays at the distance it was
+ * grabbed at, so sweeping across near and far surfaces does not push the tape
+ * toward or away from the camera. Only the drop point follows the surface.
+ */
+export function surfaceAim(
+  ray: THREE.Ray,
+  grab: GrabState,
+  rows: readonly Row[] = ROWS,
+  deskTopY = 0.82,
+  maxReach = DRAG.maxReachM,
+): THREE.Vector3 {
+  const fallback = dragAim(ray, grab);
+  const dirY = ray.direction.y;
+  if (Math.abs(dirY) < 1e-6) return fallback;
+
+  const onPlane = (y: number): THREE.Vector3 | null => {
+    const t = (y - ray.origin.y) / dirY;
+    if (!(t > 0) || t > maxReach) return null;
+    return ray.origin.clone().addScaledVector(ray.direction, t);
+  };
+
+  let best: { point: THREE.Vector3; score: number } | null = null;
+  for (const row of rows) {
+    const point = onPlane(row.y);
+    if (point === null) continue;
+    let nearest = Infinity;
+    for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
+      const world = slotWorld(row, slot);
+      nearest = Math.min(nearest, Math.hypot(world.x - point.x, world.z - point.z));
+    }
+    if (nearest > 0.35) continue;
+    if (best === null || nearest < best.score) best = { point, score: nearest };
+  }
+  if (best !== null) return best.point;
+
+  const desk = onPlane(deskTopY);
+  if (desk !== null) return desk;
+  return fallback;
 }
 
 export function dragPosition(ray: THREE.Ray, grab: GrabState): THREE.Vector3 {

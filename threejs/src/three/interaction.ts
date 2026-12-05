@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import {
   beginGrab,
   deskYaw,
-  dragAim,
   dragPosition,
+  surfaceAim,
   nearestSlot,
   returnPose,
   settleFrame,
@@ -302,6 +302,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
   // ------------------------------------------------------------------ T2.3
   const rows = options.rows ?? ROWS;
   const desk = options.desk ?? null;
+  /** The surface a desk drop lands on: the desk top the page gave us. */
+  const deskTopY = (): number => desk?.centre.y ?? 0.82;
   const isSlotFree =
     options.isSlotFree ?? ((_row: number, _slot: number, _from: { row: number; slot: number } | null) => true);
 
@@ -444,7 +446,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.yOffset = 0;
     drag.position = [origin.x, origin.y, origin.z];
     drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
-    const trayAim = dragAim(ray, grab);
+    const trayAim = surfaceAim(ray, grab, rows, deskTopY());
     drag.aim = [trayAim.x, trayAim.y, trayAim.z];
     drag.distance = grab.distance;
     drag.drop = null;
@@ -459,7 +461,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const position = dragPosition(ray, grab);
     setPosition(drag.tape, grab.base, position);
     const point = position.clone().sub(grab.offset);
-    const aimPoint = dragAim(ray, grab);
+    const aimPoint = surfaceAim(ray, grab, rows, deskTopY());
     drag.position = [position.x, position.y, position.z];
     drag.grabPoint = [point.x, point.y, point.z];
     drag.aim = [aimPoint.x, aimPoint.y, aimPoint.z];
@@ -476,27 +478,17 @@ export function installInteraction(options: InteractionOptions): Interaction {
     options.onDrop?.(drop);
 
     if (drop.kind === 'return' || drop.kind === 'blocked-defect') {
-      // The rule, not the animation: the pose is back before the glide starts,
-      // and the glide only moves the instance on its way to that pose.
-      drag.phase = 'returning';
-      drag.pose = returnPose(grab).elements.slice();
-      if (drag.fromTray !== null) {
-        // A tape taken out of the tray goes back into the slot it came from.
-        const slots = trayState.slots.slice();
-        slots[drag.fromTray] = tape;
-        trayState = { slots };
-        announceTray();
-      }
-      // A tape that came off a shelf goes back into its slot in the model as
-      // well as on screen. `onUnfile` fires at grab time, so without this the
-      // model says "loose" while the tape sits in its slot and the slot reads
-      // free to a second filing. Found building the swap journey, 2026-12-05.
-      if (drag.fromTray === null && from !== null) options.onFile?.(tape, from.row, from.slot);
-      settleStart = position.clone();
-      settleDest = returnPose(grab);
-      settleT0 = performance.now();
-      drag.elapsedMs = 0;
-      drag.progress = 0;
+      // The player's rule (2026-12-05): a click that lands on nothing does not
+      // drop the tape. It stays in his hand, still held, and the drag is not
+      // over - he asked for this because it is clearer than the tape flying
+      // back. Deliberate departure from `interaction.gd:262-300`, where an
+      // invalid release returns the tape to its pose.
+      //
+      // So `return` is no longer an outcome of a release at all: the tape goes
+      // back only on a cancel (pointer left the canvas, input cancelled), which
+      // is where the pose restore and the tray restore now live. A refusal on a
+      // slot the tape may not enter (`blocked-defect`) keeps the tape held too,
+      // and only says so with the refusal sound.
       play('invalid');
       return drop;
     }

@@ -4,6 +4,7 @@ import { bootProbe } from './three/probe';
 import { CassettePools } from './three/cassettes';
 import { applyPreset } from './three/cameras';
 import { installDebug } from './three/debug';
+import { bootGame } from './game/shell';
 
 /**
  * Boot the app: one renderer, one scene, one requestAnimationFrame loop.
@@ -83,11 +84,7 @@ export function boot(): void {
   };
   const onRestored = (): void => {
     disposeAll();
-    if (new URLSearchParams(window.location.search).has('probe')) {
-  bootProbe(document.body);
-} else {
-  boot();
-}
+    boot();
   };
   renderer.domElement.addEventListener('webglcontextlost', onLost);
   renderer.domElement.addEventListener('webglcontextrestored', onRestored);
@@ -106,5 +103,7 @@ export function boot(): void {
 if (new URLSearchParams(window.location.search).has('probe')) {
   bootProbe(document.body);
 } else {
-  boot();
+  // T2.7: the game page is the game now, not the T0.2 scaffold: the room, the
+  // pools and the model boot together and a drop files into the model.
+  bootGame({ container: document.body, seed: 1 });
 }

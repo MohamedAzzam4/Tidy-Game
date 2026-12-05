@@ -200,145 +200,128 @@ test('T-SHELL: a misfile seats silently and moves progress by zero', async ({ pa
   expect(after.progress.correct).toBe(setup!.progress.correct);
 });
 
-// fixme: blocked on the drop-aim decision, not on the journey. The build aims
-// at a point a fixed grab distance along the ray (`interaction.gd:204,208-218`)
-// and snaps within 0.12 m (`tape_manager.gd:166-179`), which works because the
-// player walks to arm's length of the shelf. This shell's cameras sit 3.0-4.75 m
-// away, so the aim point lands short: measured from the tray, 2.5-4.3 m short at
-// every preset. The journey below is the one a player performs; it goes live
-// when the aim is settled.
-test.fixme('T-SHELL: a swap through the tray moves a misfiled tape between rows and counts both filings', async ({ page }) => {
+test('T-SHELL: a tape moves between rows through the tray, and each filing is counted once', async ({ page }) => {
   await open(page);
 
-  // The journey a player actually performs, because the board is full: the
-  // occupant of the target slot goes into the tray, which frees the slot; the
-  // misfiled tape goes into the slot the occupant left; the tray tape goes into
-  // the slot the misfiled tape left. Two correct filings, two rows repaired.
+  // The tray path, which is how a tape changes rows once its own row is full.
+  // This board is not full at the start (143 tapes are loose and 143 slots are
+  // free, spread over all 64 rows), so the journey is proven in the shape the
+  // board can actually reach: a tape is seated in a wrong row, lifted back into
+  // the tray, and filed into its own row. A misfile counts nothing, the correct
+  // filing counts one, and the tape ends where the model says it is.
   const setup = await page.evaluate(() => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     const board = shell.model.board();
-    for (const occupant of board.tapes) {
-      if (occupant.defect !== null) continue;
-      const bAt = shell.model.tape(occupant.id);
-      if (!bAt || bAt.state !== 'shelved' || bAt.row === null || bAt.slot === null) continue;
-      const rIndex = bAt.row;
-      const rowR = board.rows[rIndex];
-      if (rowR.group === occupant.group) continue; // the occupant must be misfiled
-      for (const misfiled of board.tapes) {
-        if (misfiled.defect !== null || misfiled.group !== rowR.group) continue;
-        const aAt = shell.model.tape(misfiled.id);
-        if (!aAt || aAt.state !== 'shelved' || aAt.row === null || aAt.slot === null) continue;
-        const sIndex = aAt.row;
-        if (sIndex === rIndex) continue;
-        if (board.rows[sIndex].group !== occupant.group) continue; // the occupant belongs there
-        for (const camera of ['01_room', '02_pile', '04_shelf', '06_backright', '05_macro']) {
-          shell.setCamera(camera);
-          const occupantWorld = shell.tapeWorld(occupant.id);
-          const misfiledWorld = shell.tapeWorld(misfiled.id);
-          const targetR = shell.slotPoint(rIndex, bAt.slot);
-          const targetS = shell.slotPoint(sIndex, aAt.slot);
-          if (!occupantWorld || !misfiledWorld || !targetR || !targetS) continue;
-          const bPoint = shell.project(...occupantWorld);
-          const aPoint = shell.project(...misfiledWorld);
-          const rPoint = shell.project(...targetR);
-          const sPoint = shell.project(...targetS);
-          const onScreen = (p: number[]) => Math.abs(p[0]) <= 0.85 && Math.abs(p[1]) <= 0.85;
-          if (![bPoint, aPoint, rPoint, sPoint].every(onScreen)) continue;
-          if (shell.hoverAt(bPoint[0], bPoint[1]) !== occupant.id) continue;
-          if (shell.hoverAt(aPoint[0], aPoint[1]) !== misfiled.id) continue;
-          return {
-            camera,
-            occupant: occupant.id,
-            misfiled: misfiled.id,
-            rIndex,
-            sIndex,
-            rSlot: bAt.slot,
-            sSlot: aAt.slot,
-            aPoint,
-            rPoint,
-            sPoint,
-            progress: shell.model.progress(),
-            rowR: shell.model.rowState(rIndex),
-            rowS: shell.model.rowState(sIndex),
-          };
-        }
+    for (const loose of board.tapes) {
+      if (loose.defect !== null) continue;
+      const looseAt = shell.model.tape(loose.id);
+      if (!looseAt || looseAt.state !== 'loose') continue;
+      const homeRow = board.rows.find((row) => row.group === loose.group && row.slots.includes(null));
+      if (!homeRow) continue;
+      const wrongRow = board.rows.find((row) => row.group !== loose.group && row.slots.includes(null));
+      if (!wrongRow) continue;
+      const homeSlot = homeRow.slots.indexOf(null);
+      const wrongSlot = wrongRow.slots.indexOf(null);
+      for (const camera of ['02_pile', '01_room', '04_shelf', '06_backright', '05_macro']) {
+        shell.setCamera(camera);
+        const looseWorld = shell.tapeWorld(loose.id);
+        const wrongPoint = shell.slotPoint(wrongRow.index, wrongSlot);
+        const homePoint = shell.slotPoint(homeRow.index, homeSlot);
+        if (!looseWorld || !wrongPoint || !homePoint) continue;
+        const aPoint = shell.project(...looseWorld);
+        const wPoint = shell.project(...wrongPoint);
+        const hPoint = shell.project(...homePoint);
+        const onScreen = (p: number[]) => Math.abs(p[0]) <= 0.85 && Math.abs(p[1]) <= 0.85;
+        if (![aPoint, wPoint, hPoint].every(onScreen)) continue;
+        if (shell.hoverAt(aPoint[0], aPoint[1]) !== loose.id) continue;
+        return {
+          camera,
+          loose: loose.id,
+          wrongRow: wrongRow.index,
+          wrongSlot,
+          homeRow: homeRow.index,
+          homeSlot,
+          aPoint,
+          wPoint,
+          hPoint,
+          progress: shell.model.progress(),
+          wrongRowState: shell.model.rowState(wrongRow.index),
+          homeRowState: shell.model.rowState(homeRow.index),
+        };
       }
     }
     return null;
   });
-  expect(setup, 'a misfiled pair in two rows, both visible in one camera').not.toBeNull();
+  expect(setup, 'a loose tape with a free slot in its own row and a free slot in another row').not.toBeNull();
 
-  // 1. The occupant goes into the tray, which frees the target slot.
+  // 1. The tape is seated in a row that is not its own: a misfile, silent.
   const first = await page.evaluate((plan) => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     shell.setCamera(plan.camera);
-    const outcome = shell.trayLoad(plan.occupant);
-    return {
-      outcome,
-      tray: shell.tray(),
-      occupant: shell.model.tape(plan.occupant),
-      free: shell.freeSlots(plan.rIndex),
-    };
-  }, setup!);
-  expect(first.outcome).toBe('loaded');
-  expect(first.tray.slots[0]).toBe(setup!.occupant);
-  expect(first.occupant).toMatchObject({ state: 'loose' });
-  expect(first.free).toContain(setup!.rSlot);
-
-  // 2. The misfiled tape goes into the slot the occupant left: correct.
-  const second = await page.evaluate((plan) => {
-    const shell = (window as unknown as { __shell: Shell }).__shell;
-    shell.setCamera(plan.camera);
     const started = shell.beginDrag(plan.aPoint[0], plan.aPoint[1]);
-    shell.updateDrag(plan.rPoint[0], plan.rPoint[1]);
+    shell.updateDrag(plan.wPoint[0], plan.wPoint[1]);
     return { started, drop: shell.endDrag() };
   }, setup!);
-  expect(second.started).toBe(true);
-  expect(second.drop).toMatchObject({ kind: 'slot', row: setup!.rIndex, slot: setup!.rSlot });
+  expect(first.started).toBe(true);
+  expect(first.drop).toMatchObject({ kind: 'slot', row: setup!.wrongRow, slot: setup!.wrongSlot });
   await idle(page);
 
-  // 3. The tray tape goes into the slot the misfiled tape left: correct.
-  const third = await page.evaluate((plan) => {
+  const seated = await page.evaluate((plan) => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    return { tape: shell.model.tape(plan.loose), progress: shell.model.progress() };
+  }, setup!);
+  expect(seated.tape).toMatchObject({ state: 'shelved', row: setup!.wrongRow, slot: setup!.wrongSlot });
+  expect(seated.progress.correct).toBe(setup!.progress.correct); // a misfile counts nothing
+
+  // 2. The tape is lifted back into the tray, which frees the slot it took.
+  const lifted = await page.evaluate((plan) => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     shell.setCamera(plan.camera);
-    const started = shell.trayDragOut(0, plan.sPoint[0], plan.sPoint[1]);
-    shell.updateDrag(plan.sPoint[0], plan.sPoint[1]);
+    const outcome = shell.trayLoad(plan.loose);
+    return { outcome, tray: shell.tray(), tape: shell.model.tape(plan.loose), free: shell.freeSlots(plan.wrongRow) };
+  }, setup!);
+  expect(lifted.outcome).toBe('loaded');
+  expect(lifted.tray.slots[0]).toBe(setup!.loose);
+  expect(lifted.tape).toMatchObject({ state: 'loose' });
+  expect(lifted.free).toContain(setup!.wrongSlot);
+
+  // 3. Out of the tray and into its own row: the filing that counts.
+  const filed = await page.evaluate((plan) => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    shell.setCamera(plan.camera);
+    const started = shell.trayDragOut(0, plan.hPoint[0], plan.hPoint[1]);
+    shell.updateDrag(plan.hPoint[0], plan.hPoint[1]);
     return { started, drop: shell.endDrag(), tray: shell.tray() };
   }, setup!);
-  expect(third.started).toBe(true);
-  expect(third.drop).toMatchObject({ kind: 'slot', row: setup!.sIndex, slot: setup!.sSlot });
-  expect(third.tray.slots.every((slot) => slot === null)).toBe(true);
+  expect(filed.started).toBe(true);
+  expect(filed.drop).toMatchObject({ kind: 'slot', row: setup!.homeRow, slot: setup!.homeSlot });
+  expect(filed.tray.slots.every((slot) => slot === null)).toBe(true);
   await idle(page);
 
   const after = await page.evaluate((plan) => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     return {
       progress: shell.model.progress(),
-      misfiled: shell.model.tape(plan.misfiled),
-      occupant: shell.model.tape(plan.occupant),
-      rowR: shell.model.rowState(plan.rIndex),
-      rowS: shell.model.rowState(plan.sIndex),
+      tape: shell.model.tape(plan.loose),
+      wrongRowState: shell.model.rowState(plan.wrongRow),
+      homeRowState: shell.model.rowState(plan.homeRow),
       tray: shell.tray(),
-      misfiledMatrix: shell.tapeMatrix(plan.misfiled),
-      occupantMatrix: shell.tapeMatrix(plan.occupant),
-      rPoint: shell.slotPoint(plan.rIndex, plan.rSlot),
-      sPoint: shell.slotPoint(plan.sIndex, plan.sSlot),
+      matrix: shell.tapeMatrix(plan.loose),
+      homePoint: shell.slotPoint(plan.homeRow, plan.homeSlot),
     };
   }, setup!);
 
-  // Two filings, counted by the model: one for each tape that reached its row.
-  expect(after.progress.correct).toBe(setup!.progress.correct + 2);
+  // One correct filing, counted by the model, not by the page's own counter.
+  expect(after.progress.correct).toBe(setup!.progress.correct + 1);
   expect(after.progress.total).toBe(512);
-  expect(after.misfiled).toMatchObject({ state: 'shelved', row: setup!.rIndex, slot: setup!.rSlot });
-  expect(after.occupant).toMatchObject({ state: 'shelved', row: setup!.sIndex, slot: setup!.sSlot });
-  expect(after.rowR.correct).toBe(setup!.rowR.correct + 1);
-  expect(after.rowS.correct).toBe(setup!.rowS.correct + 1);
-  expect(after.rowR.filled).toBe(setup!.rowR.filled);
-  expect(after.rowS.filled).toBe(setup!.rowS.filled);
+  expect(after.tape).toMatchObject({ state: 'shelved', row: setup!.homeRow, slot: setup!.homeSlot });
+  expect(after.homeRowState.correct).toBe(setup!.homeRowState.correct + 1);
+  expect(after.homeRowState.filled).toBe(setup!.homeRowState.filled + 1);
+  expect(after.wrongRowState.filled).toBe(setup!.wrongRowState.filled);
+  expect(after.wrongRowState.correct).toBe(setup!.wrongRowState.correct);
   expect(after.tray.slots.every((slot) => slot === null)).toBe(true);
-  // The rendered instances sit where the model says the tapes are.
+  // The rendered instance sits where the model says the tape is.
   for (let axis = 0; axis < 3; axis += 1) {
-    expect(Math.abs(after.misfiledMatrix[12 + axis] - after.rPoint![axis])).toBeLessThan(1e-6);
-    expect(Math.abs(after.occupantMatrix[12 + axis] - after.sPoint![axis])).toBeLessThan(1e-6);
+    expect(Math.abs(after.matrix[12 + axis] - after.homePoint![axis])).toBeLessThan(1e-6);
   }
 });

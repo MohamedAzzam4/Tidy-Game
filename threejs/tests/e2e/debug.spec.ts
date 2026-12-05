@@ -190,6 +190,8 @@ test('T-DEBUG: the debug surface is installed on the game page, not only on the 
   expect(game, 'window.__TIDY_DEBUG__ exists on the game boot').not.toBeNull();
   expect(game?.version).toBe(1);
   expect(game?.ready).toBe(true);
-  // The game scene is T0.2 scaffolding: four cassettes, drawn through the pools.
-  expect(game?.boxes).toBe(4);
+  // The game page now boots the room and the model (T2.7): the board's 512
+  // tapes are drawn through the pools. The probe's 530 includes its 18 desk
+  // stack tapes, which the board does not have.
+  expect(game?.boxes).toBe(512);
 });

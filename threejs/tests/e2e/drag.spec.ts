@@ -61,7 +61,7 @@ const rayAt = (ray: { origin: Vec3; direction: Vec3 }, distance: number): Vec3 =
   ray.origin[2] + ray.direction[2] * distance,
 ];
 
-test('T-DRAG: the grabbed point stays under the cursor, and a drop with no target restores the exact pose', async ({ page }) => {
+test('T-DRAG: the grabbed point stays under the cursor, and a click on nothing keeps the tape in the hand', async ({ page }) => {
   await open(page);
 
   const picked = await page.evaluate(() => {
@@ -168,23 +168,31 @@ test('T-DRAG: the grabbed point stays under the cursor, and a drop with no targe
     if (away === null) return null;
     const drop = probe.endDrag();
     const during = probe.drag();
-    // Cut the glide short: the pose must already be back.
+    // Where the tape is while it is still held, after the click that landed on
+    // nothing. Nothing may have moved it back.
+    const held = probe.tapeMatrix(during.tape ?? 0);
+    const heldPosition = during.position;
     probe.cancelDrag();
     const after = probe.tapeMatrix(during.tape ?? 0);
-    return { drop, during, after, interruptions: probe.drag().interruptions };
+    return { drop, during, held, heldPosition, after, interruptions: probe.drag().interruptions };
   });
 
   expect(dropped, 'a pointer position off the desk and the rows').not.toBeNull();
   expect(dropped!.drop!.kind).toBe('return');
-  expect(dropped!.during.phase).toBe('returning');
-  // The state is back before the animation is: the glide is only the picture.
-  expect(dropped!.during.pose).toEqual(picked!.base);
+  // The player's rule (2026-12-05): a click on empty air does not drop the tape.
+  // The drag is still live and the tape is still in the hand, where the last
+  // drag frame put it - not back in its slot.
+  expect(dropped!.during.phase).toBe('dragging');
   expect(dropped!.during.sounds).toContain('invalid');
-  // A return is not a seating: the tuck must not play as well.
+  // Not a seating: the tuck must not play.
   expect(dropped!.during.sounds).not.toContain('tuck');
-  // Bit for bit, after the glide was interrupted.
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(Math.abs(dropped!.held[12 + axis] - dropped!.heldPosition![axis])).toBeLessThan(1e-6);
+  }
+  expect(dropped!.held).not.toEqual(picked!.base);
+  // A cancel is what puts it back, bit for bit, and it is not a settle interrupt.
   expect(dropped!.after).toEqual(picked!.base);
-  expect(dropped!.interruptions).toBe(1);
+  expect(dropped!.interruptions).toBe(0);
 });
 
 test('T-SNAP: a drop inside a row channel seats exactly one slot, with the tuck', async ({ page }) => {
