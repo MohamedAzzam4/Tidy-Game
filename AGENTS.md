@@ -20,9 +20,10 @@ disagree, stop and ask the orchestrator.
 A complete, polished 3D first-person version of Tidy Tapes in Three.js:
 cozy, no-pressure ASMR cassette organizing and repair, Ligne Claire style:
 flat toon-shaded muted warm colors, golden late-afternoon window light, ink
-outlines `#2b1a12` drawn by one screen-space pass (hulls only as a thin
-backstop), printed symbols `#2C1B15` on cream labels, ACES tone mapping at
-exposure 0.80. Two inks, not one — see `docs/references/look-godot-fp.md`.
+outlines `#2C1B15` drawn by one screen-space depth-edge pass (inverted hulls in
+`#2b1a12` only as a thin backstop; the canvas ink pass runs at line strength
+0.0 and only grades), printed symbols `#2C1B15` on cream labels, ACES tone
+mapping at exposure 0.80. See `docs/references/look-godot-fp.md`.
 
 - **Rules source of truth:** `docs/references/README-tidy-tapes-2d.md`
   (snapshot of the completed 2D game's README from `origin/tidy-tapes`;
@@ -45,19 +46,30 @@ exposure 0.80. Two inks, not one — see `docs/references/look-godot-fp.md`.
 
 ## Reference images (exact paths — consult on every visual decision)
 
-| File | What it anchors |
-| --- | --- |
-| `docs/references/cassette-and-rack-reference.png` | Cassette + rack look (concept art used for the 2D/Godot builds) |
-| `docs/references/workbench-reference.png` | Repair workbench look |
-| `docs/references/window_sunset.jpg` | Golden sunset window light, the mood anchor |
-| `docs/references/godot-look/01_room.png` | Approved 3D room overview |
-| `docs/references/godot-look/02_pile.png` | Approved desk pile |
-| `docs/references/godot-look/03_bench.png` | Approved repair bench station |
-| `docs/references/godot-look/04_shelf.png` | Approved shelf station |
-| `docs/references/godot-look/05_macro.png` | Approved cassette macro (label, reels, symbol) |
-| `docs/references/godot-look/rep_bench.png` | Approved repair-mode view with tool tray |
-| `docs/references/godot-look/rep_defects.png` | Approved defect visuals (one per type) |
-| `docs/references/godot-look/rep_repaired.png` | Approved repaired-tape close-up |
+**Two sets, never interchanged.** Set 1 is third person and is the *style*
+reference (palette, room content, HUD language). Set 2 is first person and is
+the *look target*: the user named these three images as what he wants on 3 Dec
+at 6:40 AM. A first-person shot is diffed against set 2 and against
+`godot-look/`; set 1 is never used as a look target.
+
+| File | Set | What it anchors |
+| --- | --- | --- |
+| `docs/references/style-ref-3rd-01-sorting-room-241of800.jpg` | 1, style | Whole sorting room: stacked table, shelf walls, repair workshop, HUD 241/800 |
+| `docs/references/style-ref-3rd-02-table-45of800.jpg` | 1, style | Table covered in cassette stacks, HUD 45/800; the palette was measured off this image |
+| `docs/references/look-target-1st-01-hands-table-241of800.png` | 2, **look target** | First-person hands holding a tape over a full table, HUD 241/800 |
+| `docs/references/look-target-1st-02-workshop-wide-241of800.png` | 2, **look target** | Wide first-person workshop: stack table, shelf wall, repair bench, tool tray |
+| `docs/references/look-target-1st-03-cabinet-red-tape-241of800.png` | 2, **look target** | Cabinet of colour-coded rows, hand slotting a red tape, row tags, HUD 241/800 |
+| `docs/references/cassette-and-rack-reference.png` | - | Cassette + rack look (older concept art used for the 2D/Godot builds) |
+| `docs/references/workbench-reference.png` | - | Repair workbench look |
+| `docs/references/window_sunset.jpg` | - | Golden sunset window light, the mood anchor |
+| `docs/references/godot-look/01_room.png` | engine | Approved 3D room overview (camera `01_room`) |
+| `docs/references/godot-look/02_pile.png` | engine | Approved desk pile (camera `02_pile`) |
+| `docs/references/godot-look/03_bench.png` | engine | Approved repair bench station (camera `03_bench`) |
+| `docs/references/godot-look/04_shelf.png` | engine | Approved shelf station (camera `04_shelf`) |
+| `docs/references/godot-look/05_macro.png` | engine | Approved cassette macro (camera `05_macro`) |
+| `docs/references/godot-look/rep_bench.png` | engine | Approved repair-mode view with tool tray |
+| `docs/references/godot-look/rep_defects.png` | engine | Approved defect visuals (one per type) |
+| `docs/references/godot-look/rep_repaired.png` | engine | Approved repaired-tape close-up |
 
 ## Tech pins
 
@@ -91,9 +103,11 @@ exposure 0.80. Two inks, not one — see `docs/references/look-godot-fp.md`.
    shared layout config (`src/three/layout.ts`) using surface anchors
    (`Box3.max.y` for tops, wall plane point+normal for mounts). Hand-typed
    world coordinates for placed objects are a review FAIL.
-6. **Ink and palette.** Outlines: `#2b1a12`, constant screen width, drawn
-   by ONE screen-space depth/normal pass; inverted hulls (`HULL_SCALE
-   0.12`) are a backstop only; tapes carry no outline. Printed symbols:
+6. **Ink and palette.** Outlines: `#2C1B15` (linear 0.0252/0.0110/0.0075),
+   constant screen width, drawn by ONE screen-space depth-edge pass
+   (thickness 1.30, strength 0.74, luminance gate 0.02-0.26); a grade-only
+   pass at line strength 0.0; inverted hulls in `#2b1a12` (`HULL_SCALE 0.12`)
+   are a backstop only; tapes carry no outline. Printed symbols:
    `#2C1B15` on cream `#f6ecd8`, minimum 7:1 contrast measured on rendered
    pixels. Shells: the eight `GAME_COLORS` hexes in
    `docs/references/look-godot-fp.md` only. Tone mapping: ACES, exposure
@@ -109,8 +123,9 @@ exposure 0.80. Two inks, not one — see `docs/references/look-godot-fp.md`.
    flags, events, `boxes()`/`tapeBox()`/`stackChains()` read from RENDERED
    meshes (per-instance matrices), never re-derived from layout config;
    programmatic tape control; `waitFor` predicates; diagnostic camera
-   presets (`fpv`, `ortho-top`, `ortho-side`, `desk-closeup`,
-   `shelf-closeup`, `repair-closeup`).
+   presets are the six approved shots (`01_room`, `02_pile`, `03_bench`,
+   `04_shelf`, `05_macro`, `06_backright`), transforms in plan.md section 8.
+   The API vocabulary follows the 2D game's `window.__tidy`.
 10. **LESSONS_LEARNED.md is append-only during a milestone.** Every new
     bug gets: symptom, root cause, prevention rule. Read it before every
     coding or review pass.

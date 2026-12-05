@@ -88,11 +88,17 @@ default, dispose, rebuild on `restored`.
 
 ### 4.2 Ink (screen-space, matching the approved build)
 
-Primary: one full-screen pass that samples a depth texture and a normal
-buffer, draws `#2b1a12` edges at a constant screen width (1.5 px at 1080p),
-excludes tape instances via an object-id/stencil mask so tapes stay
-outline-free. Backstop: inverted hull (`HULL_SCALE 0.12`) only for silhouettes
-the pass misses on thin geometry. MSAA stays on for the scene target; no FXAA
+Primary: one full-screen pass that samples a depth texture, takes the second
+difference of view depth plus a luminance gradient, and draws the line at a
+constant screen width (1.30 px thickness at the 1080p reference, strength
+0.74, luminance gate 0.02-0.26). Ink is `#2C1B15` (linear
+`0.0252, 0.0110, 0.0075`), which is what the approved `ink_depth.gdshader`
+draws and what the directive asks for. Tape instances are excluded by an
+object-id/stencil mask so tapes stay outline-free. A second canvas pass grades
+colour only, at line strength 0.0, saturation 1.02, contrast 1.08 (the
+approved `ink_post` runs exactly that way, `room.gd:826-827`). Backstop:
+inverted hull (`HULL_SCALE 0.12`) in `#2b1a12` only for silhouettes the depth
+pass misses on thin geometry. MSAA stays on for the scene target; no FXAA
 (does not work on the Compatibility renderer in the approved build, and adds
 shimmer here).
 
@@ -100,9 +106,12 @@ shimmer here).
 
 Warm key (sunset, low angle through the window), cool fill, low ambient, warm
 grade. Values re-derived for Three.js and locked at gate G1 (they cannot be
-ported numerically from Godot). Shadows: one 2048 shadow map, tight ortho
-frustum on the room, tapes cast (instanced casters), plus baked contact AO
-under stacks and shelf interiors. Budget reviewed at T1.4 and T4.6.
+ported numerically from Godot). Shadows follow the approved build: **one
+shadowed directional sun**, shadow blur 3.0, shadow max distance 9 m, bias
+0.04 with normal bias 2.5, plus **baked contact AO quads** under stacks, on
+shelf interiors and in corners. No SSAO and no second shadow caster: the
+approved frame's contact darkness is baked, and an SSAO pass would double it.
+Budget reviewed at T1.4 and T4.6.
 
 ### 4.4 Materials
 
@@ -167,8 +176,8 @@ interface TidyDebug {
   tapeBox(id: number): Box | null;
   stackChains(): Array<{ ids: number[]; surfaceId: string }>;
   // control
-  setCamera(preset: 'fpv' | 'ortho-top' | 'ortho-side' | 'desk-closeup' |
-                    'shelf-closeup' | 'repair-closeup'): void;
+  setCamera(preset: '01_room' | '02_pile' | '03_bench' | '04_shelf' |
+                    '05_macro' | '06_backright'): void;
   fileTape(id: number, rowId: number, slot: number): boolean;
   unfileTape(id: number): boolean;
   loadTray(ids: number[]): boolean;
@@ -181,6 +190,12 @@ interface TidyDebug {
   waitFor(predicate: string, timeoutMs?: number): Promise<void>;
 }
 ```
+
+The shape follows the 2D game's `window.__tidy` API (`origin/tidy-tapes:
+src/game/debug.ts`, 378 lines: seed, counts, tray, repairs, camera get/set,
+tapesInfo, rowsInfo, validation, misfiles, verify, skills, powers, selection,
+held, newGame), which is the precedent the user already knows; this surface
+keeps that vocabulary and adds rendered-mesh geometry reads.
 
 `waitFor` accepts the named predicates used by E2E:
 `drag.idle`, `repair.idle`, `milestones.jobComplete`, `save.loaded`,
@@ -214,28 +229,72 @@ of scope for this experiment (spec Assumptions).
 
 ## 8. Layout config (`layout.ts`) — the only placement source
 
+**Coordinate frame.** The approved build's Godot world frame is carried
+as-is: metres, Y up, -Z forward, origin at the room centre. The room builder
+uses the same frame, so the approved camera transforms below are used
+verbatim with no axis conversion. Only the renderer changes.
+
 - Room 4.0 x 3.5 x 3.2 m (approved `room.gd:19-21`).
-- `BOARD_TO_METERS = 0.001` (1 unit = 1 mm).
-- Tape: `TAPE_W`/`TAPE_D` per OQ-1 (0.092 x 0.060 default; 0.104 x 0.072
-  alternative), `TAPE_H = 0.0089` (approved thickness).
-- Rows: 8 slots, `SLOT_PITCH = 0.0135` (approved), `ROW_LEN = 0.108`; pitch
-  exceeds thickness by 4.6 mm so seated spines never intersect.
+- Cassette: `TAPE_W = 0.1255`, `TAPE_H = 0.01575`, `TAPE_D = 0.0798`
+  (`cassette.gd:5-7`). OQ-1 default is this size; the alternative is a real
+  cassette's 0.1004 x 0.0638, which is one constant if the user prefers it.
+  There is no `BOARD_TO_METERS` conversion: the 2D 92x60 are hit-area pixels,
+  not millimetres.
+- Rows: 8 slots, `SLOT_PITCH = 0.0175` (thickness + 1.75 mm), `ROW_LEN =
+  0.140` (8 x pitch). The approved 0.0135 pitch was 2.25 mm smaller than the
+  tape, so seated spines interpenetrated; the rebuild derives pitch from
+  thickness instead.
 - Bays: right wall 6 levels x 7 windows = 42; back wall 6 levels x 4 = 24;
-  66 bays, 64 rows, 2 decor bays. Cabinet blocks: 10 on the right wall
-  (40 rows), 6 on the back (24 rows) = 16 blocks of 4 rows.
-- Groups: row `g` and row `g+32` are on different walls, so a group's two rows
-  are never adjacent.
-- Surfaces: desk top, two side tables, three floor patches; each declares a
-  `Box3` and a `kind`. Scatter zones reference surfaces by id.
+  66 bays, 64 rows, 2 decor bays. Right-wall windows sit 0.42 m apart
+  (`RIGHT_WINDOWS`), back-wall windows 0.34 m apart (`BACK_WINDOWS`); both
+  exceed `ROW_LEN`, so the longer rows do not reflow the shelf layout.
+  Cabinet blocks: 10 on the right wall (40 rows), 6 on the back (24 rows)
+  = 16 blocks of 4 rows.
+- Groups: each group hosts two rows in two different bays. Groups 0-23 take
+  one right-wall and one back-wall window; groups 24-31 take two right-wall
+  windows (`tape_manager.gd:110-116`). A group's two rows are never the same
+  bay and never adjacent.
+- Surfaces: desk top (centre `-1.7, 0, -1.5`, top 0.82, half-extent
+  `1.35 x 0.6`; `interaction.gd:12-14`), two side tables, three floor
+  patches; each declares a `Box3` and a `kind`. Scatter zones reference
+  surfaces by id.
 - Stacks: generated by `worldgen` as `{ surfaceId, layers: [[tapeIds]] }`,
   heights 1-8; each tape's `supportId` is the tape below it; per-layer yaw
   jitter <= 6 degrees and centre offset <= 8 mm so the chain stays stable.
+- Repair bench: mat centre `2.75, 0.885, 1.75`, half-extent `0.18 x 0.14`
+  (`interaction.gd:16-17`); repair camera at `2.86, 1.55, 1.78` looking at
+  `2.86, 0.87, 1.75` (`repair_bench.gd:16-17`).
 - Stations: Home, Desk, Shelves, Bench — position + look-at + FOV per preset
-  (approved renders used 46-70; default gameplay 60). Diagnostic cameras:
-  `fpv`, `ortho-top`, `ortho-side`, `desk-closeup`, `shelf-closeup`,
-  `repair-closeup`.
+  (default gameplay FOV 60). The six **diagnostic cameras are the six
+  approved shots**, used verbatim (`room.gd:1204-1212`):
+
+  | Preset | Position | Look at | FOV |
+  | --- | --- | --- | --- |
+  | `01_room` | -0.10, 1.56, 0.60 | -0.95, 1.05, -2.9 | 62 |
+  | `02_pile` | -0.75, 1.35, -0.55 | -1.8, 0.92, -1.5 | 58 |
+  | `03_bench` | 1.55, 1.45, 0.55 | 2.6, 0.95, 1.6 | 62 |
+  | `04_shelf` | 1.7, 1.6, 0.35 | 3.5, 1.45, -1.0 | 70 |
+  | `05_macro` | -1.15, 1.12, -0.85 | -1.6, 0.9, -1.3 | 46 |
+  | `06_backright` | 0.9, 1.45, 1.1 | 2.75, 1.1, -3.2 | 68 |
+
 - Legibility budgets (checked at T1.2/T1.3): tape >= 80 px wide at
-  `desk-closeup`; symbol >= 14 px at `shelf-closeup`; symbol >= 9 px at `fpv`.
+  `02_pile`; symbol >= 14 px at `04_shelf`; symbol >= 9 px at `01_room`.
+
+### 8.1 Feel constants (carried from the approved build, asserted by T-FEEL)
+
+| Behaviour | Value | Source |
+| --- | --- | --- |
+| Hover juice | lift +0.015 m, scale 1.05, 0.08 s quad | `interaction.gd:171-186` |
+| Magnetic settle | 0.12 s back-out, then +0.006 m over 0.05 s, then 0 over 0.07 s | `interaction.gd:342-347` |
+| Snap gate | nearest slot within 0.12 m, row-height gate 0.30 m | `tape_manager.gd:166-170` |
+| Desk yaw snap | 15 degrees (`PI/12`) | `interaction.gd:286` |
+| Row ripple | 0.045 s stagger per tape, +0.022 m lift, 0.09 s up / 0.12 s down | `tape_manager.gd:242-245` |
+| Camera glide | 0.7 s eased | `interaction.gd:381` |
+| Player | eye 1.62 m, walk 2.6 m/s, accel 12, look 0.0022 rad/px, pitch +-1.2 rad | `player.gd:4-8,40` |
+| Repair thresholds | wind 3.0 rad, peel 0.35 m, 3 marker strokes | `repair_bench.gd:19-21` |
+
+Sprint (4.2 m/s, `player.gd:5-6`) is deliberately not carried; FR-12 keeps
+walking only unless the user asks for it.
 
 ## 9. Port scope from 2D (what is copied, adapted, or dropped)
 
@@ -252,6 +311,8 @@ of scope for this experiment (spec Assumptions).
 | `audio.ts` envelopes | copied as constants; rendered with Web Audio |
 | `RepairScene.ts` gestures | behaviour ported; numbers extracted from that file and asserted in `repairModel` unit tests |
 | 2D unit tests (`rng`, `worldgen`, `save`) | copied and adapted where the 512 rule changes expectations |
+| Approved feel constants (`interaction.gd`, `player.gd`, `repair_bench.gd`, `tape_manager.gd`) | copied as named constants, table in section 8.1 |
+| 2D `debug.ts` API vocabulary (`window.__tidy`) | kept in the typed `__TIDY_DEBUG__` surface (section 6) |
 
 No 2D save import. A 2D save is detected by its key and ignored.
 
@@ -323,6 +384,13 @@ thin 8.9 mm spines gaps and doubles cassette draw calls.
 
 - `docs/references/look-godot-fp.md` — approved look constants with file:line.
 - `docs/references/godot-look/*.png` — 8 approved renders.
+- `docs/references/style-ref-3rd-01-sorting-room-241of800.jpg`,
+  `style-ref-3rd-02-table-45of800.jpg` — set 1, the third-person style
+  references (3 Dec 6:03 AM).
+- `docs/references/look-target-1st-01-hands-table-241of800.png`,
+  `look-target-1st-02-workshop-wide-241of800.png`,
+  `look-target-1st-03-cabinet-red-tape-241of800.png` — set 2, the first-person
+  look target (generated 3 Dec 6:36-6:37 AM, named as the target at 6:40 AM).
 - `docs/references/README-tidy-tapes-2d.md`, `config-2d.ts` — rules snapshots.
 - `docs/references/window_sunset.jpg`, concept images.
 - `origin/3d-first-pass:godot/fp/{style.gd,room.gd,game_data.gd,cassette.gd,
@@ -338,9 +406,10 @@ See §3 for the tree. Every file is created by exactly one task in `tasks.md`;
 shared files name their exported functions in the task. Test files live at
 exact paths under `threejs/tests/{unit,e2e,visual}/`.
 
-`docs/` additions: `look-godot-fp.md` (created in Phase 1);
-`art-direction-godot.md` removed (superseded); `CREDITS.md` for the Three.js
-build created by T1.0; `docs/perf/` created by T4.6.
+`docs/` additions: `look-godot-fp.md`, `godot-inspection.md` and the five
+reference images (all created in Phase 1); `art-direction-godot.md` removed
+(superseded); `CREDITS.md` for the Three.js build created by T1.0;
+`docs/perf/` created by T4.6.
 
 ## 16. Risks accepted at planning
 
@@ -349,3 +418,4 @@ build created by T1.0; `docs/perf/` created by T4.6.
   different cabinet count (OQ-2), the layout config changes in one file.
 - Software-renderer FPS numbers are recorded but never gate; the gate is the
   user's hardware run.
+- The approved build's Shift sprint is not carried; walking only, per FR-12.

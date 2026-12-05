@@ -33,18 +33,20 @@ contact penetration; 0.005 m for support contact distance.
   (seated tape vs its slot volume, declared stack parent/child, decor on
   decor), each with penetration <= 0.0005 m.
 - **SP-3 Row packing**: adjacent seated tapes are separated by
-  `SLOT_PITCH - TAPE_H = 0.0046 m`; no seated tape intersects its neighbour
-  (the approved Godot build fails this at 0.0135 vs 0.01575, which is why the
-  rebuild derives pitch from thickness).
+  `SLOT_PITCH - TAPE_H = 0.0175 - 0.01575 = 0.00175 m`; no seated tape
+  intersects its neighbour (the approved Godot build fails this at 0.0135 vs
+  0.01575, which is why the rebuild derives pitch from thickness).
 - **SP-4 Reachability**: each row's approach corridor (slot volume extruded
-  toward the room centre by one tape width, 0.092 m) contains no geometry other
-  than the tapes that row owns.
+  toward the room centre by one tape width, 0.1255 m) contains no geometry
+  other than the tapes that row owns.
 - **SP-5 Framing**: per preset, the declared target region is inside the
-  frustum and unoccluded at its anchor points: `desk-closeup` -> desk surface
-  centre + nearest row of stacks; `shelf-closeup` -> one 8-slot row + its
-  label; `repair-closeup` -> bench mat + tool tray + return spot; `fpv` ->
-  room centre and both shelf walls' labels. Occluded or off-view tapes are
-  explicitly out of scope for this invariant.
+  frustum and unoccluded at its anchor points, using the six approved cameras
+  of plan §8: `02_pile` -> desk surface centre + nearest row of stacks;
+  `04_shelf` -> one 8-slot row + its label; `03_bench` -> bench mat + tool
+  tray + return spot; `01_room` -> room centre and both shelf walls' labels;
+  `05_macro` -> one cassette label, reels and symbol; `06_backright` -> the
+  back-right corner, both shelf walls and the window. Occluded or off-view
+  tapes are explicitly out of scope for this invariant.
 - **SP-6 Determinism**: same seed -> identical logical layout; positions equal
   within 1e-6 m (float epsilon, not bit-stable bytes).
 
@@ -52,13 +54,14 @@ contact penetration; 0.005 m for support contact distance.
 
 | Suite | File | Key assertions |
 | --- | --- | --- |
-| T-LAYOUT | unit/layout.test.ts | 512 slots; 16 per group; group rows on different walls; pitch 0.0135 > thickness 0.0089; row length 0.108 = 8 x pitch; 66 bays / 64 rows / 16 blocks; stations inside room |
+| T-LAYOUT | unit/layout.test.ts | 512 slots; 16 per group; each group's 2 rows in different bays (24 cross walls); pitch 0.0175 > thickness 0.01575; row length 0.140 = 8 x pitch; 66 bays / 64 rows / 16 blocks; six approved camera transforms match plan §8; stations inside room |
 | T-MATH-CORE | unit/worldgen.test.ts | 200 seeds: 16/group, 512 total; defect count 56 with all 3 types; seed replay identical; stack chains <= 8; greedy filing reaches 512/512 zero misfiles |
-| T-INK | unit/materials.spec.ts | outline ink `#2b1a12` and label ink `#2C1B15` from rendered probe pixels within 2/255 per channel, sample rectangles recorded; symbol contrast >= 7:1 at desk-closeup and shelf-closeup |
+| T-INK | unit/materials.spec.ts | drawn line samples `#2C1B15` (a `#2b1a12` reading means the hull backstop is drawing the line: FAIL) and label ink `#2C1B15`, from rendered probe pixels within 2/255 per channel, sample rectangles recorded; grade pass present with line strength 0; symbol contrast >= 7:1 at `02_pile` and `04_shelf` |
 | T-PALETTE | unit/materials.spec.ts | 8 shells pairwise DeltaE2000 >= 8 on rendered pixels under final rig |
-| T-LIGHT | unit/lighting.spec.ts + visual/probe.spec.ts | rig constants after G1 lock; sampled shell saturation DeltaE <= 6 vs approved render sample; ACES exposure 0.80 |
+| T-LIGHT | unit/lighting.spec.ts + visual/probe.spec.ts | rig constants after G1 lock; one shadowed sun (blur 3.0, max distance 9 m, bias 0.04/2.5) with no SSAO pass; sampled shell saturation DeltaE <= 6 vs approved render sample; ACES exposure 0.80 |
 | T-INST | unit/cassettes.spec.ts | shell 1 + label 1 + defects 3 pools; 512 ids 1:1; state change does not change draw calls; geometry within 1 mm |
 | T-DEBUG | e2e/debug.spec.ts | boxes() match rendered instance centres within 0.1 mm; moving an instance changes its box (proves mesh-read); six presets distinct |
+| T-FEEL | unit/feel.spec.ts | hover +0.015 m / 1.05x / 0.08 s; settle 0.12 s then +0.006 m in 0.05 s and 0 in 0.07 s; snap gate 0.12 m and 0.30 m; desk yaw snap 15°; ripple 0.045 s / 0.022 m; camera glide 0.7 s; eye 1.62 / walk 2.6 / look 0.0022 / pitch ±1.2; repair 3.0 rad / 0.35 m / 3 strokes |
 | T-SPATIAL-STATIC | unit/spatial.spec.ts | SP-1/SP-2/SP-3 over room + props before population |
 | T-SPATIAL-ALL | unit/spatial.spec.ts | SP-1..SP-6 over the populated 512-tape board |
 | T-MODEL | unit/model.test.ts | filing invariants; silent misfiles; milestone de-duplication incl. remove+refile; completion requires 512 + zero misfiles |
@@ -90,7 +93,7 @@ contact penetration; 0.005 m for support contact distance.
 | --- | --- |
 | 1 floating placement | T-SPATIAL-STATIC/ALL (rendered-mesh boxes) |
 | 2 vibes claims | Reviewer protocol §6 (sampling with rectangles) |
-| 3 symbol contrast >= 7:1 | T-INK at desk-closeup and shelf-closeup + WCAG formula |
+| 3 symbol contrast >= 7:1 | T-INK at `02_pile` and `04_shelf` + WCAG formula |
 | 4 global material override | T-INK (label pixels intact after ink pass), T-INST |
 | 5 lighting drives saturation | T-LIGHT (rendered saturation vs approved sample) |
 | 6 stale renders | §6 shot hygiene (delete first, commit hash + timestamp) |
@@ -118,7 +121,13 @@ For each checkpoint:
 2. For every shot, record the sampled values with the exact rectangle used:
    ink pixels, label cream, one pixel per visible shell colour, and symbol
    bounding box. Rectangles are given in shot coordinates.
-3. Compare against `docs/references/godot-look/` with the stated tolerances:
+3. Compare against two references, for two different jobs: the three
+   `docs/references/look-target-1st-*` images for composition, hands, density
+   and ink weight (this is the user's stated target), and
+   `docs/references/godot-look/` for the engine-side baseline of the same
+   frames. Set 1 (`style-ref-3rd-*`) is third person and is a palette and
+   content reference only; never diff a first-person shot against it. The
+   tolerances:
    ink within 2/255 per channel; shell DeltaE2000 <= 6; symbol contrast
    >= 7:1; no structural framing deviation (silhouette overlap > 5% of frame).
 4. Image diff against the previous checkpoint's baseline (same preset):

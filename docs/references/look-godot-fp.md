@@ -15,13 +15,16 @@ mistook it for the approved look. It still exists in git history on
 
 | Use | Value | Source |
 | --- | --- | --- |
-| Outline ink (screen-space pass, hull backstop) | `#2b1a12` | `godot/fp/style.gd:5` (`INK`) |
+| **Visible outline line** (depth-edge pass) | linear `(0.0252, 0.0110, 0.0075)` = sRGB ~ `#2D1C16`, the directive's `#2C1B15` | `sh/ink_depth.gdshader:10` (ink uniform default), drawn by `room.gd:801-816` (`_depth_ink`) |
+| Hull backstop ink (never the visible line) | `#2b1a12` | `style.gd:5` (`INK`), hull only, `style.gd:28-31` |
 | Warm ink variant | `#3a241a` | `style.gd:6` (`INK_WARM`) |
 | Printed symbol ink on cassette labels | `#2C1B15` | measured, 100% of opaque glyph pixels in `godot/fp/tex/symbol_star.png` and `symbol_moon.png` |
 
-Two inks, not one. The directive's `#2C1B15` is the symbol/label ink and is
-correct; the outline ink in the approved build is `#2b1a12`. The old ortho
-doc's `#3b2620` appears nowhere in the fp build.
+The ink that draws the approved image is the depth-pass ink, and it measures
+`#2D1C16`, i.e. the directive's `#2C1B15` within a rounding step. `#2b1a12`
+is the inverted-hull backstop: present in the material stack, not the line the
+user sees. Corrected 2026-12-05 after reading every shader; the earlier
+version of this table had the two swapped (see `godot-inspection.md` F1).
 
 ## Outline technique
 
@@ -33,6 +36,14 @@ thin backstop only.
   double/dotted edges." `HULL_SCALE := 0.12` (`style.gd:31`).
 - Shaders present: `sh/ink_post.gdshader`, `sh/ink_depth.gdshader`,
   `sh/outline.gdshader`, `sh/toon.gdshader`.
+- The visible line is `sh/ink_depth.gdshader`: a full-screen quad 0.5 m in
+  front of the camera (`room.gd:801-816`), thickness `1.30`, strength `0.74`,
+  luminance gate `0.02-0.26`, and a saturation/contrast lift of `1.10/1.14`
+  (`ink_depth.gdshader:11-21`).
+- `sh/ink_post.gdshader` is present but its line strength is set to `0.0` in
+  the approved scene (`room.gd:826-827`: "the line now comes from the depth
+  pass; this pass only grades the colour"), so all it does is grade at
+  saturation `1.02` / contrast `1.08` (`ink_post.gdshader:12-13`).
 - Tapes carry no outline in the approved look (Dec 3 look-dev decision,
   `/memory/workstreams/active/tidy-tapes-redesign.md`: "no outlines on tapes").
 
@@ -101,7 +112,13 @@ Label paper measured in `tex/symbol_*.png`: `#f6ecd8`. Hero tape colours
 - Slot pitch `0.0135` m, 8 slots per row, `ROW_LEN 0.108` m.
 - Known defect inherited: pitch 0.0135 < tape thickness 0.01575, so the
   approved build's seated spines interpenetrate ~2.25 mm. The Three.js rebuild
-  fixes this by deriving pitch from thickness (see spec FR-1 / plan layout).
+  fixes this by deriving pitch from thickness: `SLOT_PITCH = 0.0175`,
+  `ROW_LEN = 0.140` (spec FR-1 / plan section 8). Bay spacing 0.42 m already
+  leaves room for the longer rows.
+- Group hosting (`tape_manager.gd:110-116`): groups 0-23 host one row on the
+  right wall and one on the back wall; groups 24-31 host both rows on the
+  right wall, in two different windows. So "two rows per group" holds, but
+  only 24 of the 32 groups cross walls.
 
 ## Assets and licences
 
@@ -110,3 +127,19 @@ desk lamp, boombox, wall clock) are **CC-BY** from Poly Pizza, several authors
 "to confirm on the model page". `cassette.glb` is **not** in the credits and
 everything unlisted is generated in-project — so it is generated, not CC0.
 Attribution must be resolved before any public deploy.
+
+## Reference images (two sets, never merged)
+
+| Set | File | What it is |
+| --- | --- | --- |
+| 1, style reference | `docs/references/style-ref-3rd-01-sorting-room-241of800.jpg` | Third person. Whole sorting room: stacked table, shelf walls, repair workshop at the right, HUD 241/800. Sent 3 Dec 6:03 AM. |
+| 1, style reference | `docs/references/style-ref-3rd-02-table-45of800.jpg` | Third person. A table covered in cassette stacks, HUD 45/800, repair panel. Sent 3 Dec 6:03 AM; the palette in `style.gd:9-16` was measured off this image. |
+| 2, **look target** | `docs/references/look-target-1st-01-hands-table-241of800.png` | First person. Hands holding a tape over a full table, HUD 241/800. Generated 3 Dec 6:36 AM. |
+| 2, **look target** | `docs/references/look-target-1st-02-workshop-wide-241of800.png` | First person. Wide workshop: stack table in front, shelf wall, repair bench right, tool tray, HUD 241/800. Generated 3 Dec 6:36 AM. |
+| 2, **look target** | `docs/references/look-target-1st-03-cabinet-red-tape-241of800.png` | First person. Cabinet of colour-coded rows, hand slotting a red tape, row tags, HUD 241/800. Generated 3 Dec 6:37 AM. |
+
+On 3 Dec 6:40 AM the user said the three generated first-person images are the
+ones he wants, because the engine renders still had too many problems. Set 2 is
+therefore the look target for framing, hands, density and ink weight; set 1 is
+the style reference for palette and room content.
+They are different jobs: never cite a set-1 image as the look target.

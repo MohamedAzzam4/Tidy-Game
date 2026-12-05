@@ -2,7 +2,7 @@
 
 **Feature Branch**: `threejs-experiment`
 **Created**: 2026-12-05
-**Status**: Draft (Phase 1; awaiting user decisions OQ-1 and OQ-2)
+**Status**: Draft (Phase 1; awaiting user decisions OQ-1, OQ-2 and OQ-3)
 **Input**: The user's directive (2026-12-05), the finished 2D game's rules, and
 the approved Godot first-person look. This document stands alone: every rule a
 reader needs is stated here, with its source cited.
@@ -66,12 +66,16 @@ look in Three.js.
   dark outlines on room and furniture, warm golden late-afternoon light,
   minimal shading. Ink outlines are drawn by one screen-space pass, not per
   object.
-- **Board unit**: the 2D game's logical unit. Conversion: **1 board unit =
-  1 mm** (`BOARD_TO_METERS = 0.001`). A tape is 92 mm or 104 mm long depending
-  on OQ-1; the 5 mm contact tolerance is ~5% of a tape's length.
+- **Board unit**: the 2D game's screen-space unit. It is **not** a physical
+  unit in this rebuild: the 2D `TAPE_W 92 / TAPE_H 60` are loose hit-area
+  pixels, not a millimetre footprint. All 3D sizes come from the approved
+  cassette in metres (0.1255 x 0.01575 x 0.0798, `cassette.gd:5-7`); OQ-1
+  asks whether to keep that or move to the real cassette's 100.4 x 63.8 mm.
 - **Group**: one (shell colour x printed symbol) combination. 32 groups.
 - **Row**: a labelled shelf channel holding 8 tapes standing spine-out. Each
-  group owns exactly 2 rows, in different wall banks.
+  group owns exactly 2 rows, always in two different bays: 24 groups have one
+  row on the right wall and one on the back wall, and the other 8 own two
+  right-wall windows (`tape_manager.gd:110-116`).
 - **Cabinet block**: 4 consecutive rows on one wall. 16 blocks total.
 - **Bay**: a physical shelf opening that can host one row. 66 bays (42 on the
   right wall, 24 on the back wall); 64 host rows, 2 hold decor.
@@ -108,6 +112,19 @@ look in Three.js.
 - **Look (authoritative)**: `docs/references/look-godot-fp.md`, extracted from
   `origin/3d-first-pass:godot/fp/{style.gd,room.gd,game_data.gd,cassette.gd}`,
   the build that produced every image in `docs/references/godot-look/`.
+- **Reference images, set 1 (style reference, third person, sent 3 Dec
+  6:03 AM)**: `docs/references/style-ref-3rd-01-sorting-room-241of800.jpg`,
+  `docs/references/style-ref-3rd-02-table-45of800.jpg`. They fix the palette,
+  the room's content and the HUD language.
+- **Reference images, set 2 (look target, first person, generated 3 Dec
+  6:36-6:37 AM and named as the target at 6:40 AM)**:
+  `docs/references/look-target-1st-01-hands-table-241of800.png`,
+  `docs/references/look-target-1st-02-workshop-wide-241of800.png`,
+  `docs/references/look-target-1st-03-cabinet-red-tape-241of800.png`. These
+  are the framing, hand and density target; `godot-look/` renders are the
+  engine-side baseline for the same frames. The two sets are never
+  interchanged; `godot-inspection.md` section G maps each visual claim to its
+  image.
 - The earlier orthographic art-direction doc is **superseded and removed**: it
   described a different build (AgX, top-down, 104x72) and misled three reviews.
 
@@ -118,17 +135,20 @@ look in Three.js.
 The player opens the page and stands in a 4.0 x 3.5 x 3.2 m room at golden
 hour: a desk piled with loose cassettes in stacks 1-8 deep, two shelf walls
 with labelled rows, a repair bench, sunset light through the window. Everything
-reads in Ligne Claire style: flat muted colours, constant-width `#2b1a12`
-outlines on room and furniture, `#2C1B15` printed symbols, ACES tone mapping.
+reads in Ligne Claire style: flat muted colours, constant-width outlines at
+the depth-pass ink (~`#2C1B15`) on room and furniture, `#2C1B15` printed
+symbols, ACES tone mapping. Hull backstop ink `#2b1a12` never shows as the
+line itself.
 
 **Why this priority**: The look is the identity and the ledger records four
 look-dev failure classes; Milestone 1 exists to lock the look before mechanics
 depend on it.
 
 **Independent Test**: Open the page, walk with WASD + mouse, cycle the six
-diagnostic cameras (`fpv`, `ortho-top`, `ortho-side`, `desk-closeup`,
-`shelf-closeup`, `repair-closeup`), and compare screenshots against
-`docs/references/godot-look/` with pixel sampling per `test-plan.md` §6.
+approved cameras (`01_room`, `02_pile`, `03_bench`, `04_shelf`, `05_macro`,
+`06_backright`, exact transforms in plan.md section 8), and compare
+screenshots against `docs/references/godot-look/` and the three
+`look-target-1st-*` images with pixel sampling per `test-plan.md` §6.
 
 **Acceptance Scenarios**:
 
@@ -264,9 +284,12 @@ synthetic input, roundtrip saves.
 
 ### Functional Requirements
 
-- **FR-1 Board**: 8 colours x 4 symbols = 32 groups; 2 rows per group in
-  different wall banks; 8 slots per row; 64 rows across 66 bays (42 right wall,
-  24 back wall, 2 bays decor); 16 cabinet blocks of 4 rows. Per the user's fixed
+- **FR-1 Board**: 8 colours x 4 symbols = 32 groups; 2 rows per group, always
+  in two different bays (24 groups host one row per wall; 8 groups host two
+  right-wall windows, `tape_manager.gd:110-116`); 8 slots per row; 64 rows
+  across 66 bays (42 right wall, 24 back wall, 2 bays decor); 16 cabinet
+  blocks of 4 rows; `SLOT_PITCH = 0.0175`, `ROW_LEN = 0.140` (thickness plus
+  1.75 mm, so seated spines never interpenetrate). Per the user's fixed
   rule **tapes = slots exactly**: exactly 16 tapes per group, 512 total, every
   slot filled at completion. No surplus, no shortfall, no top-up logic. Game
   length is tuned by cabinet count, never by tape surplus.
@@ -285,13 +308,18 @@ synthetic input, roundtrip saves.
   repaired. `paint` is cosmetic only: never blocks filing, milestones, or
   completion; the marker minigame is optional polish. Damage is visible on the
   tape; Defect Scanner additionally highlights it.
-- **FR-5 Repair**: the three minigames of US3, entered with R; the repaired
-  tape flies to the return spot and becomes `loose`, rule-identical to clean.
+- **FR-5 Repair**: the three minigames of US3, entered with **R** on a damaged
+  tape; the repaired tape flies to the return spot and becomes `loose`,
+  rule-identical to clean. The approved Godot build entered repair by dropping
+  a tape on the mat and left it there; the 2D rules' R entry plus return
+  flight are authoritative here.
 - **FR-6 Audio**: all sounds synthesized with Web Audio (no files): magnetic
   tuck, Tiny Chime, cozy arpeggio, rewind ratchet, tool foley, invalid hint.
   Silent until first gesture; HUD sound toggle. Envelopes are stated as
-  constants in `sfx.ts` (ported from `origin/tidy-tapes:src/game/audio.ts`)
-  and asserted with OfflineAudioContext in Vitest.
+  constants in `sfx.ts` (ported from `origin/tidy-tapes:src/game/audio.ts`),
+  e.g. magnetic tuck 0.22 s sweeping 1150 -> 360 Hz, chime at 523.25/783.99 Hz,
+  arpeggio 392/494/587.3/784 Hz at 0.14 s steps, and asserted with
+  OfflineAudioContext in Vitest. The Godot WAVs are not carried.
 - **FR-7 Skills** (threshold = shelved count):
 
   | Skill | Unlocks at | Kind | Effect |
@@ -329,9 +357,12 @@ synthetic input, roundtrip saves.
   sound toggle, 3-slot repair tool tray (dimmed until repair mode). Readable at
   1080p; never overlaps scene controls.
 - **FR-12 Movement**: first-person WASD walking with mouse-look while captured
-  (pointer lock), pitch clamp ±75°, staying inside walkable bounds; station
-  buttons glide the player; wheel zooms (FOV clamp 40-90). No jump, run, or
-  physics beyond staying in the room.
+  (pointer lock), pitch clamp ±1.2 rad, staying inside walkable bounds; eye
+  height 1.62 m, walk 2.6 m/s, look 0.0022 rad/px, camera glide 0.7 s
+  (`player.gd:4-8`, `interaction.gd:381`); station buttons glide the player;
+  wheel zooms (FOV clamp 40-90). No jump and no physics beyond staying in the
+  room. The approved build also had a Shift sprint (4.2 m/s, `player.gd:5-6`);
+  it is not carried unless the user asks for it.
 - **FR-13 Input state machine**: the matrix in plan.md §7 is normative:
   locked/unlocked x idle/hover/press/drag/bench/tray/skills-panel, key capture
   policy (TAB captured with preventDefault; the game is not keyboard-navigable
@@ -355,18 +386,23 @@ synthetic input, roundtrip saves.
 
 From `docs/references/look-godot-fp.md` (file:line provenance there):
 
-- Outline ink `#2b1a12` (style.gd:5), warm ink `#3a241a`.
+- Visible outline ink: depth-pass ink, linear `(0.0252, 0.0110, 0.0075)` =
+  sRGB ~ `#2D1C16` (`ink_depth.gdshader:10`, drawn by `room.gd:801-816`).
+  Hull backstop ink `#2b1a12` (`style.gd:5`), warm ink `#3a241a`.
 - Printed symbol ink `#2C1B15` (measured on `tex/symbol_*.png`).
 - Label paper `#f6ecd8`.
 - Shells: cherry `#b25449`, tangerine `#e0a93f`, honey `#c08a3e`, meadow
   `#8fa173`, teal `#4f8a86`, sky `#5b7fa6`, plum `#7d4f68`, bubblegum
   `#9c7b8a` (game_data.gd:13 GAME_COLORS over style.gd:10-15 SHELL).
-- Outlines: one screen-space depth/normal ink pass over room and furniture;
-  inverted hulls only as a thin backstop (`HULL_SCALE 0.12`); **no outlines on
-  tapes** (approved look-dev decision).
+- Outlines: one screen-space depth-edge ink pass over room and furniture
+  (thickness 1.30, strength 0.74, luminance gate 0.02-0.26); the canvas
+  `ink_post` pass runs at line strength 0.0 and only grades (saturation 1.02,
+  contrast 1.08); inverted hulls only as a thin backstop (`HULL_SCALE 0.12`);
+  **no outlines on tapes** (approved look-dev decision).
 - Tone mapping ACES, exposure 0.80 (room.gd:233-234).
-- Room 4.0 x 3.5 x 3.2 m; slot pitch 0.0135 m; row length 0.108 m; tape
-  thickness 0.0089 m; footprint per OQ-1.
+- Room 4.0 x 3.5 x 3.2 m; cassette 0.1255 x 0.01575 x 0.0798 m
+  (`cassette.gd:5-7`); slot pitch 0.0175 m; row length 0.140 m; bays 0.42 m
+  apart; footprint per OQ-1 (approved size is the default).
 
 ### Key Entities
 
@@ -437,15 +473,17 @@ document may claim a test ran before its run output exists.
 | R5 | Scope creep from 30 prop types and optional polish | Medium | Medium | M1 prop list fixed at 12; extras deferred to a post-M4 backlog | Orchestrator |
 | R6 | OQ-1/OQ-2 answered late, reflowing layout | Medium | Medium | both are single constants behind one layout config; default values stated | user |
 | R7 | CC-BY attribution unresolved before a public deploy | Medium | High (legal) | provenance task before T1.5; attribution page in repo; deploy gate checks it | Implementer |
-| R8 | Approved build's own pitch/thickness overlap is copied | Low | Medium | pitch derived from thickness (0.0135 > 0.0089); SP-3 epsilon rule | Implementer |
+| R8 | Approved build's own pitch/thickness overlap is copied | Low | Medium | pitch derived from thickness (0.0175 > 0.01575); SP-3 epsilon rule | Implementer |
 
 ## Open Questions (for the user; do not self-decide)
 
-- **OQ-1 Cassette footprint**: 92 x 60 mm (the 2D rules' 92x60 board units at
-  1 unit = 1 mm; decision D1's provisional value) versus 104 x 72 mm (the value
-  in the old ortho doc and closer to the Godot glb's 125.5 x 79.8 mm). Affects
-  tape size on screen, shelf depth, and the legibility budget. Planning default:
-  92 x 60 mm.
+- **OQ-1 Cassette footprint**: **125.5 x 79.8 mm** (the approved cassette,
+  `cassette.gd:5-7`, and the size every approved render shows) versus
+  **100.4 x 63.8 mm** (a real compact cassette's footprint, if you want the
+  tapes true to life). The 2D `92 x 60` are hit-area pixels, not millimetres,
+  and the old ortho doc's 104 x 72 belonged to the rejected build, so neither
+  is a real candidate. Affects tape size on screen, shelf depth and the
+  legibility budget. Planning default: 125.5 x 79.8 mm.
 - **OQ-2 Board size under his tapes = slots rule**: the rule fixes structure
   (tapes = slots, every slot filled, length tuned by cabinet count), so the
   only open number is how many cabinets. Options: 512 tapes / 512 slots
@@ -453,6 +491,12 @@ document may claim a test ran before its run output exists.
   (e.g. 768 = 24 blocks / 96 rows / 24 per group). 684 is not expressible:
   684/32 groups = 21.375. The 684 in the directive and in the approved render's
   HUD cannot be honoured exactly; planning default: 512.
+- **OQ-3 Progress and defect rules**: the 2D rules count every shelved tape
+  toward progress and let a `paint`-damaged tape file (cosmetic only); the
+  approved Godot build counted only correct filings and refused every defect
+  until repaired (`tape_manager.gd` `place`). This spec follows the 2D rules:
+  progress = shelved, paint cosmetic. Confirm that, or say if the Godot
+  behaviour was the improvement you wanted.
 
 ## Appendix A - Board math proof
 
@@ -483,7 +527,7 @@ identical, and a greedy constructive filing reaching completion.
    for declared pairs (seated tape vs its slot volume, declared stack parent vs
    child, decor resting on decor); penetration depth <= 0.0005 m for contact
    pairs; touching neighbours in a row are separated by the pitch gap
-   (0.0135 - 0.0089 = 0.0046 m), so an epsilon rule of 0.0005 m is enough.
+   (0.0175 - 0.01575 = 0.00175 m), so an epsilon rule of 0.0005 m is enough.
 3. **Picking**: topmost-only by depth order; a supporting tape cannot be picked
    while a tape rests on it.
 4. **Reachability**: each row's approach corridor (slot volume extruded toward

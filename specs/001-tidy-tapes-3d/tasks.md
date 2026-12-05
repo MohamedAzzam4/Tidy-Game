@@ -60,18 +60,24 @@ Orchestrator. Nothing here requires talking to the author.
 ### T1.1 Layout config
 - **Files**: `threejs/src/three/layout.ts` (Create: `LAYOUT`, `SURFACES`,
   `BAYS`, `ROWS`, `GROUPS`, `STATIONS`, `DIAGNOSTIC_CAMERAS`,
-  `LEGIBILITY`, `STACK_LIMITS`, `BOARD_TO_METERS`, `slotWorld`,
-  `rowChannel`, `supportGraphSchema`), `threejs/tests/unit/layout.test.ts`.
+  `LEGIBILITY`, `STACK_LIMITS`, `TAPE_W`, `TAPE_H`, `TAPE_D`, `SLOT_PITCH`,
+  `ROW_LEN`, `slotWorld`, `rowChannel`, `supportGraphSchema`),
+  `threejs/tests/unit/layout.test.ts`.
 - **Depends**: T0.2.
-- **Work**: plan §8 numbers: room 4.0x3.5x3.2; `BOARD_TO_METERS = 0.001`;
-  `TAPE_H = 0.0089`; `TAPE_W/D` per OQ-1 default (0.092/0.060) as named
-  constants; `SLOT_PITCH = 0.0135`, `ROW_LEN = 0.108`; 66 bays (42 right, 24
-  back), 64 rows, 16 blocks; groups g and g+32 on different walls; 4 stations
-  + 6 diagnostic cameras; legibility budgets; stack limits (height 8, yaw
-  <= 6°, offset <= 8 mm).
-- **Verify**: T-LAYOUT: slot count 512; every group has 2 rows on different
-  walls; pitch > thickness; row length = 8 x pitch; every station target
-  inside the room; `npx vitest run tests/unit/layout.test.ts`.
+- **Work**: plan §8 numbers, in the approved Godot frame (metres, Y up,
+  -Z forward): room 4.0x3.5x3.2; `TAPE_W = 0.1255`, `TAPE_H = 0.01575`,
+  `TAPE_D = 0.0798` (`cassette.gd:5-7`, OQ-1 default); `SLOT_PITCH = 0.0175`,
+  `ROW_LEN = 0.140`; 66 bays (42 right, 24 back), 64 rows, 16 blocks;
+  right-wall windows 0.42 m apart, back-wall 0.34 m; each group's 2 rows in
+  different bays (groups 0-23 cross walls, 24-31 two right-wall windows);
+  4 stations + the six approved cameras with their exact transforms and FOVs
+  (62/58/62/70/46/68); legibility budgets; stack limits (height 8, yaw <= 6°,
+  offset <= 8 mm).
+- **Verify**: T-LAYOUT: slot count 512; every group has 2 rows in different
+  bays (24 groups cross walls); pitch 0.0175 > thickness 0.01575; row length
+  0.140 = 8 x pitch; every station and camera target inside the room; the six
+  camera transforms match plan §8 to 1e-6; `npx vitest run
+  tests/unit/layout.test.ts`.
 
 ### T1.2 Materials, palette, atlas, ink pass
 - **Files**: `threejs/src/three/materials.ts` (`shellColor`, `toonMaterial`,
@@ -82,10 +88,13 @@ Orchestrator. Nothing here requires talking to the author.
 - **Depends**: T1.1.
 - **Work**: palette exactly as `look-godot-fp.md`; label atlas from the
   approved `tag_cX_sY.png` textures; screen-space ink pass (depth+normal
-  edge, 1.5 px at 1080p, `#2b1a12`, tape mask excluded); hull backstop
-  `HULL_SCALE 0.12` for missed silhouettes only.
-- **Verify**: T-INK: outline ink and label ink sampled from rendered probe
-  pixels equal `#2b1a12` and `#2C1B15` within 2/255 per channel, with the
+  edge, 1.30 px thickness at 1080p, strength 0.74, luminance gate 0.02-0.26,
+  ink `#2C1B15` = linear 0.0252/0.0110/0.0075, tape mask excluded); a
+  grade-only pass at line strength 0.0 (saturation 1.02, contrast 1.08); hull
+  backstop `HULL_SCALE 0.12` in `#2b1a12` for missed silhouettes only.
+- **Verify**: T-INK: the drawn outline line samples within 2/255 per channel
+  of `#2C1B15` (the depth-pass ink; a `#2b1a12` reading means the hull backstop
+  is drawing the line and is a FAIL) and label ink samples `#2C1B15`, with the
   sample rectangles recorded; symbol contrast >= 7:1 (WCAG formula) at probe
   distances; T-PALETTE: eight shell colours pairwise distinct (DeltaE2000
   >= 8 measured on rendered pixels).
@@ -95,8 +104,10 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/tests/unit/lighting.spec.ts`, `threejs/tests/visual/probe.spec.ts`.
 - **Depends**: T1.2.
 - **Work**: warm key through window, cool fill, low ambient, warm grade; ACES
-  exposure 0.80; single 2048 shadow map with tight ortho frustum; contact AO
-  under stacks and in shelf interiors. Values locked after G1.
+  exposure 0.80; one shadowed directional sun (blur 3.0, max distance 9 m,
+  bias 0.04 / normal bias 2.5, 2048 map, tight ortho frustum); baked contact
+  AO quads under stacks, in shelf interiors and in corners; no SSAO. Values
+  locked after G1.
 - **Verify**: T-LIGHT: rendered probe pixels match the locked constants and
   the sampled saturation of a reference shell stays within DeltaE <= 6 of the
   approved render sample; SHOT probe set saved under
@@ -115,7 +126,7 @@ Orchestrator. Nothing here requires talking to the author.
   change.
 - **Verify**: T-INST: pool counts match plan §5; 512 ids map 1:1; a state
   change rewrites attributes without changing draw calls; tape geometry
-  matches `TAPE_W/H/D` within 1 mm.
+  matches 0.1255 x 0.01575 x 0.0798 m within 1 mm.
 
 ### T1.5 Debug surface and cameras
 - **Files**: `threejs/src/three/debug.ts` (`installDebug`, full
@@ -186,7 +197,8 @@ Orchestrator. Nothing here requires talking to the author.
 - **Depends**: T1.7.
 - **Work**: tape states, row occupancy, silent misfiles, Row/Combo/Cabinet/Job
   Complete milestone recording with no duplicates, completion = 512 filled +
-  zero misfiles.
+  zero misfiles. Progress counts every shelved tape, misfiles included, per the
+  2D rules; the approved Godot build counted correct filings only (OQ-3).
 - **Verify**: T-MODEL: filing/unfiling invariants; duplicate milestone
   prevention incl. remove + refile of a row's last tape; completion false on a
   full-but-misfiled board.
@@ -196,7 +208,8 @@ Orchestrator. Nothing here requires talking to the author.
   `pickTopmost`), `threejs/tests/e2e/hover.spec.ts`.
 - **Depends**: T2.1.
 - **Work**: raycast against per-tape proxies resolved topmost-only
-  (spec FR-14); hover nudge display-only (respects reduced motion).
+  (spec FR-14); hover nudge display-only: +0.015 m lift and 1.05x scale over
+  0.08 s (`interaction.gd:171-186`), respecting reduced motion.
 - **Verify**: T-HOVER, T-PICK: hovering lifts nothing from state; a stacked
   tape's supporting tape cannot be picked while loaded; pick returns the
   topmost by depth.
@@ -208,9 +221,12 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/tests/unit/sfx.spec.ts`.
 - **Depends**: T2.2.
 - **Work**: grab-point fidelity; drag plane parallel to the grabbed support
-  surface; snap rule (row channel inflated by half a tape -> nearest free
-  slot); glide back on cancel; tuck and invalid sounds; gesture thresholds
-  90/110/140 ms.
+  surface with the y floor at 0.30 m; snap rule (row channel inflated by half
+  a tape -> nearest free slot within 0.12 m and 0.30 m in y,
+  `tape_manager.gd:166-170`); magnetic settle 0.12 s back-out then +0.006 m /
+  0.05 s / 0.07 s (`interaction.gd:342-347`); desk drops snap yaw to 15°
+  (`interaction.gd:286`); glide back on cancel; tuck and invalid sounds;
+  gesture thresholds 90/110/140 ms.
 - **Verify**: T-DRAG, T-SNAP: drop inside channel seats exactly one slot; drop
   outside returns to the exact prior pose; resize mid-drag keeps accuracy;
   T-AUDIO-SMOKE: tuck envelope rendered offline has the stated duration and
@@ -241,8 +257,9 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/src/three/hud.ts` (add milestone banner), `threejs/tests/e2e/
   rowcomplete.spec.ts`.
 - **Depends**: T2.5.
-- **Work**: Row ripple + chime; Combo and Cabinet feedback distinct from Row;
-  Job Complete banner; reduced-motion variants.
+- **Work**: Row ripple (0.045 s stagger, +0.022 m lift, 0.09 s up / 0.12 s
+  down, `tape_manager.gd:242-245`) + chime; Combo and Cabinet feedback distinct
+  from Row; Job Complete banner; reduced-motion variants.
 - **Verify**: T-ROWCOMPLETE, T-MILESTONE: each milestone fires once, has
   distinct audio id and visual class; reload with granted milestones grants
   nothing.
@@ -255,7 +272,9 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/tests/unit/defects.test.ts`.
 - **Depends**: T2.3, T2.1.
 - **Work**: rewind/sticker block filing with bounce-back; paint cosmetic only;
-  defect visuals on the tape (ribbon, torn sticker, scuff decal).
+  defect visuals on the tape (ribbon, torn sticker, scuff decal). This is the
+  2D rule set: the approved Godot build refused every defect type and
+  `paint` did not exist there (OQ-3).
 - **Verify**: T-DEFECT: blocked tape bounces back and is not filed; paint tape
   files and counts; defect count/types across 200 seeds; visuals present only
   on damaged tapes.
@@ -265,8 +284,10 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/src/three/cameras.ts` (bench mode), `threejs/src/three/hud.ts`
   (tool tray), `threejs/tests/e2e/bench.spec.ts`.
 - **Depends**: T3.1.
-- **Work**: R enters repair mode with the hovered damaged tape; camera glide
-  to bench preset; 3-slot tray (pencil, tweezers, marker); Esc exits.
+- **Work**: R enters repair mode with the hovered damaged tape; camera glides
+  0.7 s to the bench transform `2.86, 1.55, 1.78` looking at `2.86, 0.87,
+  1.75` (`repair_bench.gd:16-17`); mat centre `2.75, 0.885, 1.75`; 3-slot
+  tray (pencil, tweezers, marker); Esc exits.
 - **Verify**: T-BENCH: entry/exit restores prior camera and mode; tool slots
   hold the right tools; repair mode pauses picking.
 
@@ -275,8 +296,9 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/src/three/interaction.ts` (add rewind gestures),
   `threejs/tests/unit/repairModel.test.ts`, `threejs/tests/e2e/rewind.spec.ts`.
 - **Depends**: T3.2.
-- **Work**: hub snap, circular progress, scrub rejection, pause on release,
-  ratchet, double-click pencil out to finish.
+- **Work**: hub snap, circular progress gated at 3.0 rad of winding
+  (`repair_bench.gd:19`), scrub rejection, pause on release, ratchet,
+  double-click pencil out to finish.
 - **Verify**: T-REWIND: ovals/triangles/sharp corners progress; scrubbing and
   centre jitter do not; completion requires the declared angular threshold;
   ratchet plays at progress steps.
@@ -358,7 +380,9 @@ Orchestrator. Nothing here requires talking to the author.
 - **Depends**: T4.4.
 - **Work**: debug-driven full-board filing to 512/512 with zero misfiles and
   Job Complete; the 12-step first-run protocol (test-plan §8) executed by an
-  agent that has not read the spec; audio envelope assertions and a by-ear
+  agent that has not read the spec; audio envelope assertions (tuck 0.22 s
+  1150 -> 360 Hz, chime 523.25/783.99 Hz, arpeggio 392/494/587.3/784 Hz at
+  0.14 s steps, from `origin/tidy-tapes:src/game/audio.ts`) and a by-ear
   checklist for the user.
 - **Verify**: E2E-COMPLETE, E2E-FIRST-RUN, T-AUDIO: all pass; audit doc lists
   every sound with duration/peak and a user listening checklist.
