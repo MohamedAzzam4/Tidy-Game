@@ -148,6 +148,14 @@ export interface Model {
   isComplete(): boolean;
   file(tapeId: number, rowIndex: number, slot: number): FileOutcome;
   unfile(tapeId: number): UnfileOutcome;
+  /**
+   * Seat a tape back into the slot it came from, bypassing the filing rule.
+   * A restore is not a filing: it does not test the defect rule, records no
+   * milestone and cannot change a correct/misfiled verdict, because the tape is
+   * going back exactly where it was. False only when the slot is held by
+   * another tape or the tape or row is unknown.
+   */
+  restore(tapeId: number, rowIndex: number, slot: number): boolean;
   /** T3's repair loop calls this when a defect is fixed. */
   markRepaired(tapeId: number): boolean;
   /** Read-only view of the board the model is mutating. */
@@ -286,6 +294,21 @@ export function createModel(board: Board): Model {
     return { ok: true, misfile, milestones: recordMilestones(rowIndex) };
   };
 
+  const restore = (tapeId: number, rowIndex: number, slot: number): boolean => {
+    const tape = byId.get(tapeId);
+    const row = board.rows[rowIndex];
+    if (!tape || !row) return false;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS_PER_ROW) return false;
+    const occupant = row.slots[slot];
+    if (occupant !== null && occupant !== tapeId) return false;
+    row.slots[slot] = tapeId;
+    tape.state = 'shelved';
+    tape.row = rowIndex;
+    tape.slot = slot;
+    tape.supportId = null;
+    return true;
+  };
+
   const unfile = (tapeId: number): UnfileOutcome => {
     const tape = byId.get(tapeId);
     if (!tape) return { ok: false, reason: 'unknown-tape', milestones: [] };
@@ -323,6 +346,7 @@ export function createModel(board: Board): Model {
     isComplete,
     file,
     unfile,
+    restore,
     markRepaired,
     board: () => board,
   };

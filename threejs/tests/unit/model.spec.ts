@@ -321,3 +321,51 @@ describe('milestones record once, and are never re-granted', () => {
     expect(milestones.jobComplete).toBe(true);
   });
 });
+
+describe('restore seats a tape back where it came from, without the filing rule', () => {
+  it('puts a defective tape back into its own slot, which file() would refuse', () => {
+    const b = board();
+    const model = createModel(b);
+    // A defective tape that is already seated: the seed-1 board has 41 of them.
+    const defective = b.tapes.find((tape) => tape.defect !== null && tape.state === 'shelved');
+    expect(defective, 'a seated defective tape').toBeDefined();
+    const row = defective!.row as number;
+    const slot = defective!.slot as number;
+
+    expect(model.unfile(defective!.id).ok).toBe(true);
+    expect(model.board().rows[row].slots[slot]).toBeNull();
+    // The filing rule refuses it, which is what left the model and the matrix
+    // disagreeing on a cancel (verifier, 2026-12-05).
+    expect(model.file(defective!.id, row, slot)).toMatchObject({ ok: false, reason: 'blocked-defect' });
+    expect(model.board().rows[row].slots[slot]).toBeNull();
+
+    expect(model.restore(defective!.id, row, slot)).toBe(true);
+    expect(model.board().rows[row].slots[slot]).toBe(defective!.id);
+    expect(model.tape(defective!.id)).toMatchObject({ state: 'shelved', row, slot });
+  });
+
+  it('refuses to restore into a slot another tape already holds', () => {
+    const b = board();
+    const model = createModel(b);
+    const seated = b.tapes.find((tape) => tape.state === 'shelved')!;
+    const other = b.tapes.find((tape) => tape.id !== seated.id && tape.state === 'shelved')!;
+    expect(model.restore(seated.id, other.row as number, other.slot as number)).toBe(false);
+    expect(model.board().rows[other.row as number].slots[other.slot as number]).toBe(other.id);
+  });
+
+  it('records no milestone and moves progress by nothing', () => {
+    const b = board();
+    const model = createModel(b);
+    const seated = b.tapes.find((tape) => tape.state === 'shelved')!;
+    // Read the position before the unfile: `unfile` clears the tape's row and
+    // slot, so the board tape no longer knows where it came from.
+    const row = seated.row as number;
+    const slot = seated.slot as number;
+    const before = model.progress();
+    model.unfile(seated.id);
+    const milestones = model.milestones();
+    expect(model.restore(seated.id, row, slot)).toBe(true);
+    expect(model.progress()).toEqual(before);
+    expect(model.milestones()).toEqual(milestones);
+  });
+});

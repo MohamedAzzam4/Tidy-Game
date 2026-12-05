@@ -161,6 +161,13 @@ export interface InteractionOptions {
   canFile?: (id: number) => boolean;
   /** The drop reached a slot: file it. Returning false turns the drop into a return. */
   onFile?: (id: number, row: number, slot: number) => boolean | void;
+  /**
+   * Seat a tape back into the slot it came from on a cancel, bypassing the
+   * filing rule. A tape that was already in a slot may go back into it even if
+   * it could not be filed there today (a defect blocks filing, OQ-3, not
+   * occupancy).
+   */
+  onRestore?: (id: number, row: number, slot: number) => boolean;
   /** A drag became live, so the input layer can enter `drag` mode. */
   onDragStart?: (id: number) => void;
   /** The drag is over as an input gesture: dropped, cancelled, or settled. */
@@ -474,7 +481,6 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const aimPoint = new THREE.Vector3(...(drag.aim ?? drag.position ?? [0, 0, 0]));
     const drop = dropTarget(aimPoint, drag.tape);
     drag.drop = drop;
-    options.onDragEnd?.();
     options.onDrop?.(drop);
 
     if (drop.kind === 'return' || drop.kind === 'blocked-defect') {
@@ -489,9 +495,14 @@ export function installInteraction(options: InteractionOptions): Interaction {
       // is where the pose restore and the tray restore now live. A refusal on a
       // slot the tape may not enter (`blocked-defect`) keeps the tape held too,
       // and only says so with the refusal sound.
+      // The drag is not over, so the input layer stays in drag mode and Escape
+      // still reaches a cancel. Announcing `onDragEnd` here is what killed
+      // Escape after one invalid click (found by the verifier, 2026-12-05).
       play('invalid');
       return drop;
     }
+
+    options.onDragEnd?.();
 
     if (drop.kind === 'slot') {
       const accepted = options.onFile?.(tape, drop.row!, drop.slot!);
@@ -549,9 +560,17 @@ export function installInteraction(options: InteractionOptions): Interaction {
         park(drag.tape);
         announceTray();
       }
-      // Cancel is a return: the model re-files a shelf tape into the slot the
-      // pose is already going back to, so the board and the view agree.
-      if (drag.fromTray === null && from !== null) options.onFile?.(drag.tape, from.row, from.slot);
+      // Cancel is a return, and a return is a restore, not a filing: the tape
+      // goes back into the slot it came from even when the filing rule would
+      // refuse it (a defective tape, OQ-3). Using `onFile` here left a refused
+      // re-file silent - the model loose, the slot free, the matrix on the slot
+      // centre - and a second tape could then be filed into it (verifier,
+      // 2026-12-05). `onRestore` seats it without the filing rule, and its
+      // return value says whether the model agreed.
+      if (drag.fromTray === null && from !== null) {
+        const restore = options.onRestore ?? options.onFile;
+        restore?.(drag.tape, from.row, from.slot);
+      }
       options.onDragEnd?.();
     }
     grab = null;
@@ -728,7 +747,10 @@ export function installInteraction(options: InteractionOptions): Interaction {
 
   const onPointerLeave = (): void => {
     setHover(null);
-    if (drag.phase === 'dragging') endDrag();
+    // A pointer that leaves the canvas is a cancel, not a release: there is no
+    // target under a pointer that is off the canvas, and `endDrag` on the way
+    // out left the tape held with nothing restoring it (verifier, 2026-12-05).
+    if (drag.phase === 'dragging') cancelDrag();
   };
 
   dom.addEventListener('pointermove', onPointerMove);

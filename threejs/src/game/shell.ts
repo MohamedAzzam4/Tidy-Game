@@ -180,6 +180,11 @@ export function bootGame(options: ShellOptions): Shell {
       // it came from can be refilled while it is held.
       model.unfile(id);
     },
+    onRestore: (id, row, slot) => {
+      const ok = model.restore(id, row, slot);
+      if (ok) syncInstance(id);
+      return ok;
+    },
     onFile: (id, row, slot) => {
       const outcome = model.file(id, row, slot);
       if (outcome.ok) syncInstance(id);

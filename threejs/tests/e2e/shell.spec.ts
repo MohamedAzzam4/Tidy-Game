@@ -27,6 +27,7 @@ type Shell = {
   tray: () => { slots: Array<number | null> };
   trayLoad: (id: number) => 'loaded' | 'full' | 'already' | 'refused';
   trayDragOut: (slot: number, x: number, y: number) => boolean;
+  cancelDrag: () => void;
   model: {
     progress: () => { correct: number; total: number; percent: number };
     rowState: (index: number) => { filled: number; correct: number };
@@ -323,5 +324,76 @@ test('T-SHELL: a tape moves between rows through the tray, and each filing is co
   // The rendered instance sits where the model says the tape is.
   for (let axis = 0; axis < 3; axis += 1) {
     expect(Math.abs(after.matrix[12 + axis] - after.homePoint![axis])).toBeLessThan(1e-6);
+  }
+});
+
+test('T-SHELL: a cancel puts a defective tape back, and a pointer that leaves cancels', async ({ page }) => {
+  await open(page);
+
+  // The verifier's data-corruption case: cancelling a defective tape out of its
+  // slot. The filing rule refuses that tape, so a cancel that re-files would
+  // leave the model loose, the slot free and the matrix on the slot centre -
+  // and a second tape could be filed into it.
+  const setup = await page.evaluate(() => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    const board = shell.model.board();
+    for (const tape of board.tapes) {
+      if (tape.defect === null) continue;
+      const at = shell.model.tape(tape.id);
+      if (!at || at.state !== 'shelved' || at.row === null || at.slot === null) continue;
+      for (const camera of ['01_room', '02_pile', '04_shelf', '06_backright', '05_macro']) {
+        shell.setCamera(camera);
+        const world = shell.tapeWorld(tape.id);
+        if (!world) continue;
+        const point = shell.project(...world);
+        if (Math.abs(point[0]) > 0.85 || Math.abs(point[1]) > 0.85) continue;
+        if (shell.hoverAt(point[0], point[1]) !== tape.id) continue;
+        return { camera, tape: tape.id, row: at.row, slot: at.slot, point };
+      }
+    }
+    return null;
+  });
+  expect(setup, 'a defective seated tape the camera can pick').not.toBeNull();
+
+  const result = await page.evaluate((plan) => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    shell.setCamera(plan.camera);
+    const started = shell.beginDrag(plan.point[0], plan.point[1]);
+    shell.updateDrag(plan.point[0] + 0.25, plan.point[1] + 0.2);
+    shell.cancelDrag();
+    const tape = shell.model.tape(plan.tape);
+    const matrix = shell.tapeMatrix(plan.tape);
+    const slot = shell.slotPoint(plan.row, plan.slot)!;
+    return { started, tape, matrix, slot, phase: shell.drag().phase, free: shell.freeSlots(plan.row) };
+  }, setup!);
+
+  expect(result.started).toBe(true);
+  // Back in its slot in the model, and the matrix is on the slot centre.
+  expect(result.tape).toMatchObject({ state: 'shelved', row: setup!.row, slot: setup!.slot });
+  expect(result.free).not.toContain(setup!.slot);
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(Math.abs(result.matrix[12 + axis] - result.slot[axis])).toBeLessThan(1e-6);
+  }
+  expect(result.phase).toBe('idle');
+
+  // A pointer that leaves the canvas mid-drag is a cancel, not a release.
+  const left = await page.evaluate((plan) => {
+    const shell = (window as unknown as { __shell: Shell }).__shell;
+    shell.setCamera(plan.camera);
+    const started = shell.beginDrag(plan.point[0], plan.point[1]);
+    shell.updateDrag(plan.point[0] + 0.3, plan.point[1] + 0.25);
+    const canvas = document.querySelector('canvas') as HTMLCanvasElement;
+    canvas.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));
+    const tape = shell.model.tape(plan.tape);
+    const free = shell.freeSlots(plan.row);
+    const matrix = shell.tapeMatrix(plan.tape);
+    return { started, tape, free, matrix, phase: shell.drag().phase, slot: shell.slotPoint(plan.row, plan.slot)! };
+  }, setup!);
+  expect(left.started).toBe(true);
+  expect(left.phase).toBe('idle');
+  expect(left.tape).toMatchObject({ state: 'shelved', row: setup!.row, slot: setup!.slot });
+  expect(left.free).not.toContain(setup!.slot);
+  for (let axis = 0; axis < 3; axis += 1) {
+    expect(Math.abs(left.matrix[12 + axis] - left.slot[axis])).toBeLessThan(1e-6);
   }
 });

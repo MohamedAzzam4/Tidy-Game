@@ -24,6 +24,8 @@ type Shell = {
   ripple: () => { active: boolean; row: number | null };
   freeSlots: (row: number) => number[];
   cancelDrag: () => void;
+  trayLoad: (id: number) => 'loaded' | 'full' | 'already' | 'refused';
+  trayDragOut: (slot: number, x: number, y: number) => boolean;
   model: {
     progress: () => { correct: number; total: number };
     rowState: (index: number) => { filled: number; correct: number; complete: boolean };
@@ -43,61 +45,57 @@ const open = async (page: import('@playwright/test').Page) => {
   await page.waitForFunction(() => (window as unknown as { __shell?: { ready: boolean } }).__shell?.ready === true);
 };
 
-// fixme: the page can only complete a row when enough of that row's group is
-// pickable, and at seed 1 it is not. `isLoaded` refuses a tape with another
-// resting on it, so only the top few tapes of the pile can be picked at all
-// (measured: 1-5 hoverable loose tapes per camera), and those do not line up
-// with any single row's group. That is a finding about the pile, recorded for
-// the next run, not something to paper over by reaching into the model.
-test.fixme('T-ROWCOMPLETE: completing a row ripples it once and shows the row banner', async ({ page }) => {
+test('T-ROWCOMPLETE: completing a row ripples it once and shows the row banner', async ({ page }) => {
   await open(page);
 
-  // Find the row that needs the fewest filings, and make the last one in the
-  // same evaluate that found it: only a handful of loose tapes are pickable at
-  // any moment (a tape with another resting on it is not), so the row is chosen
-  // by what can be reached.
+  // The row one filing short, filled the way a player fills a row when the tape
+  // they want is not under the cursor: double-click it into the tray, then drag
+  // it out of the tray onto the slot. Both are the page's own handlers, and
+  // neither needs the tape to be hoverable, which is what made the direct drag
+  // impossible from a fixed camera.
   const result = await page.evaluate(() => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     const board = shell.model.board();
     const cameras = ['02_pile', '01_room', '04_shelf', '06_backright', '05_macro'];
     const onScreen = (q: number[]) => Math.abs(q[0]) <= 0.85 && Math.abs(q[1]) <= 0.85;
-    const candidates = board.rows
-      .filter((row) => row.slots.filter((slot) => slot === null).length === 1)
-      .map((row) => row.index);
-    for (const rowIndex of candidates) {
-      const row = board.rows[rowIndex];
+    // One free slot and nothing damaged seated in it: `complete` needs all
+    // eight correct and sound, so a row with a defective tape in place can never
+    // be completed by one filing.
+    const short = board.rows
+      .map((row) => ({ row, free: row.slots.filter((slot) => slot === null).length }))
+      .filter((entry) => entry.free === 1 && shell.model.rowState(entry.row.index).correct === 7)
+      .map((entry) => entry.row);
+    for (const row of short) {
       const slot = row.slots.indexOf(null);
-      for (const tape of board.tapes) {
-        if (tape.group !== row.group || tape.defect !== null) continue;
+      const loose = board.tapes.filter((tape) => {
+        if (tape.group !== row.group || tape.defect !== null) return false;
         const at = shell.model.tape(tape.id);
-        if (!at || at.state !== 'loose') continue;
-        for (const camera of cameras) {
-          shell.setCamera(camera);
-          const world = shell.tapeWorld(tape.id);
-          const target = shell.slotPoint(rowIndex, slot);
-          if (!world || !target) continue;
-          const from = shell.project(...world);
-          const to = shell.project(...target);
-          if (!onScreen(from) || !onScreen(to)) continue;
-          if (shell.hoverAt(from[0], from[1]) !== tape.id) continue;
-          const started = shell.beginDrag(from[0], from[1]);
-          if (!started) continue;
-          shell.updateDrag(to[0], to[1]);
-          const drop = shell.endDrag();
-          if (drop && drop.kind === 'slot') {
-            return { row: rowIndex, slot, tape: tape.id, camera, drop, rowState: shell.model.rowState(rowIndex) };
-          }
-          shell.cancelDrag();
+        return at !== null && at.state === 'loose';
+      });
+      if (loose.length === 0) continue;
+      for (const camera of cameras) {
+        shell.setCamera(camera);
+        const target = shell.slotPoint(row.index, slot);
+        if (!target) continue;
+        const to = shell.project(...target);
+        if (!onScreen(to)) continue;
+        const loaded = shell.trayLoad(loose[0].id);
+        if (loaded !== 'loaded') continue;
+        const started = shell.trayDragOut(0, to[0], to[1]);
+        if (!started) continue;
+        shell.updateDrag(to[0], to[1]);
+        const drop = shell.endDrag();
+        if (drop && drop.kind === 'slot') {
+          return { row: row.index, slot, tape: loose[0].id, camera, drop };
         }
+        shell.cancelDrag();
       }
     }
     return null;
   });
-  expect(result, 'a row one filing short, with a pickable tape that belongs in it').not.toBeNull();
+  expect(result, 'a row one filing short, and a slot the camera can see').not.toBeNull();
   expect(result!.drop).toMatchObject({ kind: 'slot', row: result!.row, slot: result!.slot });
 
-  // Read the page's answer straight away: the ripple runs for 0.525 s and the
-  // banner for 2.2 s, so both are up right now.
   const state = await page.evaluate((r) => {
     const shell = (window as unknown as { __shell: Shell }).__shell;
     const board = shell.model.board();
@@ -120,7 +118,6 @@ test.fixme('T-ROWCOMPLETE: completing a row ripples it once and shows the row ba
   expect(state.banner).toContain('banner-row');
   expect(state.text).toBe('row complete');
   expect(state.ripple).toEqual({ active: true, row: result!.row });
-  // A real lift: at least one tape in the row is above its slot.
   expect(Math.max(...state.heights)).toBeGreaterThan(0);
 });
 
