@@ -121,6 +121,8 @@ export interface Interaction {
   hovered(): number | null;
   /** Drive the nudge from the render loop. */
   update(nowMs: number): void;
+  /** Diagnostic: what the nudge last did. Not part of the game's API. */
+  stats(): { hovered: number | null; writes: number; lastLift: number; lastScale: number; reducedMotion: boolean };
   /** Pointer position in NDC, for tests and for a locked cursor. */
   setPointer(x: number, y: number): void;
   /** Raycast now, without a DOM event. */
@@ -139,6 +141,9 @@ export function installInteraction(options: InteractionOptions): Interaction {
   let pointer = new THREE.Vector2(0, 0);
   let hoveredId: number | null = null;
   let hoverStart = 0;
+  let writes = 0;
+  let lastLift = 0;
+  let lastScale = 1;
   /** The pose the model gave the hovered instance, kept so the nudge can be undone. */
   const hoverBase = new THREE.Matrix4();
   const written = new THREE.Matrix4();
@@ -211,6 +216,9 @@ export function installInteraction(options: InteractionOptions): Interaction {
     update: (nowMs) => {
       if (hoveredId === null || reducedMotion) return;
       const offset = nudgeOffset(hoverProgress(nowMs - hoverStart));
+      writes += 1;
+      lastLift = offset.lift;
+      lastScale = offset.scale;
       hoverBase.decompose(position, quaternion, scale);
       written.compose(
         position.clone().setY(position.y + offset.lift),
@@ -220,6 +228,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
       tapes.setMatrixAt(hoveredId, written);
       tapes.instanceMatrix.needsUpdate = true;
     },
+    stats: () => ({ hovered: hoveredId, writes, lastLift, lastScale, reducedMotion }),
     dispose: () => {
       dom.removeEventListener('pointermove', onPointerMove);
       dom.removeEventListener('pointerdown', onPointerDown);

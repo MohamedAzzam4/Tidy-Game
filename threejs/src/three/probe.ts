@@ -75,6 +75,7 @@ export interface ProbeHandle {
   ): { pixels: number; closest: number; at: { x: number; y: number } | null; scanned: number };
   hoverAt(x: number, y: number): number | null;
   hovered(): number | null;
+  nudge(): { hovered: number | null; writes: number; lastLift: number; lastScale: number; reducedMotion: boolean };
   labelInkStats(tolerance?: number): { count: number; rect: { x: number; y: number; w: number; h: number }; sample: [number, number, number] };
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
@@ -895,6 +896,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       return interaction.hovered();
     },
     hovered: () => interaction.hovered(),
+    nudge: () => interaction.stats(),
     meanColor,
     inkStrength: () => ink.strength,
     tapeSample,
