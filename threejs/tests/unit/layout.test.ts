@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BAYS,
+  DECOR_BAYS,
+  DIAGNOSTIC_CAMERAS,
+  GROUPS,
+  ROOM,
+  ROWS,
+  ROW_LEN,
+  SLOTS_PER_ROW,
+  SLOT_PITCH,
+  STACK_LIMITS,
+  STATIONS,
+  SURFACES,
+  TAPE_D,
+  TAPE_H,
+  TAPE_W,
+  rowChannel,
+  slotWorld,
+  supportGraphSchema,
+} from '../../src/three/layout';
+
+const insideRoom = (p: readonly [number, number, number]): boolean =>
+  Math.abs(p[0]) <= ROOM.halfX && Math.abs(p[2]) <= ROOM.halfZ && p[1] >= 0 && p[1] <= ROOM.height;
+
+describe('layout', () => {
+  it('has 512 slots in 64 rows of 8', () => {
+    expect(ROWS).toHaveLength(64);
+    expect(ROWS.length * SLOTS_PER_ROW).toBe(512);
+    for (const row of ROWS) {
+      const first = slotWorld(row, 0);
+      const last = slotWorld(row, SLOTS_PER_ROW - 1);
+      expect(last.z - first.z).toBeCloseTo(ROW_LEN - SLOT_PITCH, 9);
+    }
+  });
+
+  it('gives every group two rows in two different bays', () => {
+    expect(GROUPS).toHaveLength(32);
+    let crossingWalls = 0;
+    for (const group of GROUPS) {
+      const [a, b] = group.rowIds.map((id) => ROWS[id]);
+      expect(a.bayId).not.toBe(b.bayId);
+      if (a.wall !== b.wall) crossingWalls += 1;
+    }
+    expect(crossingWalls).toBe(24);
+  });
+
+  it('accounts for all 66 bays, with 2 declared decor bays', () => {
+    expect(BAYS).toHaveLength(66);
+    expect(ROWS).toHaveLength(64);
+    expect(DECOR_BAYS).toHaveLength(2);
+    const rowBays = new Set(ROWS.map((row) => row.bayId));
+    for (const decor of DECOR_BAYS) expect(rowBays.has(decor.id)).toBe(false);
+  });
+
+  it('keeps the pitch wider than the tape and the row length exact', () => {
+    expect(SLOT_PITCH).toBeGreaterThan(TAPE_H);
+    expect(ROW_LEN).toBeCloseTo(SLOTS_PER_ROW * SLOT_PITCH, 12);
+    expect(TAPE_W).toBe(0.092);
+  });
+
+  it('puts every station and camera inside the room, with the approved transforms', () => {
+    for (const station of Object.values(STATIONS)) {
+      expect(insideRoom(station.position)).toBe(true);
+      expect(insideRoom(station.lookAt)).toBe(true);
+    }
+    const expected: Record<string, { position: number[]; lookAt: number[]; fov: number }> = {
+      '01_room': { position: [-0.1, 1.56, 0.6], lookAt: [-0.95, 1.05, -2.9], fov: 62 },
+      '02_pile': { position: [-0.75, 1.35, -0.55], lookAt: [-1.8, 0.92, -1.5], fov: 58 },
+      '03_bench': { position: [1.55, 1.45, 0.55], lookAt: [2.6, 0.95, 1.6], fov: 62 },
+      '04_shelf': { position: [1.7, 1.6, 0.35], lookAt: [3.5, 1.45, -1.0], fov: 70 },
+      '05_macro': { position: [-1.15, 1.12, -0.85], lookAt: [-1.6, 0.9, -1.3], fov: 46 },
+      '06_backright': { position: [0.9, 1.45, 1.1], lookAt: [2.75, 1.1, -3.2], fov: 68 },
+    };
+    expect(DIAGNOSTIC_CAMERAS).toHaveLength(6);
+    for (const camera of DIAGNOSTIC_CAMERAS) {
+      expect(camera.position).toEqual(expected[camera.name].position);
+      expect(camera.lookAt).toEqual(expected[camera.name].lookAt);
+      expect(camera.fov).toBe(expected[camera.name].fov);
+      expect(insideRoom(camera.position)).toBe(true);
+      expect(insideRoom(camera.lookAt)).toBe(true);
+    }
+  });
+
+  it('builds a row channel wider than one tape in every axis', () => {
+    const row = ROWS[0];
+    const channel = rowChannel(row);
+    expect(channel.max.x - channel.min.x).toBeGreaterThan(TAPE_D);
+    expect(channel.max.y - channel.min.y).toBeGreaterThan(TAPE_W);
+    expect(channel.max.z - channel.min.z).toBeGreaterThan(ROW_LEN);
+  });
+
+  it('validates support graphs and rejects bad ones', () => {
+    const surface = SURFACES[0].id;
+    expect(supportGraphSchema({ surfaceId: surface, layers: [[1, 2], [3]] })).toEqual([]);
+    expect(supportGraphSchema({ surfaceId: 'nope', layers: [[1]] })).not.toEqual([]);
+    expect(supportGraphSchema({ surfaceId: surface, layers: [[1], [1]] })).not.toEqual([]);
+    expect(
+      supportGraphSchema({ surfaceId: surface, layers: Array.from({ length: STACK_LIMITS.maxHeight + 1 }, (_, i) => [i]) }),
+    ).not.toEqual([]);
+  });
+});

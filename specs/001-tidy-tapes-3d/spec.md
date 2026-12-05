@@ -137,7 +137,7 @@ look in Three.js.
 
 ### User Story 1 - Walk into a cozy room that looks like the approved build (Priority: P1)
 
-The player opens the page and stands in a 4.0 x 3.5 x 3.2 m room at golden
+The player opens the page and stands in an 8.0 x 7.0 x 3.2 m room at golden
 hour: a desk piled with loose cassettes in stacks 1-8 deep, two shelf walls
 with labelled rows, a repair bench, sunset light through the window. Everything
 reads in Ligne Claire style: flat muted colours, constant-width outlines at
@@ -410,7 +410,8 @@ From `docs/references/look-godot-fp.md` (file:line provenance there):
   contrast 1.08); inverted hulls only as a thin backstop (`HULL_SCALE 0.12`);
   **no outlines on tapes** (approved look-dev decision).
 - Tone mapping ACES, exposure 0.80 (room.gd:233-234).
-- Room 4.0 x 3.5 x 3.2 m; cassette **0.092 x 0.01575 x 0.060 m** (OQ-1
+- Room 8.0 x 7.0 x 3.2 m (`room.gd:19-21` gives half-extents 4.0 x 3.5);
+  cassette **0.092 x 0.01575 x 0.060 m** (OQ-1
   answer: 92 x 60 mm footprint, approved 15.75 mm thickness); slot pitch
   0.0175 m; row length 0.140 m; right-wall bays 0.42 m apart, back-wall bays
   0.34 m apart.

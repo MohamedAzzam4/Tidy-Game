@@ -65,7 +65,7 @@ Orchestrator. Nothing here requires talking to the author.
   `threejs/tests/unit/layout.test.ts`.
 - **Depends**: T0.2.
 - **Work**: plan §8 numbers, in the approved Godot frame (metres, Y up,
-  -Z forward): room 4.0x3.5x3.2; `TAPE_W = 0.1255`, `TAPE_H = 0.01575`,
+  -Z forward): room 8.0x7.0x3.2 (half-extents 4.0 x 3.5); `TAPE_W = 0.1255`, `TAPE_H = 0.01575`,
   `TAPE_D = 0.060` (OQ-1 answer: 92 x 60 mm footprint, approved 15.75 mm
   thickness); `SLOT_PITCH = 0.0175`,
   `ROW_LEN = 0.140`; 66 bays (42 right, 24 back), 64 rows, 16 blocks;

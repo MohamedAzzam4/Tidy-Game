@@ -101,7 +101,9 @@ Label paper measured in `tex/symbol_*.png`: `#f6ecd8`. Hero tape colours
 
 ## Room and shelf geometry
 
-- Room: `ROOM_X 4.0`, `ROOM_Z 3.5`, `ROOM_H 3.2` metres (`room.gd:19-21`).
+- Room: `ROOM_X 4.0`, `ROOM_Z 3.5`, `ROOM_H 3.2` metres (`room.gd:19-21`),
+  where ROOM_X and ROOM_Z are **half-extents**: the floor mesh is
+  `ROOM_X*2 x ROOM_Z*2` (`room.gd:294`), so the room is 8.0 x 7.0 x 3.2 m.
 - Cassette glb: W 0.1255 x H 0.01575 x D 0.0798 m (`cassette.gd:5-7`). Sticker
   oversize workaround at `cassette.gd:24-75`.
 - Desk: loose tapes in rows receding toward the shelves, **stack heights 1-8**

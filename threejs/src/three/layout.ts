@@ -1,0 +1,267 @@
+/**
+ * The only placement source. Every world position in the build derives from
+ * here: room shell, bays, rows, stations, stacks and scatter surfaces.
+ *
+ * Frame: the approved Godot build's world frame, metres, Y up, -Z forward,
+ * origin at the room centre. `room.gd:19-21` gives ROOM_X/ROOM_Z as
+ * half-extents, so the room is 8.0 x 7.0 x 3.2 m.
+ *
+ * Tape: the user's OQ-1 answer, 92 x 60 mm footprint with the approved
+ * 15.75 mm thickness. TAPE_W is the long dimension that stands vertical in a
+ * row, TAPE_H the thickness (the spine width along the row), TAPE_D the depth
+ * into the shelf.
+ */
+
+export const ROOM = { halfX: 4.0, halfZ: 3.5, height: 3.2 } as const;
+
+export const TAPE_W = 0.092;
+export const TAPE_H = 0.01575;
+export const TAPE_D = 0.06;
+
+export const SLOTS_PER_ROW = 8;
+/** Thickness plus 1.75 mm: the approved 0.0135 pitch was smaller than the tape. */
+export const SLOT_PITCH = 0.0175;
+export const ROW_LEN = SLOTS_PER_ROW * SLOT_PITCH;
+
+export const COLOR_COUNT = 8;
+export const SYMBOL_COUNT = 4;
+export const GROUP_COUNT = COLOR_COUNT * SYMBOL_COUNT;
+export const ROWS_PER_GROUP = 2;
+
+/** Board surface above the level constant the approved build used. */
+export const BOARD_TOP = 0.025;
+
+export type Wall = 'right' | 'back';
+export type BayKind = 'row' | 'decor';
+
+export interface Bay {
+  id: string;
+  wall: Wall;
+  level: number;
+  window: number;
+  kind: BayKind;
+  x: number;
+  y: number;
+  z0: number;
+}
+
+export interface Row {
+  index: number;
+  group: number;
+  colorId: number;
+  symbolId: number;
+  bayId: string;
+  wall: Wall;
+  x: number;
+  y: number;
+  z0: number;
+}
+
+export interface Group {
+  id: number;
+  colorId: number;
+  symbolId: number;
+  rowIds: [number, number];
+}
+
+export interface CameraPreset {
+  name: string;
+  position: readonly [number, number, number];
+  lookAt: readonly [number, number, number];
+  fov: number;
+}
+
+const RIGHT_LEVELS = [0.06, 0.44, 0.82, 1.2, 1.58, 1.96] as const;
+const RIGHT_WINDOWS = [-2.02, -1.6, -1.18, -0.76, -0.34, 0.08, 0.5] as const;
+const BACK_LEVELS = [0.05, 0.42, 0.79, 1.16, 1.53, 1.9] as const;
+const BACK_WINDOWS = [-2.72, -2.38, -2.04, -1.7] as const;
+
+/** Slot centres, from `tape_manager.gd` (the shelf face, not the carcass). */
+const RIGHT_SLOT_X = 3.7;
+const BACK_SLOT_X = -3.31;
+
+export function rowY(level: number): number {
+  return level + BOARD_TOP + TAPE_W / 2;
+}
+
+function buildBays(): Bay[] {
+  const bays: Bay[] = [];
+  RIGHT_LEVELS.forEach((level, li) => {
+    RIGHT_WINDOWS.forEach((window, wi) => {
+      bays.push({
+        id: `right-l${li}-w${wi}`,
+        wall: 'right',
+        level,
+        window,
+        kind: 'row',
+        x: RIGHT_SLOT_X,
+        y: rowY(level),
+        z0: window,
+      });
+    });
+  });
+  BACK_LEVELS.forEach((level, li) => {
+    BACK_WINDOWS.forEach((window, wi) => {
+      bays.push({
+        id: `back-l${li}-w${wi}`,
+        wall: 'back',
+        level,
+        window,
+        kind: 'row',
+        x: BACK_SLOT_X,
+        y: rowY(level),
+        z0: window,
+      });
+    });
+  });
+  return bays;
+}
+
+export const BAYS: readonly Bay[] = buildBays();
+const RIGHT_BAYS = BAYS.filter((bay) => bay.wall === 'right');
+const BACK_BAYS = BAYS.filter((bay) => bay.wall === 'back');
+
+/**
+ * Row hosting, faithful to `tape_manager.gd:110-116`: groups 0-23 take one
+ * right-wall and one back-wall bay; groups 24-31 take two right-wall bays in
+ * different windows. The two bays nobody uses are declared decor bays.
+ */
+function buildRows(): { rows: Row[]; decor: Bay[] } {
+  const rows: Row[] = [];
+  const used = new Set<string>();
+  for (let group = 0; group < GROUP_COUNT; group += 1) {
+    const picks: Bay[] =
+      group < BACK_BAYS.length
+        ? [RIGHT_BAYS[group], BACK_BAYS[group]]
+        : [RIGHT_BAYS[group], RIGHT_BAYS[group + 8]];
+    for (const bay of picks) {
+      used.add(bay.id);
+      rows.push({
+        index: rows.length,
+        group,
+        colorId: Math.floor(group / SYMBOL_COUNT),
+        symbolId: group % SYMBOL_COUNT,
+        bayId: bay.id,
+        wall: bay.wall,
+        x: bay.x,
+        y: bay.y,
+        z0: bay.z0,
+      });
+    }
+  }
+  const decor = BAYS.filter((bay) => !used.has(bay.id)).map((bay) => ({ ...bay, kind: 'decor' as const }));
+  return { rows, decor };
+}
+
+const built = buildRows();
+export const ROWS: readonly Row[] = built.rows;
+export const DECOR_BAYS: readonly Bay[] = built.decor;
+export const BAYS_FINAL: readonly Bay[] = [...ROWS.map((row) => ({ ...BAYS.find((bay) => bay.id === row.bayId)!, kind: 'row' as const })), ...DECOR_BAYS];
+
+export const GROUPS: readonly Group[] = Array.from({ length: GROUP_COUNT }, (_, id) => {
+  const rowsOfGroup = ROWS.filter((row) => row.group === id);
+  return {
+    id,
+    colorId: Math.floor(id / SYMBOL_COUNT),
+    symbolId: id % SYMBOL_COUNT,
+    rowIds: [rowsOfGroup[0].index, rowsOfGroup[1].index] as [number, number],
+  };
+});
+
+export function slotWorld(row: Row, slot: number): { x: number; y: number; z: number } {
+  return { x: row.x, y: row.y, z: row.z0 + slot * SLOT_PITCH };
+}
+
+export interface Box {
+  min: { x: number; y: number; z: number };
+  max: { x: number; y: number; z: number };
+}
+
+/** The row's grab volume: the row of slots inflated by half a tape all round. */
+export function rowChannel(row: Row): Box {
+  const centreZ = row.z0 + ((SLOTS_PER_ROW - 1) * SLOT_PITCH) / 2;
+  const halfZ = ROW_LEN / 2 + TAPE_H / 2;
+  const halfX = TAPE_D / 2 + TAPE_D / 2;
+  const halfY = TAPE_W / 2 + TAPE_W / 2;
+  return {
+    min: { x: row.x - halfX, y: row.y - halfY, z: centreZ - halfZ },
+    max: { x: row.x + halfX, y: row.y + halfY, z: centreZ + halfZ },
+  };
+}
+
+export const STATIONS = {
+  home: { name: 'Home', position: [-0.1, 1.56, 0.6], lookAt: [-0.95, 1.05, -2.9], fov: 62 },
+  desk: { name: 'Desk', position: [-0.75, 1.35, -0.55], lookAt: [-1.8, 0.92, -1.5], fov: 58 },
+  shelves: { name: 'Shelves', position: [1.7, 1.6, 0.35], lookAt: [3.5, 1.45, -1.0], fov: 70 },
+  bench: { name: 'Bench', position: [1.55, 1.45, 0.55], lookAt: [2.6, 0.95, 1.6], fov: 62 },
+} as const satisfies Record<string, CameraPreset>;
+
+/** The six approved shots (`room.gd:1204-1212`), used verbatim. */
+export const DIAGNOSTIC_CAMERAS: readonly CameraPreset[] = [
+  { name: '01_room', position: [-0.1, 1.56, 0.6], lookAt: [-0.95, 1.05, -2.9], fov: 62 },
+  { name: '02_pile', position: [-0.75, 1.35, -0.55], lookAt: [-1.8, 0.92, -1.5], fov: 58 },
+  { name: '03_bench', position: [1.55, 1.45, 0.55], lookAt: [2.6, 0.95, 1.6], fov: 62 },
+  { name: '04_shelf', position: [1.7, 1.6, 0.35], lookAt: [3.5, 1.45, -1.0], fov: 70 },
+  { name: '05_macro', position: [-1.15, 1.12, -0.85], lookAt: [-1.6, 0.9, -1.3], fov: 46 },
+  { name: '06_backright', position: [0.9, 1.45, 1.1], lookAt: [2.75, 1.1, -3.2], fov: 68 },
+];
+
+export const LEGIBILITY = {
+  tapeWidthPx: { at: '02_pile', min: 80 },
+  symbolPx: { at: '04_shelf', min: 14 },
+  symbolFarPx: { at: '01_room', min: 9 },
+} as const;
+
+export const STACK_LIMITS = {
+  maxHeight: 8,
+  maxYawRad: (6 * Math.PI) / 180,
+  maxOffsetM: 0.008,
+} as const;
+
+/** Scatter surfaces: the desk, two side tables and three floor patches. */
+export const SURFACES = [
+  { id: 'desk', kind: 'desk', centre: { x: -1.7, y: 0.82, z: -1.5 }, half: { x: 1.35, y: 0, z: 0.6 } },
+  { id: 'side-left', kind: 'table', centre: { x: -3.1, y: 0.74, z: 1.2 }, half: { x: 0.35, y: 0, z: 0.3 } },
+  { id: 'side-right', kind: 'table', centre: { x: 1.05, y: 0.74, z: 2.3 }, half: { x: 0.35, y: 0, z: 0.3 } },
+  { id: 'floor-back', kind: 'floor', centre: { x: 0.2, y: 0, z: -2.6 }, half: { x: 1.4, y: 0, z: 0.6 } },
+  { id: 'floor-left', kind: 'floor', centre: { x: -2.6, y: 0, z: -0.4 }, half: { x: 0.7, y: 0, z: 0.9 } },
+  { id: 'floor-right', kind: 'floor', centre: { x: 2.4, y: 0, z: 1.9 }, half: { x: 0.8, y: 0, z: 0.7 } },
+] as const;
+
+export interface SupportGraph {
+  surfaceId: string;
+  /** Layer 0 rests on the surface, layer n on layer n-1. */
+  layers: number[][];
+}
+
+/** Structural check for a generated stack; returns problems, empty means valid. */
+export function supportGraphSchema(graph: unknown): string[] {
+  const problems: string[] = [];
+  if (typeof graph !== 'object' || graph === null) return ['graph is not an object'];
+  const candidate = graph as Partial<SupportGraph>;
+  if (typeof candidate.surfaceId !== 'string' || candidate.surfaceId.length === 0) {
+    problems.push('surfaceId missing');
+  } else if (!SURFACES.some((surface) => surface.id === candidate.surfaceId)) {
+    problems.push(`unknown surfaceId ${candidate.surfaceId}`);
+  }
+  if (!Array.isArray(candidate.layers) || candidate.layers.length === 0) {
+    problems.push('layers missing');
+    return problems;
+  }
+  if (candidate.layers.length > STACK_LIMITS.maxHeight) {
+    problems.push(`stack taller than ${STACK_LIMITS.maxHeight}`);
+  }
+  const seen = new Set<number>();
+  candidate.layers.forEach((layer, index) => {
+    if (!Array.isArray(layer) || layer.length === 0) {
+      problems.push(`layer ${index} is empty`);
+      return;
+    }
+    for (const id of layer) {
+      if (!Number.isInteger(id) || id < 0) problems.push(`layer ${index} has a bad tape id`);
+      if (seen.has(id)) problems.push(`tape ${id} appears twice`);
+      seen.add(id);
+    }
+  });
+  return problems;
+}

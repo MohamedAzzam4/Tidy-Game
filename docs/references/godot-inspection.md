@@ -168,6 +168,10 @@ On the 2D side, first read in this pass: `types.ts`, `poses.ts`,
 13. **Sprint, not carried.** The approved player also had a Shift sprint at
     4.2 m/s (`player.gd:5-6`). FR-12 keeps walking only; recorded here so the
     omission is a decision, not an oversight.
+14. **Room size.** `room.gd:19-21` gives `ROOM_X 4.0`, `ROOM_Z 3.5` as
+    half-extents (the floor is `ROOM_X*2 x ROOM_Z*2`, `room.gd:294`), so the
+    room is 8.0 x 7.0 x 3.2 m. The planning documents said "4.0 x 3.5 x 3.2 m"
+    and were wrong; corrected in spec, plan, tasks and `look-godot-fp.md`.
 
 Everything in this section is applied in the same commit that carries this
 file: `spec.md`, `plan.md` (sections 4.2, 4.3, 6, 8, 8.1, 9, 14, 15, 16),

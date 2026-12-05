@@ -235,7 +235,9 @@ as-is: metres, Y up, -Z forward, origin at the room centre. The room builder
 uses the same frame, so the approved camera transforms below are used
 verbatim with no axis conversion. Only the renderer changes.
 
-- Room 4.0 x 3.5 x 3.2 m (approved `room.gd:19-21`).
+- Room 8.0 x 7.0 x 3.2 m: `room.gd:19-21` gives `ROOM_X 4.0`, `ROOM_Z 3.5`
+  as **half-extents** (the floor is `ROOM_X*2 x ROOM_Z*2`), so the room is
+  8.0 m wide and 7.0 m deep, not 4.0 x 3.5. Corrected after the inspection.
 - Cassette: `TAPE_W = 0.092`, `TAPE_H = 0.01575`, `TAPE_D = 0.060`. OQ-1 was
   answered by the user on 2026-12-05 as 92 x 60 mm (his millimetre reading of
   the 2D 92x60), with the approved 15.75 mm thickness (`cassette.gd:6`).
