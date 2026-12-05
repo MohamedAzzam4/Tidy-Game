@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
 import { applyToneMapping, createLightingRig } from './lighting';
+import { CassettePools } from './cassettes';
 import { applyPreset } from './cameras';
 import { installDebug } from './debug';
 import { GAME_COLORS, SHELL, buildAtlas, labelCellOffset, labelMaterial, loadAtlas, shellColor, shellForColorId, toonMaterial } from './materials';
@@ -78,7 +79,7 @@ export interface ProbeHandle {
   meanColor(rect: { x: number; y: number; w: number; h: number }): { rgb: [number, number, number]; pixels: number; counts: Record<string, number> };
   inkStrength(): number;
   setExposure(value: number): void;
-  debugScene(): { shells: string[]; boards: number; tapes: number; tags: number; tail: number[][]; board0: number[] };
+  debugScene(): { shells: string[]; boards: number; tapes: number; shellCount: number; poolMeshes: number; tags: number; tail: number[][]; board0: number[] };
   readPixels(step?: number): { width: number; height: number; data: number[] };
   inkStats(): {
     darkest: [number, number, number];
@@ -209,9 +210,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   const stackLayers = 12;
   const standing = 6;
   const count = ROWS.length * SLOTS_PER_ROW + stackLayers + standing;
-  const tapeGeometry = new THREE.BoxGeometry(TAPE_D, TAPE_W, TAPE_H);
-  const tapes = new THREE.InstancedMesh(tapeGeometry, toonMaterial({ color: '#ffffff' }), count);
-  tapes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // Every tape is drawn through the cassette pools (T1.4), so the debug surface,
+  // the tests and the player read the same instances. The pool's capacity is the
+  // probe scene's tape count, and instance index == tape id.
+  const pools = new CassettePools({ capacity: count });
+  const tapes = pools.shell;
   // Symbols live on the cream row tag at the row start (`tape_manager.gd`
   // `_add_row_tag`), 0.150 x 0.0625 m, not on every spine.
   const tagGeometry = new THREE.PlaneGeometry(0.15, 0.0625);
@@ -228,8 +231,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
       const world = slotWorld(row, slot);
       matrix.compose(new THREE.Vector3(world.x, world.y, world.z), quaternion, scale);
-      tapes.setMatrixAt(index, matrix);
-      tapes.setColorAt(index, shellColor(row.group));
+      pools.writeMatrix(index, matrix);
+      pools.writeColor(index, shellColor(row.group));
       index += 1;
     }
   }
@@ -242,8 +245,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       quaternion.setFromEuler(new THREE.Euler(0, 0.04 * layer, Math.PI / 2)),
       scale,
     );
-    tapes.setMatrixAt(index, matrix);
-    tapes.setColorAt(index, shellForColorId((layer + 2) % 8));
+    pools.writeMatrix(index, matrix);
+    pools.writeColor(index, shellForColorId((layer + 2) % 8));
     index += 1;
   }
   for (let i = 0; i < standing; i += 1) {
@@ -252,8 +255,8 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       faceQuaternion.setFromEuler(new THREE.Euler(0, 0, 0)),
       scale,
     );
-    tapes.setMatrixAt(index, matrix);
-    tapes.setColorAt(index, shellForColorId((i + 5) % 8));
+    pools.writeMatrix(index, matrix);
+    pools.writeColor(index, shellForColorId((i + 5) % 8));
     index += 1;
   }
 
@@ -271,7 +274,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   });
   tags.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(labelOffset, 2));
   tapes.count = index;
-  scene.add(tapes, tags);
+  scene.add(pools.group, tags);
   // Mask scene: tapes as flat white, no tint, no shading, so `1 - mask` is a
   // clean 0/1 tape footprint for the line pass to dilate.
   const maskTapes = tapes.clone();
@@ -545,7 +548,10 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       tapes.getColorAt(i, instanceColour);
       shellSet.add(`#${instanceColour.getHexString()}`);
     }
-    return { shells: [...shellSet].sort(), boards: boards.count, tapes: tapes.count, tags: tags.count, tail: pos, board0: (() => { const v = new THREE.Vector3(); boards.getMatrixAt(0, m); v.setFromMatrixPosition(m); return [v.x, v.y, v.z]; })() };
+    // `tapes` is the shell pool; `poolMeshes` counts every pool mesh in the
+    // group, so the suite can prove `boxes()` reads the shell alone.
+    const poolMeshes = pools.group.children.filter((child) => child instanceof THREE.InstancedMesh).length;
+    return { shells: [...shellSet].sort(), boards: boards.count, tapes: tapes.count, shellCount: pools.shell.count, poolMeshes, tags: tags.count, tail: pos, board0: (() => { const v = new THREE.Vector3(); boards.getMatrixAt(0, m); v.setFromMatrixPosition(m); return [v.x, v.y, v.z]; })() };
   };
 
   const readPixels = (step = 4): { width: number; height: number; data: number[] } => {
@@ -870,8 +876,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     const position = new THREE.Vector3().setFromMatrixPosition(matrix);
     position.add(new THREE.Vector3(...offset));
     matrix.setPosition(position);
-    tapes.setMatrixAt(index, matrix);
-    tapes.instanceMatrix.needsUpdate = true;
+    pools.writeMatrix(index, matrix);
   };
 
   const tapeCentres = (): Array<[number, number, number]> => {

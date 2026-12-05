@@ -128,7 +128,9 @@ Orchestrator. Nothing here requires talking to the author.
   change.
 - **Verify**: T-INST: pool counts match plan §5; 512 ids map 1:1; a state
   change rewrites attributes without changing draw calls; tape geometry
-  matches 0.1255 x 0.01575 x 0.0798 m within 1 mm.
+  matches the OQ-1 tape, 0.092 x 0.01575 x 0.060 m, within 1 mm. (The
+  0.1255 x 0.0798 in this line predated OQ-1 and is superseded: plan §8
+  records those as what the approved renders show, not as the tape size.)
 
 ### T1.5 Debug surface and cameras
 - **Files**: `threejs/src/three/debug.ts` (`installDebug`, full

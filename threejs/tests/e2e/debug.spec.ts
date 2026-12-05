@@ -35,7 +35,7 @@ type Probe = {
   cameras: string[];
   moveTapeInstance: (index: number, offset: [number, number, number]) => void;
   tapeCentres: () => Array<[number, number, number]>;
-  debugScene: () => { tapes: number; boards: number };
+  debugScene: () => { tapes: number; shellCount: number; poolMeshes: number; boards: number };
   readPixels: (step?: number) => { width: number; height: number; data: number[] };
   setCamera: (name: string) => void;
 };
@@ -73,6 +73,11 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
 
   // One box per tape, and every centre on its instance matrix within 0.1 mm.
   expect(report.boxCount, 'one box per rendered tape').toBe(scene.tapes);
+  // `boxes()` reads the shell pool and nothing else. The label pool and the three
+  // defect pools are separate instanced meshes with their own instances, so a
+  // surface pointed at "every instanced mesh" would report five boxes per tape.
+  expect(report.boxCount, 'boxes() reads the shell pool alone').toBe(scene.shellCount);
+  expect(scene.poolMeshes, 'the scene really does hold five pool meshes').toBe(5);
   expect(report.worstDrift, `worst box-centre drift from the instance matrix (${report.worstDrift} m)`).toBeLessThanOrEqual(0.0001);
   expect(report.state.total, 'state().total is the tape count').toBe(scene.tapes);
   expect(report.state.counts.instances, 'state().counts.instances is the tape count').toBe(scene.tapes);
@@ -82,9 +87,15 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
     const debug = (window as unknown as { __TIDY_DEBUG__: Debug }).__TIDY_DEBUG__;
     const probe = (window as unknown as { __probe: Probe }).__probe;
     const before = debug.tapeBox(3);
+    const neighbours = [debug.tapeBox(2), debug.tapeBox(4)];
     probe.moveTapeInstance(3, [0, 0.25, 0]);
     const after = debug.tapeBox(3);
-    return { before, after };
+    const neighboursAfter = [debug.tapeBox(2), debug.tapeBox(4)];
+    // Put it back through the same pool write path and read again: a write that
+    // is not restored leaves the board wrong for every later assertion.
+    probe.moveTapeInstance(3, [0, -0.25, 0]);
+    const restored = debug.tapeBox(3);
+    return { before, after, restored, neighbours, neighboursAfter };
   });
   expect(moved.before, 'tape 3 has a box').not.toBeNull();
   expect(moved.after, 'tape 3 has a box after the move').not.toBeNull();
@@ -92,8 +103,21 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
   const after = centreOf(moved.after as Box);
   expect(after.y - before.y, 'the reported box followed a 0.25 m instance move').toBeCloseTo(0.25, 4);
   expect(Math.abs(after.x - before.x), 'the move was vertical only').toBeLessThan(1e-6);
-  // Put it back, so the frames captured below are the shipped layout.
-  await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.moveTapeInstance(3, [0, -0.25, 0]));
+  // The write touched its own instance and nothing else.
+  for (let i = 0; i < 2; i += 1) {
+    expect(moved.neighboursAfter[i], `neighbour ${i} still has a box`).not.toBeNull();
+    expect(centreOf(moved.neighboursAfter[i] as Box).y, `neighbour ${i} did not move`).toBeCloseTo(
+      centreOf(moved.neighbours[i] as Box).y,
+      9,
+    );
+  }
+  // Restored: the box is back where it started, so the frames captured below are
+  // the shipped layout and not a board with one floating tape.
+  // 1 micron, not 1 nanometre: the matrix is float32, so a +0.25 then -0.25 round
+  // trip lands within float32 rounding of where it started, not on the bit.
+  expect(centreOf(moved.restored as Box).y, 'the move was restored').toBeCloseTo(centreOf(moved.before as Box).y, 6);
+  expect(centreOf(moved.restored as Box).x).toBeCloseTo(centreOf(moved.before as Box).x, 6);
+  expect(centreOf(moved.restored as Box).z).toBeCloseTo(centreOf(moved.before as Box).z, 6);
 
   // Six presets, six different pictures.
   const frames = await page.evaluate(() => {
@@ -151,4 +175,21 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
     }
   });
   expect(unknown, 'an unknown predicate is an error, not a silent pass').toContain('unknown waitFor predicate');
+});
+
+test('T-DEBUG: the debug surface is installed on the game page, not only on the probe', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => (window as unknown as { __booted?: boolean }).__booted === true);
+  const game = await page.evaluate(() => {
+    const debug = (window as unknown as { __TIDY_DEBUG__?: Debug }).__TIDY_DEBUG__;
+    if (!debug) return null;
+    const boxes = debug.boxes().filter((entry) => entry.kind === 'tape');
+    debug.setCamera('01_room');
+    return { version: debug.version, ready: debug.ready(), boxes: boxes.length };
+  });
+  expect(game, 'window.__TIDY_DEBUG__ exists on the game boot').not.toBeNull();
+  expect(game?.version).toBe(1);
+  expect(game?.ready).toBe(true);
+  // The game scene is T0.2 scaffolding: four cassettes, drawn through the pools.
+  expect(game?.boxes).toBe(4);
 });

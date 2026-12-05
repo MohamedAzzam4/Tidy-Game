@@ -66,8 +66,11 @@ export interface DebugHost {
   camera: THREE.PerspectiveCamera;
   /** The instanced tapes: one instance per tape, id = instance index. */
   tapes: THREE.InstancedMesh;
-  /** Instanced shelf boards, reported as surfaces. */
-  boards: THREE.InstancedMesh;
+  /**
+   * Instanced shelf boards, reported as surfaces. Optional: the game page has
+   * no boards until T1.6, and the surface must exist there too.
+   */
+  boards?: THREE.InstancedMesh;
   /** Meshes that stand in for props and surfaces, by id. */
   surfaces: Map<string, THREE.Object3D>;
   setCamera(name: string): void;
@@ -194,9 +197,15 @@ export function installDebug(host: DebugHost): TidyDebug {
       const box = instanceBox(host.tapes, i);
       if (box) out.push({ id: `tape-${i}`, kind: 'tape', box, supportId: null });
     }
-    for (let i = 0; i < host.boards.count; i += 1) {
-      const box = instanceBox(host.boards, i);
-      if (box) out.push({ id: `board-${i}`, kind: 'surface', box, supportId: null });
+    // `tapes` is the shell pool only. The label pool and the three defect pools
+    // are separate instanced meshes with their own instances, so iterating "every
+    // instanced mesh" would break the one-box-per-tape rule; passing the shell
+    // pool here is the contract, and the suite asserts the count against it.
+    if (host.boards) {
+      for (let i = 0; i < host.boards.count; i += 1) {
+        const box = instanceBox(host.boards, i);
+        if (box) out.push({ id: `board-${i}`, kind: 'surface', box, supportId: null });
+      }
     }
     for (const [id, object] of host.surfaces) {
       const box = meshBox(object);

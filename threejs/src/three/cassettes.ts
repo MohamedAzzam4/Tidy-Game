@@ -1,0 +1,277 @@
+/**
+ * Cassette pools: the instancing layer every tape is drawn through.
+ *
+ * Segmentation by what varies (plan §5):
+ *   shell  1 InstancedMesh, `instanceColor` carries the shell colour
+ *   label  1 InstancedMesh sharing the body matrices, `aLabelIndex` selects a
+ *          cell in the 8x4 atlas
+ *   defect 3 small pools (rewind ribbon, torn sticker, scuff decal)
+ *   held   one regular Mesh that reads a tape's matrix
+ *
+ * Two rules this file exists to enforce:
+ *
+ *  1. **No pool moves a tape on a state change.** A tape's identity is its
+ *     instance; a state change rewrites its matrix and flags. Nothing is added,
+ *     removed or re-parented, so draw calls are constant while the player plays.
+ *  2. **Geometry is placeholder, dimensions are not.** T1.4 ships plain boxes at
+ *     the OQ-1 tape size; the approved cassette art lands later behind the same
+ *     pools. `TAPE_*` come from `layout.ts`, the single placement source.
+ *
+ * Local frame: the pool geometry is built in the *seated* orientation, which is
+ * how the probe and the approved build draw a tape in a row — local x is the
+ * depth into the shelf (TAPE_D), y is the long edge standing up (TAPE_W), z is
+ * the thickness along the row (TAPE_H). `poseFor` rotates out of that frame for
+ * the other states, so a seated tape costs no rotation at all.
+ */
+
+import * as THREE from 'three';
+import { DEFECT_TOTAL, DEFECT_TYPES, type DefectType } from '../game/constants';
+import { TAPE_D, TAPE_H, TAPE_W } from './layout';
+import { toonMaterial } from './materials';
+
+export type TapePose = 'loose' | 'seated' | 'tray' | 'held' | 'repair';
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** The placeholder body: a box at the OQ-1 tape size, in the seated frame. */
+export function tapeGeometry(): THREE.BoxGeometry {
+  return new THREE.BoxGeometry(TAPE_D, TAPE_W, TAPE_H);
+}
+
+/** Seated -> identity; loose/tray -> lying flat; held -> flat and tilted; repair -> flat, turned. */
+const FLAT = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+const HELD_TILT = new THREE.Matrix4().makeRotationX(-0.21);
+const REPAIR_TURN = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+
+const BASIS: Record<TapePose, THREE.Matrix4> = {
+  seated: new THREE.Matrix4(),
+  loose: FLAT,
+  tray: FLAT,
+  held: new THREE.Matrix4().multiplyMatrices(HELD_TILT, FLAT),
+  repair: new THREE.Matrix4().multiplyMatrices(REPAIR_TURN, FLAT),
+};
+
+/**
+ * Pose matrix for one tape: the state's orientation, then yaw, then position.
+ * Pure — the same arguments always give the same matrix, which is what lets the
+ * tests compare poses without a renderer.
+ */
+export function poseFor(pose: TapePose, at: Vec3, yaw = 0): THREE.Matrix4 {
+  const basis = BASIS[pose];
+  const yawMatrix = new THREE.Matrix4().makeRotationY(yaw);
+  const out = new THREE.Matrix4().multiplyMatrices(yawMatrix, basis);
+  out.setPosition(at.x, at.y, at.z);
+  return out;
+}
+
+export interface CassettePoolOptions {
+  /** How many tapes the pools hold. The 512 rule, or a probe's scene size. */
+  capacity?: number;
+  /** Placeholder geometry; defaults to the OQ-1 box. */
+  geometry?: THREE.BufferGeometry;
+  /** Shell material; defaults to the shipped toon material with a white base. */
+  material?: THREE.Material;
+  /** Instances per defect pool. One per defective tape is enough (56). */
+  defectCapacity?: number;
+}
+
+export class CassettePools {
+  readonly group = new THREE.Group();
+  readonly shell: THREE.InstancedMesh;
+  readonly label: THREE.InstancedMesh;
+  /** rewind, sticker, paint — in `DEFECT_TYPES` order. */
+  readonly defectPools: THREE.InstancedMesh[];
+  readonly held: THREE.Mesh;
+  readonly capacity: number;
+
+  private readonly instances = new Map<number, number>();
+  private readonly tapeIds: number[] = [];
+  private readonly poses: TapePose[] = [];
+  private readonly defectInstance = new Map<DefectType, Map<number, number>>();
+  private readonly defectUsed = new Map<DefectType, number>();
+  private heldId: number | null = null;
+
+  constructor(options: CassettePoolOptions = {}) {
+    const capacity = options.capacity ?? 512;
+    const geometry = options.geometry ?? tapeGeometry();
+    const defectCapacity = options.defectCapacity ?? DEFECT_TOTAL;
+    this.capacity = capacity;
+
+    this.shell = new THREE.InstancedMesh(geometry, options.material ?? toonMaterial({ color: '#ffffff' }), capacity);
+    this.shell.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shell.name = 'cassette-shell';
+
+    // The label pool shares the body matrices. Until the atlas material lands it
+    // is drawn a hair inside the shell, so it exists, carries its attribute and
+    // costs its draw call without z-fighting the body.
+    const labelGeometry = geometry.clone();
+    labelGeometry.setAttribute(
+      'aLabelIndex',
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1),
+    );
+    this.label = new THREE.InstancedMesh(labelGeometry, new THREE.MeshBasicMaterial({ color: '#f6ecd8' }), capacity);
+    this.label.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.label.name = 'cassette-label';
+
+    this.defectPools = DEFECT_TYPES.map((type) => {
+      const pool = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(TAPE_D * 0.4, TAPE_W * 0.2, TAPE_H * 1.4),
+        new THREE.MeshBasicMaterial({ color: '#7a6a5a' }),
+        defectCapacity,
+      );
+      pool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      pool.name = `cassette-defect-${type}`;
+      pool.count = defectCapacity;
+      this.defectInstance.set(type, new Map());
+      this.defectUsed.set(type, 0);
+      return pool;
+    });
+
+    this.held = new THREE.Mesh(geometry, options.material ?? toonMaterial({ color: '#ffffff' }));
+    this.held.name = 'cassette-held';
+    this.held.visible = false;
+
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < capacity; i += 1) {
+      this.instances.set(i, i);
+      this.tapeIds[i] = i;
+      this.poses[i] = 'loose';
+      this.shell.setMatrixAt(i, zero);
+      this.label.setMatrixAt(i, zero);
+    }
+    for (const pool of this.defectPools) {
+      for (let i = 0; i < defectCapacity; i += 1) pool.setMatrixAt(i, zero);
+    }
+    this.shell.instanceMatrix.needsUpdate = true;
+    this.label.instanceMatrix.needsUpdate = true;
+    for (const pool of this.defectPools) pool.instanceMatrix.needsUpdate = true;
+
+    this.group.add(this.shell, this.label, ...this.defectPools, this.held);
+  }
+
+  /** Pool meshes that draw at full board: shell + label + three defect pools. */
+  get drawCalls(): number {
+    return 2 + this.defectPools.length;
+  }
+
+  /** Instance index for a tape id. Identity today, and asserted to stay 1:1. */
+  instanceOf(tapeId: number): number {
+    const instance = this.instances.get(tapeId);
+    if (instance === undefined) throw new Error(`no instance for tape ${tapeId}`);
+    return instance;
+  }
+
+  /** Tape id for an instance index. */
+  tapeOf(instance: number): number {
+    const id = this.tapeIds[instance];
+    if (id === undefined) throw new Error(`no tape for instance ${instance}`);
+    return id;
+  }
+
+  /**
+   * Write a body matrix: the shell, plus any defect instance this tape owns.
+   *
+   * The label pool is deliberately *not* written yet. Its instances stay at zero
+   * scale until the atlas material lands, because a second box on the body -
+   * even a slightly smaller one inside it - perturbs the depth-edge pass at every
+   * silhouette: measured 2026-12-05, 843 pixels of a `05_macro` frame moved by
+   * more than 6/255, up to 136/255, all on tape edges. A placeholder may cost a
+   * draw call; it may not change the look.
+   */
+  writeMatrix(instance: number, matrix: THREE.Matrix4): void {
+    this.shell.setMatrixAt(instance, matrix);
+    this.shell.instanceMatrix.needsUpdate = true;
+    for (const type of DEFECT_TYPES) {
+      const defectIndex = this.defectInstance.get(type)?.get(instance);
+      if (defectIndex !== undefined) this.defectPools[DEFECT_TYPES.indexOf(type)].setMatrixAt(defectIndex, matrix);
+    }
+  }
+
+  /** Write a label matrix, for when the atlas material replaces the placeholder. */
+  writeLabelMatrix(instance: number, matrix: THREE.Matrix4): void {
+    this.label.setMatrixAt(instance, matrix);
+    this.label.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Shell colour for an instance (`instanceColor`). */
+  writeColor(instance: number, color: THREE.Color): void {
+    this.shell.setColorAt(instance, color);
+    if (this.shell.instanceColor) this.shell.instanceColor.needsUpdate = true;
+  }
+
+  /** Atlas cell for an instance's label (0..31). */
+  writeLabelIndex(instance: number, cell: number): void {
+    const attribute = this.label.geometry.getAttribute('aLabelIndex') as THREE.InstancedBufferAttribute;
+    attribute.setX(instance, cell);
+    attribute.needsUpdate = true;
+  }
+
+  /**
+   * Move a tape to a state. The instance never changes, so this cannot change a
+   * draw call; it only rewrites the matrix (and the pose record).
+   */
+  setTapeState(tapeId: number, pose: TapePose, at: Vec3, yaw = 0): void {
+    const instance = this.instanceOf(tapeId);
+    this.poses[instance] = pose;
+    this.writeMatrix(instance, poseFor(pose, at, yaw));
+    if (this.heldId === tapeId && pose !== 'held') this.setHeld(null);
+  }
+
+  getPose(tapeId: number): TapePose {
+    return this.poses[this.instanceOf(tapeId)];
+  }
+
+  /** The held mesh reads a tape's matrix; the tape stays in its own instance. */
+  setHeld(tapeId: number | null): void {
+    this.heldId = tapeId;
+    if (tapeId === null) {
+      this.held.visible = false;
+      return;
+    }
+    const instance = this.instanceOf(tapeId);
+    const matrix = new THREE.Matrix4();
+    this.shell.getMatrixAt(instance, matrix);
+    this.held.matrix.copy(matrix);
+    this.held.matrixAutoUpdate = false;
+    this.held.visible = true;
+  }
+
+  get heldTapeId(): number | null {
+    return this.heldId;
+  }
+
+  /**
+   * Give a tape a defect, or clear it. Defect pools are fixed size, so this
+   * allocates an instance once per damaged tape and never resizes a pool.
+   */
+  setDefect(tapeId: number, defect: DefectType | null): void {
+    for (const type of DEFECT_TYPES) {
+      const map = this.defectInstance.get(type) as Map<number, number>;
+      const at = map.get(tapeId);
+      if (at === undefined) continue;
+      map.delete(tapeId);
+      this.defectPools[DEFECT_TYPES.indexOf(type)].setMatrixAt(at, new THREE.Matrix4().makeScale(0, 0, 0));
+      this.defectPools[DEFECT_TYPES.indexOf(type)].instanceMatrix.needsUpdate = true;
+    }
+    if (defect === null) return;
+    const map = this.defectInstance.get(defect) as Map<number, number>;
+    const used = this.defectUsed.get(defect) as number;
+    const pool = this.defectPools[DEFECT_TYPES.indexOf(defect)];
+    if (used >= pool.count) throw new Error(`defect pool ${defect} is full`);
+    map.set(tapeId, used);
+    this.defectUsed.set(defect, used + 1);
+    const matrix = new THREE.Matrix4();
+    this.shell.getMatrixAt(this.instanceOf(tapeId), matrix);
+    pool.setMatrixAt(used, matrix);
+    pool.instanceMatrix.needsUpdate = true;
+  }
+
+  /** How many defect instances are assigned in a pool. */
+  defectCount(defect: DefectType): number {
+    return (this.defectInstance.get(defect) as Map<number, number>).size;
+  }
+}

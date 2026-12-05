@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { disposeAll, registerDisposable } from './three/dispose';
 import { bootProbe } from './three/probe';
+import { CassettePools } from './three/cassettes';
+import { applyPreset } from './three/cameras';
+import { installDebug } from './three/debug';
 
 /**
  * Boot the app: one renderer, one scene, one requestAnimationFrame loop.
@@ -37,14 +40,31 @@ export function boot(): void {
   floor.position.y = 0.6;
   scene.add(floor);
 
-  const geometry = new THREE.BoxGeometry(0.092, 0.01575, 0.06);
+  // Scaffolding cassettes, drawn through the same pools the game will use, so
+  // `__TIDY_DEBUG__` exists on the game page and not only on /?probe=1.
   const shells = ['#b25449', '#e0a93f', '#8fa173', '#4f8a86'];
-  const cassettes = shells.map((color, index) => {
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshToonMaterial({ color }));
-    mesh.position.set((index - 1.5) * 0.11, 1.1, 0);
-    mesh.rotation.set(0.7, 0.6 + index * 0.3, 0.15);
-    scene.add(mesh);
-    return mesh;
+  const pools = new CassettePools({ capacity: shells.length });
+  scene.add(pools.group);
+  const matrix = new THREE.Matrix4();
+  shells.forEach((color, index) => {
+    matrix.compose(
+      new THREE.Vector3((index - 1.5) * 0.11, 1.1, 0),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.7, 0.6 + index * 0.3, 0.15)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    pools.writeMatrix(index, matrix);
+    pools.writeColor(index, new THREE.Color(color));
+  });
+
+  // The debug surface is installed on both boots. The game scene has no boards
+  // yet (T1.6), so `boxes()` reports the tapes and props it has.
+  installDebug({
+    scene,
+    renderer,
+    camera,
+    tapes: pools.shell,
+    surfaces: new Map(),
+    setCamera: (name) => applyPreset(camera, name),
   });
 
   const timer = new THREE.Timer();
@@ -75,7 +95,7 @@ export function boot(): void {
   renderer.setAnimationLoop(() => {
     timer.update();
     const dt = Math.min(timer.getDelta(), 0.05);
-    for (const mesh of cassettes) mesh.rotation.y += dt * 0.4;
+    pools.group.rotation.y += dt * 0.4;
     renderer.render(scene, camera);
     if (++frames === 1) {
       (window as unknown as { __booted: boolean }).__booted = true;
