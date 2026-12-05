@@ -63,6 +63,20 @@ export function beginGrab(ray: THREE.Ray, tapeOrigin: THREE.Vector3, base: THREE
  * Tape origin for the current ray: the same material point stays under the
  * cursor, at the same camera distance, with the y floor at 0.30 m.
  */
+/**
+ * The point under the cursor at the hold distance, floored at `DRAG.minY`.
+ * A drop tests this point, because the approved build does: `interaction.gd`
+ * builds `target = ray[0] + ray[1] * _drag_dist`, floors `target.y`, and hands
+ * that same `target` to both the ghost and the release. The held tape's own
+ * origin carries the grab offset on top, and at a standing distance that offset
+ * is enough to push the origin out of the row while the cursor sits on a slot.
+ */
+export function dragAim(ray: THREE.Ray, grab: GrabState): THREE.Vector3 {
+  const point = ray.origin.clone().addScaledVector(ray.direction, grab.distance);
+  point.y = Math.max(point.y, DRAG.minY);
+  return point;
+}
+
 export function dragPosition(ray: THREE.Ray, grab: GrabState): THREE.Vector3 {
   const held = ray.origin.clone().addScaledVector(ray.direction, grab.distance);
   const position = held.add(grab.offset);

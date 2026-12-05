@@ -262,3 +262,21 @@ repeat.
     family as #21 (poll state, do not sleep) and #22 (an expectation from the
     code under test proves nothing): the measurement has to be clean and
     independent before its result means anything.
+
+24. **The test that was missing was not wrong, it was absent.** (2026-12-05,
+    T2.3/T2.5 closeout) Symptom: the unit suite was green, the drag suite was
+    green, the tray suite was green, and the game could not file a tape. Every
+    rule had a test; nothing tested whether the rules together let the player do
+    the one thing the game is about.
+    Root cause: the tests checked rules one at a time, each against its own
+    subject. A rule can be correct and still compose into a loop that cannot
+    close, and no per-rule test can see that. The failing composition was
+    lift -> carry -> file: the drag lifted the tape (T2.3 green), the tray
+    carried it (T2.5 green), and the drop found no slot because the page's
+    occupancy rule and the drop's distance rule never met.
+    Prevention: for every milestone, write the player journeys as end-to-end
+    tests through the real page before calling the milestone done, and say which
+    journey each one is. A journey is not a rule test: it starts where the player
+    starts and ends with the outcome the player wanted, and it counts the outcome
+    (here: `filed()` returns the tape, row and slot). When a journey is
+    impossible to write, that is the finding - the rules do not compose.

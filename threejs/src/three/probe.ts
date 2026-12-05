@@ -91,6 +91,8 @@ export interface ProbeHandle {
   input(): InputState;
   /** Rows this page has seen a spine-pull out of, in order. */
   unfiled(): Array<{ row: number; slot: number }>;
+  /** T2.3: what has been filed through a drop, in order. */
+  filed(): Array<{ id: number; row: number; slot: number }>;
   /** T2.5 tray surface. */
   tray(): TrayState;
   trayHint(): string | null;
@@ -292,6 +294,9 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   // T2.5: tapes with a blocking defect. The probe has no model, so a test says
   // which tapes are blocked; the rule itself is the model's (OQ-3).
   const blocked = new Set<number>();
+  // T2.3: what the page has filed, so a journey can be counted rather than
+  // assumed. A filed tape leaves the free list and takes its slot.
+  const filed: Array<{ id: number; row: number; slot: number }> = [];
   const hud = installHud(container);
   const slotKey = (row: number, slot: number): string => `${row}:${slot}`;
   const interaction = installInteraction({
@@ -306,6 +311,17 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     onUnfile: (_id, row, slot) => unfiled.push({ row, slot }),
     onTrayChange: (state) => hud.tray(state, (id) => String(id)),
     onTrayHint: (text) => hud.hint(text),
+    // The defect rule, wired where the drag consults it. OQ-3: a defective tape
+    // files nowhere until it is repaired, and the drop says so with its own
+    // kind rather than looking like a miss.
+    canFile: (id) => !blocked.has(id),
+    onFile: (id, row, slot) => {
+      // The drag's own settle puts the instance at the slot; the page only has
+      // to stop calling the slot free and count what landed.
+      vacated.delete(slotKey(row, slot));
+      filed.push({ id, row, slot });
+      return true;
+    },
     trayCanFile: (id) => !blocked.has(id),
     trayCanEnter: (id) => id >= 0 && id < tapes.count,
     // The input layer's mode follows the drag, whichever way the drag started:
@@ -881,8 +897,13 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
       count += 1;
       if (!first) first = [x, y];
     }
+    // `first[1]` is a buffer row (readPixels is bottom-up); every rect this
+    // probe reports is top-down, which is what `meanColor`, `bodyInk` and
+    // `perimeterInk` consume. Recording the raw buffer row here handed out a
+    // rectangle holding no ink at all (found by the independent verifier,
+    // 2026-12-05: y=28 where the true top-down row was 759).
     const rect = first
-      ? { x: Math.max(0, first[0] - 6), y: Math.max(0, first[1] - 6), w: 13, h: 13 }
+      ? { x: Math.max(0, first[0] - 6), y: Math.max(0, height - 1 - first[1] - 6), w: 13, h: 13 }
       : { x: 0, y: 0, w: 0, h: 0 };
     const at = first ? (first[1] * width + first[0]) * 4 : 0;
     const sample: [number, number, number] = first
@@ -1010,6 +1031,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     drag: () => interaction.dragState(),
     input: () => input.state(),
     unfiled: () => [...unfiled],
+    filed: () => [...filed],
     tray: () => interaction.trayState(),
     trayHint: () => hud.hintText(),
     trayLoad: (id: number) => interaction.trayLoad(id),

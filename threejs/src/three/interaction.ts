@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   beginGrab,
   deskYaw,
+  dragAim,
   dragPosition,
   nearestSlot,
   returnPose,
@@ -9,7 +10,7 @@ import {
   slotOf,
   type GrabState,
 } from './drag';
-import { ROWS, TAPE_D, TAPE_H, TAPE_W, rowChannel, slotWorld, type Row } from './layout';
+import { ROWS, TAPE_D, TAPE_H, TAPE_W, slotWorld, type Row } from './layout';
 import type { Sfx, SoundName } from '../audio/sfx';
 import { batchFile, emptyTray, loadTape, unloadTape, type BatchResult, type TrayState } from './tray';
 
@@ -175,7 +176,13 @@ export interface InteractionOptions {
 }
 
 export interface DropResult {
-  kind: 'slot' | 'desk' | 'return';
+  /**
+   * `blocked-defect` is a refusal, not a miss: the drop found a free slot and
+   * the tape may not file there (`interaction.gd:271-277` - a defective tape is
+   * bounced home with a thud and the repair hint, not treated as a bad aim).
+   * A player who cannot tell a refusal from a miss learns nothing.
+   */
+  kind: 'slot' | 'desk' | 'return' | 'blocked-defect';
   row?: number;
   slot?: number;
   /** Where the drop was evaluated, in world space. */
@@ -199,6 +206,15 @@ export interface DragState {
   position: [number, number, number] | null;
   /** The point on the drag plane the ray hit: the point under the cursor. */
   grabPoint: [number, number, number] | null;
+  /**
+   * The point under the cursor at the hold distance, floored at `DRAG.minY`.
+   * This is what a drop tests, because it is what the approved build tests:
+   * `interaction.gd:208-218` builds `target` as the ray point and passes that
+   * same `target` to `_update_ghost` and `_release`. Testing the tape's own
+   * origin instead adds the grab offset to the aim and, at a standing distance,
+   * pushes it out of the shelf's channel even when the cursor is on the slot.
+   */
+  aim: [number, number, number] | null;
   /** The camera distance the tape is held at, from the approved build. */
   distance: number | null;
   drop: DropResult | null;
@@ -302,6 +318,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     yOffset: 0,
     position: null,
     grabPoint: null,
+    aim: null,
     distance: null,
     drop: null,
     sounds,
@@ -377,27 +394,25 @@ export function installInteraction(options: InteractionOptions): Interaction {
     );
   };
 
+  /**
+   * The drop rule, from the approved build. `tape_manager.gd:166-179` is the
+   * whole of it: rows further than 0.30 m away are not candidates, occupied
+   * slots are skipped, and the nearest free slot within 0.12 m wins. There is
+   * no row-channel box anywhere in the build's drop path - the channel is our
+   * picking volume, and gating a drop on it rejected drops the build seats.
+   *
+   * The defect rule is not part of the slot search either: the build finds the
+   * slot and refuses at release (`interaction.gd:271-277`), which is why a
+   * refusal gets its own kind instead of looking like a bad aim.
+   */
   const dropTarget = (point: THREE.Vector3, id: number | null): DropResult => {
     const at: [number, number, number] = [point.x, point.y, point.z];
-    for (const row of rows) {
-      // The row channel, inflated by half a tape, is what a drop tests against.
-      const channel = rowChannel(row);
-      if (
-        point.x < channel.min.x ||
-        point.x > channel.max.x ||
-        point.y < channel.min.y ||
-        point.y > channel.max.y ||
-        point.z < channel.min.z ||
-        point.z > channel.max.z
-      ) {
-        continue;
+    const hit = nearestSlot(point, rows, (row, slot) => isSlotFree(row, slot, from));
+    if (hit) {
+      if (id !== null && options.canFile && !options.canFile(id)) {
+        return { kind: 'blocked-defect', row: hit.row, slot: hit.slot, point: at };
       }
-      const hit = nearestSlot(point, [row], (r, s) => isSlotFree(r, s, from));
-      // A tape that cannot file has no valid target here: the drop returns it,
-      // which is the gentle bounce the defect rule asks for.
-      if (hit && (id === null || (options.canFile?.(id) ?? true))) {
-        return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
-      }
+      return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
     }
     if (overDesk(point)) return { kind: 'desk', point: at };
     return { kind: 'return', point: at };
@@ -427,6 +442,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.yOffset = 0;
     drag.position = [origin.x, origin.y, origin.z];
     drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
+    const trayAim = dragAim(ray, grab);
+    drag.aim = [trayAim.x, trayAim.y, trayAim.z];
     drag.distance = grab.distance;
     drag.drop = null;
     drag.pose = base.elements.slice();
@@ -440,20 +457,23 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const position = dragPosition(ray, grab);
     setPosition(drag.tape, grab.base, position);
     const point = position.clone().sub(grab.offset);
+    const aimPoint = dragAim(ray, grab);
     drag.position = [position.x, position.y, position.z];
     drag.grabPoint = [point.x, point.y, point.z];
+    drag.aim = [aimPoint.x, aimPoint.y, aimPoint.z];
   };
 
   const endDrag = (): DropResult | null => {
     if (drag.phase !== 'dragging' || !grab || drag.tape === null) return null;
     const tape = drag.tape;
     const position = new THREE.Vector3(...(drag.position ?? [0, 0, 0]));
-    const drop = dropTarget(position, drag.tape);
+    const aimPoint = new THREE.Vector3(...(drag.aim ?? drag.position ?? [0, 0, 0]));
+    const drop = dropTarget(aimPoint, drag.tape);
     drag.drop = drop;
     options.onDragEnd?.();
     options.onDrop?.(drop);
 
-    if (drop.kind === 'return') {
+    if (drop.kind === 'return' || drop.kind === 'blocked-defect') {
       // The rule, not the animation: the pose is back before the glide starts,
       // and the glide only moves the instance on its way to that pose.
       drag.phase = 'returning';
@@ -730,6 +750,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
       ...drag,
       position: drag.position ? ([...drag.position] as [number, number, number]) : null,
       grabPoint: drag.grabPoint ? ([...drag.grabPoint] as [number, number, number]) : null,
+      aim: drag.aim ? ([...drag.aim] as [number, number, number]) : null,
       distance: drag.distance,
       pose: drag.pose ? [...drag.pose] : null,
       sounds: [...sounds],

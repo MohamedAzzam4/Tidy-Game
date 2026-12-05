@@ -130,53 +130,99 @@ function deltaE2000(a: [number, number, number], b: [number, number, number]): n
 const dist = (a: number[], b: number[]): number =>
   Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
 
-test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength', async ({ page }) => {
+/**
+ * One test per gate, and the pixel gates one camera at a time. A single test
+ * that measured all four cameras at 1920x1080 ran 132 s and the independent
+ * verifier's cap is 110 s: a gate nobody else can run is a gate nobody checks
+ * twice. Nothing was loosened or dropped in the split - every assertion and
+ * every camera is still here - and each test still reports the rectangles it
+ * sampled, now in `measurements.<gate>.json`.
+ */
+
+const openProbe = async (page: import('@playwright/test').Page): Promise<string[]> => {
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
   });
-
   await page.goto('/?probe=1');
   await page.waitForFunction(() => (window as unknown as { __probe?: { ready: boolean } }).__probe?.ready === true);
+  return errors;
+};
 
+/**
+ * Shot folder tag: `t1.2` by default so the committed golden baseline keeps a
+ * reproducible source. A milestone that is expected to move the frames sets
+ * SHOT_TAG, e.g. SHOT_TAG=t1.6, and the diff runs against that folder.
+ */
+const shotDir = (page: import('@playwright/test').Page): string => {
+  const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
+  const shotTag = process.env.SHOT_TAG ?? 't1.2';
+  const dir = path.resolve(`tests/visual/shots/${shotTag}/${viewport.width}x${viewport.height}`);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+const record = (dir: string, gate: string, data: unknown): void => {
+  fs.writeFileSync(path.join(dir, `measurements.${gate}.json`), JSON.stringify(data, null, 2));
+  console.log(JSON.stringify(data, null, 2));
+};
+
+const shippedStrength = async (page: import('@playwright/test').Page): Promise<number> => {
   const shipped = await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.inkStrength());
   expect(shipped, 'the measured frame uses the shipped ink strength').toBeCloseTo(0.74, 5);
+  return shipped;
+};
 
-  const shots = await page.evaluate(
-    (cameras: string[]) => {
+// T-INK, one camera per test: the drawn line is the approved ink, at the
+// shipped strength, measured from rendered pixels; printed art ink is
+// #2C1B15 on cream, not crushed to black; and the line is continuous, i.e.
+// ink pixels that are not printed art on a label (0 before the ink pass).
+for (const camera of CAMERAS) {
+  test(`T-INK on the probe frame at ${camera}`, async ({ page }) => {
+    const errors = await openProbe(page);
+    const shipped = await shippedStrength(page);
+    const shot = await page.evaluate((name: string) => {
       const probe = (window as unknown as { __probe: Probe }).__probe;
-      const out: Record<string, unknown> = {};
-      for (const camera of cameras) {
-        probe.setCamera(camera);
-        // One render and one frame read for both pixel gates: the two used to
-        // read the whole canvas separately, which is what pushed this spec past
-        // the verifier's cap once the room landed.
-        const frame = probe.frameStats(2);
-        out[camera] = {
-          stats: frame.ink,
-          legibility: probe.legibility(camera),
-          labelInk: frame.labelInk,
-        };
-      }
-      return out as Record<string, { stats: ReturnType<Probe['inkStats']>; legibility: ReturnType<Probe['legibility']>; labelInk: ReturnType<Probe['labelInkStats']> }>;
-    },
-    CAMERAS as unknown as string[],
+      probe.setCamera(name);
+      // One render and one frame read for both pixel gates: the two used to
+      // read the whole canvas separately, which is what pushed this spec past
+      // the verifier's cap once the room landed.
+      const frame = probe.frameStats(2);
+      return { stats: frame.ink, labelInk: frame.labelInk, legibility: probe.legibility(name) };
+    }, camera);
+
+    expect(
+      shot.stats.nearestInkDistance,
+      `ink colour at ${camera} (nearest ${JSON.stringify(shot.stats.darkest)})`,
+    ).toBeLessThanOrEqual(2);
+    expect(shot.stats.inkExactPixels, `the line is drawn, not a stray pixel (${camera})`).toBeGreaterThan(100);
+    expect(shot.labelInk.count, `label ink found at ${camera}`).toBeGreaterThan(0);
+    expect(dist(shot.labelInk.sample, INK), `label ink colour at ${camera}`).toBeLessThanOrEqual(2);
+    const linePixels = shot.stats.inkExactPixels - shot.labelInk.count;
+    expect(linePixels, `drawn line pixels at ${camera}`).toBeGreaterThan(300);
+
+    record(shotDir(page), `ink-${camera}`, { camera, inkStrength: shipped, ...shot, linePixels });
+    expect(errors).toEqual([]);
+  });
+}
+
+// Legibility: measured on pixels at the 0.9 m reading distance, not derived
+// from the projection. The wide room framing is unchanged.
+test('legibility at the 0.9 m reading distance', async ({ page }) => {
+  const errors = await openProbe(page);
+  await shippedStrength(page);
+  const reading = await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.readingDistance());
+  expect(reading.distanceM).toBeCloseTo(0.9, 5);
+  expect(reading.widthPx, `tape width measured at 0.9 m (${reading.widthPx} px)`).toBeGreaterThanOrEqual(
+    LEGIBILITY.tapeWidthPxAt900mm.min,
   );
+  record(shotDir(page), 'legibility', { reading });
+  expect(errors).toEqual([]);
+});
 
-  // T-INK: the drawn line is the approved ink, at the shipped strength, in
-  // every camera, measured from rendered pixels.
-  for (const camera of CAMERAS) {
-    const stats = shots[camera].stats;
-    expect(stats.nearestInkDistance, `ink colour at ${camera} (nearest ${JSON.stringify(stats.darkest)})`).toBeLessThanOrEqual(2);
-    expect(stats.inkExactPixels, `the line is drawn, not a stray pixel (${camera})`).toBeGreaterThan(100);
-  }
-
-  // T-INK: printed art ink is #2C1B15 on cream, not crushed to black.
-  for (const camera of CAMERAS) {
-    const label = shots[camera].labelInk;
-    expect(label.count, `label ink found at ${camera}`).toBeGreaterThan(0);
-    expect(dist(label.sample, INK), `label ink colour at ${camera}`).toBeLessThanOrEqual(2);
-  }
+test('tapes carry no outline, and the grade pass runs at line strength 0', async ({ page }) => {
+  const errors = await openProbe(page);
+  await shippedStrength(page);
 
   // AGENTS.md guardrail 6: tapes carry no outline. Scan the whole perimeter of
   // the tape stack, 3 px outside the silhouette on all four sides, and require
@@ -194,13 +240,6 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     silhouette.body.pixels,
     `ink on the tape face (closest ${silhouette.body.closest} at ${JSON.stringify(silhouette.body.at)} of ${silhouette.body.scanned} px scanned) - a hull outline or a depth line drawn on a tape`,
   ).toBe(0);
-
-  // The line exists and is continuous: pixels at the ink colour that are not
-  // printed art on a label. Before this pass it was 0 at the shipped strength.
-  for (const camera of CAMERAS) {
-    const linePixels = shots[camera].stats.inkExactPixels - shots[camera].labelInk.count;
-    expect(linePixels, `drawn line pixels at ${camera}`).toBeGreaterThan(300);
-  }
 
   // ACES is live: halving the exposure must change the frame. Before the
   // pipeline carried a tone curve this changed 0 of 1,024,000 pixels.
@@ -220,10 +259,15 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     Math.abs(exposureAb.before[2] - exposureAb.after[2]),
   );
   expect(exposureDelta, 'ACES exposure is live (0.80 vs 0.40 changes the frame)').toBeGreaterThan(8);
-  expect(
-    dist(exposureAb.restored, exposureAb.before),
-    'setExposure(0.8) restores the shipped frame',
-  ).toBeLessThanOrEqual(2);
+  expect(dist(exposureAb.restored, exposureAb.before), 'setExposure(0.8) restores the shipped frame').toBeLessThanOrEqual(2);
+
+  record(shotDir(page), 'shape', { silhouette, exposureAb, exposureDelta });
+  expect(errors).toEqual([]);
+});
+
+test('T-PALETTE: eight shells pairwise apart, graded at line strength 0', async ({ page }) => {
+  const errors = await openProbe(page);
+  await shippedStrength(page);
 
   // T-PALETTE: the eight shells, sampled from rendered pixels through the
   // shipping pipeline, are pairwise >= 8 apart.
@@ -265,19 +309,18 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     `grade pass still applied at strength 0 (cherry rendered ${JSON.stringify(cherry.rgb)})`,
   ).toBeGreaterThan(3);
 
-  // Legibility: measured on pixels at the 0.9 m reading distance, not derived
-  // from the projection. The wide room framing is unchanged.
-  const reading = await page.evaluate(() => (window as unknown as { __probe: Probe }).__probe.readingDistance());
-  expect(reading.distanceM).toBeCloseTo(0.9, 5);
-  expect(reading.widthPx, `tape width measured at 0.9 m (${reading.widthPx} px)`).toBeGreaterThanOrEqual(
-    LEGIBILITY.tapeWidthPxAt900mm.min,
-  );
-  const legibility = Object.fromEntries(CAMERAS.map((camera) => [camera, shots[camera].legibility]));
+  record(shotDir(page), 'palette', {
+    palette,
+    paletteMinDeltaE2000: minPair,
+    gradeOnly: { inkExactPixels: gradeOnly.stats.inkExactPixels, artPixels: gradeOnly.art.count, cherry: cherry.rgb },
+  });
+  expect(errors).toEqual([]);
+});
 
-  // Every gameplay shell must render on a real lit tape face. The probe's desk
-  // stack used to pass a colour id straight to `shellColor`, which takes a
-  // group id, so it silently rendered shells 0 and 1 only and the other six
-  // shells existed nowhere on the desk.
+test('every gameplay shell renders on a real lit tape face', async ({ page }) => {
+  const errors = await openProbe(page);
+  await shippedStrength(page);
+
   // Every gameplay shell must be assigned to real tapes. This is the guard for
   // the bug found on 2026-12-05: the probe passed colour ids 0..7 straight to
   // `shellColor()`, which takes a group id and divides by 4, so six of the
@@ -313,13 +356,14 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     return best;
   })();
 
-  const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
-  // Shot folder tag: `t1.2` by default so the committed golden baseline keeps a
-  // reproducible source. A milestone that is expected to move the frames sets
-  // SHOT_TAG, e.g. SHOT_TAG=t1.6, and the diff runs against that folder.
-  const shotTag = process.env.SHOT_TAG ?? 't1.2';
-  const dir = path.resolve(`tests/visual/shots/${shotTag}/${viewport.width}x${viewport.height}`);
-  fs.mkdirSync(dir, { recursive: true });
+  record(shotDir(page), 'shells', { shells: sceneShells.shells, tapeSamples, closestTapePair });
+  expect(errors).toEqual([]);
+});
+
+test('the six approved frames and the two context frames', async ({ page }) => {
+  const errors = await openProbe(page);
+  await shippedStrength(page);
+  const dir = shotDir(page);
   for (const camera of CAMERAS) {
     await page.evaluate((name: string) => (window as unknown as { __probe: Probe }).__probe.setCamera(name), camera);
     await page.waitForTimeout(120);
@@ -333,24 +377,6 @@ test('T-INK / T-PALETTE / legibility on the probe frame at the shipped strength'
     await page.waitForTimeout(120);
     await page.screenshot({ path: path.join(dir, `${camera}.png`) });
   }
-
-  const measurements = {
-    inkStrength: shipped,
-    ink: Object.fromEntries(CAMERAS.map((camera) => [camera, shots[camera].stats])),
-    labelInk: Object.fromEntries(CAMERAS.map((camera) => [camera, shots[camera].labelInk])),
-    silhouette,
-    palette,
-    paletteMinDeltaE2000: minPair,
-    exposureAb,
-    reading,
-    gradeOnly: { inkExactPixels: gradeOnly.stats.inkExactPixels, artPixels: gradeOnly.art.count, cherry: cherry.rgb },
-    legibility,
-    tapeSamples,
-    closestTapePair,
-    errors,
-  };
-  fs.writeFileSync(path.join(dir, 'measurements.json'), JSON.stringify(measurements, null, 2));
-  console.log(JSON.stringify(measurements, null, 2));
-
+  record(dir, 'frames', { viewport: page.viewportSize(), frames: [...CAMERAS, '03_bench', '06_backright'] });
   expect(errors).toEqual([]);
 });
