@@ -117,7 +117,7 @@ test('T-ROWCOMPLETE: completing a row ripples it once and shows the row banner',
   expect(state.milestones.rows).toBe(1);
   expect(state.banner).toContain('banner-row');
   expect(state.text).toBe('row complete');
-  expect(state.ripple).toEqual({ active: true, row: result!.row });
+  expect(state.ripple).toEqual({ active: true, row: result!.row, kind: 'row' });
   expect(Math.max(...state.heights)).toBeGreaterThan(0);
 });
 
