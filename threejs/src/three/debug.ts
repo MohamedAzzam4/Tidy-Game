@@ -42,6 +42,12 @@ export interface DebugState {
   trayFull: boolean;
   milestones: { rows: number; combos: number; cabinets: number; jobComplete: boolean };
   skills: Record<string, { unlocked: boolean; activeUntil: number; cooldownUntil: number }>;
+  /**
+   * Whether a save was loaded this boot, and why one was rejected. `rejected`
+   * is the durable half: the `saveRejected` event fires once at boot, before a
+   * page test can attach a listener, so a test reads the state instead (T4.1a).
+   */
+  save: { loaded: boolean; rejected: string[] | null };
   counts: DebugCounts;
 }
 
@@ -88,6 +94,8 @@ export interface DebugHost {
    */
   colliders?: () => number;
   game?: GameHooks;
+  /** The save, as the page sees it: loaded this boot, or rejected with reasons. */
+  save?: { loaded(): boolean; rejected(): string[] | null };
 }
 
 export interface TidyDebug {
@@ -176,6 +184,10 @@ export function installDebug(host: DebugHost): TidyDebug {
   let pointerLocked = false;
   let milestones = { rows: 0, combos: 0, cabinets: 0, jobComplete: false };
   const skills: DebugState['skills'] = {};
+  const saveState = (): DebugState['save'] => ({
+    loaded: host.save?.loaded() ?? false,
+    rejected: host.save?.rejected() ?? null,
+  });
 
   const emit = (event: TidyEvent, payload: unknown): void => {
     for (const cb of listeners.get(event) ?? []) cb(payload);
@@ -229,6 +241,7 @@ export function installDebug(host: DebugHost): TidyDebug {
       trayFull: false,
       milestones,
       skills,
+      save: saveState(),
       counts: counts(),
       ...game,
     };
@@ -266,7 +279,10 @@ export function installDebug(host: DebugHost): TidyDebug {
     'drag.idle': () => state().drag.phase === 'idle',
     'repair.idle': () => state().repair.phase === 'idle',
     'milestones.jobComplete': () => state().milestones.jobComplete,
-    'save.loaded': () => true,
+    // Real since T4.1a: true only when this boot actually resumed a save. A
+    // fresh room is a legitimate state, and a page test that waits for
+    // `save.loaded` on a first visit is waiting for something that never comes.
+    'save.loaded': () => saveState().loaded,
   };
 
   const evaluate = (predicate: string): boolean => {
@@ -341,6 +357,13 @@ export function installDebug(host: DebugHost): TidyDebug {
   };
 
   (window as unknown as { __TIDY_DEBUG__?: TidyDebug }).__TIDY_DEBUG__ = debug;
+  // A rejection is decided before the surface exists, so the event is queued a
+  // turn later: a page that wants the event registers with an init script, and
+  // one that reads it late finds the same answer in `state().save.rejected`.
+  setTimeout(() => {
+    const rejected = saveState().rejected;
+    if (rejected) emit('saveRejected', { problems: rejected });
+  }, 0);
   return debug;
 }
 

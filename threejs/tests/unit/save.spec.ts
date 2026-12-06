@@ -1,0 +1,353 @@
+import { describe, expect, it } from 'vitest';
+import {
+  REJECTED_KEY,
+  SAVE_KEY,
+  SAVE_VERSION,
+  bootOptionsFrom,
+  capacityFor,
+  emptyRun,
+  freshSave,
+  loadFrom,
+  parseSave,
+  recordOnly,
+  validateSave,
+  writeSaveTo,
+  type SaveFile,
+  type SaveStorage,
+  type SavedRun,
+  type SavedTape,
+} from '../../src/game/save';
+import { TAPES_TOTAL } from '../../src/game/constants';
+import { ROWS, SLOTS_PER_ROW } from '../../src/three/layout';
+import { TRAY_SLOTS } from '../../src/three/tray';
+
+/**
+ * T-SAVE (T4.1a): the save file's shape and its rules.
+ *
+ * The rules are the point. A file this code accepts is one the shell will act
+ * on, so every rejection here is a board the player never has to see: a tray
+ * that disagrees with the capacity, a slot holding two tapes, a support chain
+ * that loops, a pose that is not a rotation. What no test here can check is
+ * whether a restored pose is inside a table or under the floor — that needs the
+ * room's collider set, and it is a visual pass on the user's machine.
+ */
+
+const CONTEXT = { tapeSizePercent: 150 };
+
+const looseTape = (id: number): SavedTape => ({
+  id,
+  state: 'loose',
+  row: null,
+  slot: null,
+  defect: null,
+  repaired: false,
+  pose: [0, 0.1, 0, 0, 0, 0, 1],
+  supportId: null,
+  surfaceId: 'floor-centre',
+});
+
+const fullRun = (capacity: number): SavedRun => ({
+  ...emptyRun(capacity),
+  tapes: Array.from({ length: TAPES_TOTAL }, (_, id) => looseTape(id)),
+});
+
+const makeSave = (patch: Partial<SaveFile> = {}): SaveFile => ({
+  ...freshSave(7, true, CONTEXT.tapeSizePercent),
+  run: fullRun(capacityFor({})),
+  ...patch,
+});
+
+const fakeStorage = (): SaveStorage & { dump: Map<string, string> } => {
+  const dump = new Map<string, string>();
+  return {
+    dump,
+    getItem: (key) => dump.get(key) ?? null,
+    setItem: (key, value) => {
+      dump.set(key, value);
+    },
+    removeItem: (key) => {
+      dump.delete(key);
+    },
+  };
+};
+
+const problemsFor = (save: unknown): string[] => validateSave(save, CONTEXT);
+
+describe('the save round-trips and a fresh one is valid', () => {
+  it('accepts the save a fresh boot writes', () => {
+    expect(problemsFor(makeSave())).toEqual([]);
+  });
+
+  it('round-trips through JSON without losing or inventing a field', () => {
+    const save = makeSave();
+    const parsed = parseSave(JSON.stringify(save), CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.save).toEqual(save);
+  });
+
+  it('stores a seated tape by row and slot, and a loose one by pose', () => {
+    const save = makeSave();
+    const row = ROWS[0];
+    const seated = save.run.tapes.find((tape) => tape.id === 0)!;
+    seated.state = 'shelved';
+    seated.row = row.index;
+    seated.slot = 0;
+    seated.pose = null;
+    seated.supportId = null;
+    seated.surfaceId = null;
+    expect(problemsFor(save)).toEqual([]);
+  });
+
+  it('measures a real 512-tape save, so the cost is known rather than guessed', () => {
+    const save = makeSave();
+    for (const tape of save.run.tapes) {
+      tape.pose = [0.42, 0.1, -1.3, 0, 0.0523, 0, 0.9986];
+    }
+    const bytes = JSON.stringify(save).length;
+    expect(bytes).toBeLessThan(200_000);
+  });
+});
+
+describe('a save the shell cannot trust is rejected, with a reason', () => {
+  const cases: Array<[string, () => unknown]> = [
+    ['unknown version', () => ({ ...makeSave(), version: 2 })],
+    ['a tape size from another page', () => ({ ...makeSave(), tapeSizePercent: 100 })],
+    ['a tray that is not the derived capacity', () => {
+      const save = makeSave();
+      save.run.tray = [null];
+      return save;
+    }],
+    ['a tray holding a tape twice', () => {
+      const save = makeSave();
+      save.run.tray = [3, 3, null, null, null];
+      return save;
+    }],
+    ['a tape both in the tray and in a row', () => {
+      const save = makeSave();
+      save.run.tray = [3, null, null, null, null];
+      const tape = save.run.tapes[3];
+      tape.state = 'shelved';
+      tape.row = ROWS[0].index;
+      tape.slot = 0;
+      tape.pose = null;
+      return save;
+    }],
+    ['the same tape twice', () => {
+      const save = makeSave();
+      save.run.tapes[5] = { ...save.run.tapes[5], id: 4 };
+      return save;
+    }],
+    ['a partial tape list', () => {
+      const save = makeSave();
+      save.run.tapes = save.run.tapes.slice(0, 100);
+      return save;
+    }],
+    ['a shelved tape with no row', () => {
+      const save = makeSave();
+      save.run.tapes[0] = { ...save.run.tapes[0], state: 'shelved', pose: null };
+      return save;
+    }],
+    ['two tapes in one slot', () => {
+      const save = makeSave();
+      for (const id of [0, 1]) {
+        save.run.tapes[id] = {
+          ...save.run.tapes[id],
+          state: 'shelved',
+          row: ROWS[0].index,
+          slot: 0,
+          pose: null,
+        };
+      }
+      return save;
+    }],
+    ['a slot outside the row', () => {
+      const save = makeSave();
+      save.run.tapes[0] = {
+        ...save.run.tapes[0],
+        state: 'shelved',
+        row: ROWS[0].index,
+        slot: SLOTS_PER_ROW,
+        pose: null,
+      };
+      return save;
+    }],
+    ['a pose that is not a rotation', () => {
+      const save = makeSave();
+      save.run.tapes[0].pose = [0, 0.1, 0, 0, 0, 0, 0.5];
+      return save;
+    }],
+    ['a support chain that loops', () => {
+      const save = makeSave();
+      save.run.tapes[0].supportId = 1;
+      save.run.tapes[1].supportId = 0;
+      return save;
+    }],
+    ['a support chain longer than a stack', () => {
+      const save = makeSave();
+      for (let id = 0; id < 12; id += 1) save.run.tapes[id].supportId = id + 1;
+      return save;
+    }],
+    ['a support that names a tape not in the file', () => {
+      const save = makeSave();
+      save.run.tapes[0].supportId = 900;
+      return save;
+    }],
+    ['a surface the room does not declare', () => {
+      const save = makeSave();
+      save.run.tapes[0].surfaceId = 'moon';
+      return save;
+    }],
+    ['a defect the game does not have', () => {
+      const save = makeSave();
+      (save.run.tapes[0] as unknown as { defect: string }).defect = 'melted';
+      return save;
+    }],
+    ['a milestone id outside the board', () => {
+      const save = makeSave();
+      save.run.milestones.rowIds = [ROWS.length];
+      return save;
+    }],
+    ['the same milestone recorded twice', () => {
+      const save = makeSave();
+      save.run.milestones.groupIds = [2, 2];
+      return save;
+    }],
+    ['a volume outside the slider', () => {
+      const save = makeSave();
+      save.settings.volumes.master = 9;
+      return save;
+    }],
+    ['an unlock that is not a boolean', () => {
+      const save = makeSave();
+      (save.record.unlocked as unknown as Record<string, number>).wide = 1;
+      return save;
+    }],
+    ['something that is not JSON at all', () => 'not a save'],
+  ];
+
+  for (const [name, build] of cases) {
+    it(`rejects ${name}`, () => {
+      const value = build();
+      const problems = typeof value === 'string'
+        ? parseSave(value, CONTEXT).ok ? [] : ['refused']
+        : problemsFor(value);
+      expect(problems.length).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe('the loader trusts the stored unlock list (D8, R2)', () => {
+  it('loads a save with three correct filings and every unlock still on', () => {
+    const save = makeSave();
+    save.record.unlocked = { 'reading-glass': true, 'shelf-chart': true, lamp: true, tray: true };
+    const row = ROWS[0];
+    const groupTapes = save.run.tapes.filter((tape) => tape.id < 3);
+    groupTapes.forEach((tape, slot) => {
+      tape.state = 'shelved';
+      tape.row = row.index;
+      tape.slot = slot;
+      tape.pose = null;
+    });
+
+    const storage = fakeStorage();
+    writeSaveTo(storage, save);
+    const outcome = loadFrom(storage, CONTEXT);
+
+    expect(outcome.status).toBe('loaded');
+    if (outcome.status !== 'loaded') return;
+    expect(Object.keys(outcome.save.record.unlocked).sort()).toEqual(['lamp', 'reading-glass', 'shelf-chart', 'tray']);
+    expect(outcome.save.run.tapes.filter((tape) => tape.state === 'shelved')).toHaveLength(3);
+  });
+
+  it('derives the capacity from the unlock list rather than storing it', () => {
+    expect(capacityFor({})).toBe(TRAY_SLOTS);
+    // Nothing in the catalogue grants a slot yet, so an unknown unlock changes
+    // nothing: capacity is one number computed from one list (R5).
+    expect(capacityFor({ anything: true })).toBe(TRAY_SLOTS);
+  });
+});
+
+describe('a rejected file is kept for one boot (R15, D9)', () => {
+  it('reports empty when there is no save', () => {
+    expect(loadFrom(fakeStorage(), CONTEXT).status).toBe('empty');
+  });
+
+  it('copies the bad bytes aside, removes the run key, and says why', () => {
+    const storage = fakeStorage();
+    storage.setItem(SAVE_KEY, '{"version":1}');
+    const outcome = loadFrom(storage, CONTEXT);
+    expect(outcome.status).toBe('rejected');
+    expect(storage.getItem(SAVE_KEY)).toBeNull();
+    expect(storage.getItem(REJECTED_KEY)).toBe('{"version":1}');
+  });
+
+  it('deletes the copy at the start of the next boot, so the notice cannot repeat', () => {
+    const storage = fakeStorage();
+    storage.setItem(SAVE_KEY, '{"version":1}');
+    loadFrom(storage, CONTEXT);
+    expect(storage.getItem(REJECTED_KEY)).not.toBeNull();
+    loadFrom(storage, CONTEXT);
+    expect(storage.getItem(REJECTED_KEY)).toBeNull();
+  });
+
+  it('keeps the notice down to one boot even when the next save is good', () => {
+    const storage = fakeStorage();
+    storage.setItem(SAVE_KEY, '{"version":1}');
+    loadFrom(storage, CONTEXT);
+    writeSaveTo(storage, makeSave());
+    const outcome = loadFrom(storage, CONTEXT);
+    expect(outcome.status).toBe('loaded');
+    expect(storage.getItem(REJECTED_KEY)).toBeNull();
+  });
+});
+
+describe('"New game" keeps the record and the settings (D6, R16)', () => {
+  it('clears the run, keeps the collection, the switches and the levels', () => {
+    const save = makeSave();
+    save.record.unlocked = { tray: true };
+    save.record.achievements = [{ id: 'clear-floor', at: 1, correct: 12, playSeconds: 60 }];
+    save.settings.volumes.master = 0.4;
+    save.settings.muted = true;
+    save.run.playSeconds = 900;
+    save.run.milestones.rowIds = [1, 2];
+
+    const kept = recordOnly(save);
+    expect(kept.run.tapes).toEqual([]);
+    expect(kept.run.playSeconds).toBe(0);
+    expect(kept.run.milestones.rowIds).toEqual([]);
+    expect(kept.run.tray).toEqual(Array.from({ length: capacityFor(save.record.unlocked) }, () => null));
+    expect(kept.record).toEqual(save.record);
+    expect(kept.settings).toEqual(save.settings);
+    expect(problemsFor(kept)).toEqual([]);
+  });
+
+  it('a record-only save is a legal file: an empty run is 0 tapes, not a partial board', () => {
+    expect(problemsFor(recordOnly(makeSave()))).toEqual([]);
+  });
+});
+
+describe('what boot needs from a save (R13)', () => {
+  it('takes the seed, the generator flag and the capacity from the file', () => {
+    const save = makeSave({ seed: 4242, startOnFloor: false });
+    expect(bootOptionsFrom(save)).toEqual({ seed: 4242, startOnFloor: false, trayCapacity: TRAY_SLOTS });
+  });
+
+  it('writes JSON that comes back as the same save', () => {
+    const storage = fakeStorage();
+    const save = makeSave();
+    writeSaveTo(storage, save);
+    const raw = storage.getItem(SAVE_KEY);
+    expect(raw).not.toBeNull();
+    const parsed = parseSave(raw, CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.save).toEqual(save);
+  });
+
+  it('refuses a file written by a different version of the schema', () => {
+    const save = makeSave();
+    const raw = JSON.stringify({ ...save, version: SAVE_VERSION + 1 });
+    const parsed = parseSave(raw, CONTEXT);
+    expect(parsed.ok).toBe(false);
+  });
+});

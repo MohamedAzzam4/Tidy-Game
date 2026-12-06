@@ -125,6 +125,18 @@ export interface Milestones {
   jobComplete: boolean;
 }
 
+/**
+ * The milestone record as the save stores it: ids, not counts (R8). Counts are
+ * derived from the lists, so a count can never disagree with the ids it
+ * summarises.
+ */
+export interface MilestoneIds {
+  rowIds: number[];
+  groupIds: number[];
+  blockIds: number[];
+  jobComplete: boolean;
+}
+
 export type FileRefusal =
   | 'unknown-tape'
   | 'bad-row'
@@ -153,6 +165,14 @@ export interface Model {
   rowState(index: number): RowView;
   progress(): Progress;
   milestones(): Milestones;
+  /** The record as ids, for the save. Sorted, so the file is stable. */
+  milestoneIds(): MilestoneIds;
+  /**
+   * Re-seat the milestone record a save carries (R8). A restore is not a grant:
+   * it can only stop a milestone firing twice, which is what
+   * `spec.md:330-332` asks for. Nothing here is ever removed.
+   */
+  restoreMilestones(record: MilestoneIds): void;
   isComplete(): boolean;
   file(tapeId: number, rowIndex: number, slot: number): FileOutcome;
   unfile(tapeId: number): UnfileOutcome;
@@ -345,6 +365,20 @@ export function createModel(board: Board): Model {
     return true;
   };
 
+  const milestoneIds = (): MilestoneIds => ({
+    rowIds: [...rowMilestones].sort((a, b) => a - b),
+    groupIds: [...comboMilestones].sort((a, b) => a - b),
+    blockIds: [...cabinetMilestones].sort((a, b) => a - b),
+    jobComplete,
+  });
+
+  const restoreMilestones = (record: MilestoneIds): void => {
+    for (const id of record.rowIds) rowMilestones.add(id);
+    for (const id of record.groupIds) comboMilestones.add(id);
+    for (const id of record.blockIds) cabinetMilestones.add(id);
+    if (record.jobComplete) jobComplete = true;
+  };
+
   return {
     tape: (id) => {
       const tape = byId.get(id);
@@ -358,6 +392,8 @@ export function createModel(board: Board): Model {
       cabinets: cabinetMilestones.size,
       jobComplete,
     }),
+    milestoneIds,
+    restoreMilestones,
     isComplete,
     file,
     unfile,

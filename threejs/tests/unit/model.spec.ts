@@ -534,3 +534,60 @@ describe('restore seats a tape back where it came from, without the filing rule'
     expect(model.milestones()).toEqual(milestones);
   });
 });
+
+describe('the milestone record survives a reload, and cannot be re-granted (R8)', () => {
+  it('reports nothing recorded at the start, and the record as ids', () => {
+    const b = board();
+    const model = createModel(b);
+    expect(model.milestoneIds()).toEqual({ rowIds: [], groupIds: [], blockIds: [], jobComplete: false });
+  });
+
+  it('re-seats a record so a refilled row does not fire a second time', () => {
+    const b = board();
+    const model = createModel(b);
+    const group = b.rows[0].group;
+    resetGroup(model, b, group);
+    seatRow(model, b, 0);
+
+    const record = model.milestoneIds();
+    expect(record.rowIds).toContain(0);
+
+    // Pull one tape out: the milestone stays on record and the row is no longer
+    // complete, which is the state a reload finds.
+    const row = b.rows[0];
+    const slot = row.slots.findIndex((id) => id !== null);
+    const tapeId = row.slots[slot];
+    expect(tapeId).not.toBeNull();
+    model.unfile(tapeId as number);
+
+    // A reload builds a new model over the same board. Without the record the
+    // refill fires the row again, which `spec.md:330-332` forbids.
+    const naive = createModel(b);
+    expect(naive.file(tapeId as number, 0, slot).milestones).toContain('row');
+    naive.unfile(tapeId as number);
+
+    const restored = createModel(b);
+    restored.restoreMilestones(record);
+    expect(restored.file(tapeId as number, 0, slot).milestones).not.toContain('row');
+    expect(restored.milestoneIds().rowIds).toContain(0);
+  });
+
+  it('restores a completed job without re-firing it', () => {
+    const b = board();
+    const model = createModel(b);
+    model.restoreMilestones({ rowIds: [], groupIds: [], blockIds: [], jobComplete: true });
+    expect(model.milestones().jobComplete).toBe(true);
+    expect(model.milestoneIds().jobComplete).toBe(true);
+    expect(model.isComplete()).toBe(false);
+  });
+
+  it('never removes a recorded milestone, whatever it is asked to restore', () => {
+    const b = board();
+    const model = createModel(b);
+    const group = b.rows[0].group;
+    resetGroup(model, b, group);
+    seatRow(model, b, 0);
+    model.restoreMilestones({ rowIds: [], groupIds: [], blockIds: [], jobComplete: false });
+    expect(model.milestoneIds().rowIds).toContain(0);
+  });
+});
