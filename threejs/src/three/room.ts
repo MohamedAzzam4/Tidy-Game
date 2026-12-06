@@ -358,6 +358,26 @@ class Builder {
     return mesh;
   }
 
+  /** A round decal: the art's inscribed circle maps onto the disc exactly. */
+  disc(
+    name: string,
+    radius: number,
+    position: readonly [number, number, number],
+    material: THREE.Material,
+    rotation: readonly [number, number, number] = [0, 0, 0],
+    parent: THREE.Object3D = this.group,
+    segments = 64,
+  ): THREE.Mesh {
+    const geometry = new THREE.CircleGeometry(radius, segments);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    mesh.position.set(position[0], position[1], position[2]);
+    mesh.rotation.set(rotation[0], rotation[1], rotation[2]);
+    parent.add(mesh);
+    this.built.push({ mesh, geometry, material });
+    return mesh;
+  }
+
   cylinder(
     name: string,
     radius: number,
@@ -1277,14 +1297,17 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   const deskTop = desk.centre.y;
   const woodMaterial = toonMaterial({ color: ROOM_COLOURS.wood });
   const metal = toonMaterial({ color: ROOM_COLOURS.metal });
-  const lampShade = new THREE.MeshBasicMaterial({ color: '#b25449' });
-  const lampGlow = new THREE.MeshBasicMaterial({ color: '#f6e2ae' });
+  // Lamp A is a lamp that is on, so its three emissive parts skip the tone map:
+  // a mapped curve darkens them into the wall instead of reading as light.
+  const lampShade = new THREE.MeshBasicMaterial({ color: '#b25449', toneMapped: false });
+  const lampGlow = new THREE.MeshBasicMaterial({ color: '#f6e2ae', toneMapped: false });
   const lampPool = new THREE.MeshBasicMaterial({
     map: lightPoolTexture(),
     transparent: true,
     opacity: 0.55,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    toneMapped: false,
   });
   const dark = toonMaterial({ color: ROOM_COLOURS.dark });
   const cream = toonMaterial({ color: ROOM_COLOURS.cream });
@@ -1306,7 +1329,12 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     // desk below, which is the part of the art the pick was made for.
     b.cone('desk-lamp-shade', 0.055, 0.13, 0.11, [0.045, 0.37, 0], lampShade, [0, 0, -0.35], group);
     b.plane('desk-lamp-bulb', [0.09, 0.09], [0.045, 0.335, 0], lampGlow, [-Math.PI / 2, 0, 0], group);
-    b.plane('desk-lamp-pool', [0.80, 0.80], [0.10, 0.0015, 0.02], lampPool, [-Math.PI / 2, 0, 0], group);
+    // The pool is light on the desk, not a decal in it: 4 mm clear of the top so
+    // it never fights the desk's own depth, and drawn after every opaque object
+    // so the additive blend lands on the finished desk rather than under it.
+    const pool = b.plane('desk-lamp-pool', [0.40, 0.40], [0.10, 0.010, 0.10], lampPool, [-Math.PI / 2, 0, 0], group);
+    pool.renderOrder = 2;
+
     record('desk-lamp', 'lamp', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'metal shade, dark stem, 0.37 m tall');
   }
 
@@ -1408,8 +1436,13 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     // 12/3/6/9 and the hands are all in the picture, so the build draws no hands
     // of its own. The plane is the art's full square with transparent corners,
     // which is what keeps the round dial on the round body.
-    b.cylinder('wall-clock-face', 0.145, 0.006, [0, 0, 0.026], cream, [Math.PI / 2, 0, 0], group);
-    b.plane('wall-clock-dial', [0.34, 0.34], [0, 0, 0.032], cream, [0, 0, 0], group);
+    b.cylinder('wall-clock-face', 0.145, 0.006, [0, 0, 0.026], cream.clone(), [Math.PI / 2, 0, 0], group);
+    // The dial is a round decal, not a square plane with transparent corners:
+    // a square's corners drew an ink box around the clock, and the art's circle
+    // is inscribed in the square anyway, so a disc with CircleGeometry's UVs
+    // samples the whole dial and nothing else. Its own material, because the
+    // shared cream one is also the mug, the boombox deck and the clock face.
+    b.disc('wall-clock-dial', 0.17, [0, 0, 0.032], cream.clone(), [0, 0, 0], group);
     record('wall-clock', 'clock', 'wall-back', 'wall-back', group, new THREE.Vector3(x, y, -ROOM.halfZ), '0.34 m dial, drawn numerals');
   }
 
@@ -1614,7 +1647,8 @@ export function loadClockArt(root: THREE.Object3D, url = '/room/clock_numerals.p
         const material = dial?.material as THREE.MeshToonMaterial | undefined;
         if (material) {
           material.map = texture;
-          material.transparent = true;
+          material.transparent = false;
+          material.alphaTest = 0.5;
           material.color.set('#ffffff');
           material.needsUpdate = true;
         }

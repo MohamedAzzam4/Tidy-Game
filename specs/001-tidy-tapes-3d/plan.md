@@ -202,31 +202,11 @@ keeps that vocabulary and adds rendered-mesh geometry reads.
 `drag.idle`, `repair.idle`, `milestones.jobComplete`, `save.loaded`,
 `tray.count.<n>`. Every event fires after the render that shows the change.
 
-## 7. Input state machine (normative)
+## 7. Input state machine — pointer
 
-| Mode | Action | Result |
-| --- | --- | --- |
-| walk + free cursor | click tape | pick topmost, start drag |
-| walk + free cursor | right-drag | pan view (or marquee once skill unlocked) |
-| walk + free cursor | TAB | request pointer lock |
-| walk + locked | mouse move | look; pitch clamp ±75° |
-| walk + locked | WASD | walk (collision keeps player in room) |
-| walk + locked | Esc | browser releases lock => free cursor; also cancels drag |
-| drag (any) | release over row channel | seat nearest free slot |
-| drag (any) | click on empty air | nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05) |
-| drag (any) | Esc | cancel: return to prior pose |
-| drag (any) | power expires | no effect on drag |
-| bench | R on damaged tape | enter repair (camera glide) |
-| bench | Esc / finish | exit to walk at bench station |
-| tray | double-click tape | load first free slot; if full: hint + invalid sound |
-| tray | drag header onto row | batch file what fits |
-| skills panel | Esc / outside click | close; powers unaffected |
-
-Pointer lock: if the browser refuses, the game stays in free-cursor mode with
-a HUD hint; every gameplay action is reachable in free-cursor mode (E2E runs
-free-cursor; pointer lock is covered by a manual check at G2). Keyboard
-accessibility position: documented keys only; full keyboard navigation is out
-of scope for this experiment (spec Assumptions).
+The input matrix is **normative in `spec.md` FR-13**, where it is maintained.
+This section carries no rules of its own: a rule added here would be a second
+copy that can drift from the one the tests assert against.
 
 ## 8. Layout config (`layout.ts`) — the only placement source
 
