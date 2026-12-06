@@ -556,6 +556,13 @@ allowlist; it does not restate the design.
   occupied mat returns `'mat-busy'` and stays in his hand; the mat tape is
   unpickable during a phase and picking it up when idle cancels the repair; on
   the right stack the top tape is pickable and the ones under it are not.
+- **Acceptance, the mat leg (decision I, 2026-12-06)**: the bench leg is walked,
+  not teleported. `threejs/tests/e2e/walk.spec.ts` puts the camera on the player,
+  walks to the shelves, files a tape at arm's length, then walks on to the mat
+  and asserts that the bench mode arrives from the walk alone - no keypress, no
+  camera preset - and that the lens eases to `BENCH_FOV` and back to `PLAYER_FOV`
+  when he steps away. The mat stays out of T3.1b: it is not a drop surface until
+  this task gives it a kind.
 
 ### T3.4 Pencil rewind
 - **Files**: `threejs/src/game/repairModel.ts`, `threejs/src/game/constants.ts` (`rewindMachine`),

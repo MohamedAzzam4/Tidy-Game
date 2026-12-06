@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  DRAG,
   beginGrab,
   deskYaw,
   dragPosition,
@@ -185,6 +186,13 @@ export interface InteractionOptions {
   onTrayHint?: (text: string) => void;
   /** May this tape file here? The defect rule lives in the model, not here. */
   trayCanFile?: (id: number) => boolean;
+  /**
+   * The camera-to-target distance a drop may reach, chosen by the caller from
+   * the camera mode (`reachFor`). A page with a player passes the player's arm;
+   * a measurement harness that has no body may leave it, and gets the preset
+   * allowance.
+   */
+  reachM?: () => number;
   /** May this tape enter the tray at all? An id that is not a tape may not. */
   trayCanEnter?: (id: number) => boolean;
 }
@@ -346,6 +354,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
     fromTray: null,
   };
 
+  const reachM = options.reachM ?? (() => DRAG.maxReachM);
+
   // ------------------------------------------------------------- T2.5 tray
   let trayState = emptyTray();
   // The tray batch is the one caller left that can veto a tape, so `canFile`
@@ -458,7 +468,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.yOffset = 0;
     drag.position = [origin.x, origin.y, origin.z];
     drag.grabPoint = [origin.x - grab.offset.x, origin.y - grab.offset.y, origin.z - grab.offset.z];
-    const trayAim = surfaceAim(ray, grab, rows, deskTopY());
+    const trayAim = surfaceAim(ray, grab, rows, deskTopY(), reachM());
     drag.aim = [trayAim.x, trayAim.y, trayAim.z];
     drag.distance = grab.distance;
     drag.drop = null;
@@ -473,7 +483,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const position = dragPosition(ray, grab);
     setPosition(drag.tape, grab.base, position);
     const point = position.clone().sub(grab.offset);
-    const aimPoint = surfaceAim(ray, grab, rows, deskTopY());
+    const aimPoint = surfaceAim(ray, grab, rows, deskTopY(), reachM());
     drag.position = [position.x, position.y, position.z];
     drag.grabPoint = [point.x, point.y, point.z];
     drag.aim = [aimPoint.x, aimPoint.y, aimPoint.z];

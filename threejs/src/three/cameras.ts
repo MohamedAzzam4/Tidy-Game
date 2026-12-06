@@ -19,6 +19,28 @@ export const PRESETS: readonly CameraPreset[] = DIAGNOSTIC_CAMERAS;
 
 export const PRESET_NAMES = PRESETS.map((preset) => preset.name) as readonly string[];
 
+/**
+ * Who is writing the camera this frame (T3.1b).
+ *
+ * `'preset'` is a diagnostic camera: it frames a shot, it is not a body, and it
+ * is what the page boots into so the approved frames are unaffected. `'player'`
+ * is the walker's eye, which owns position and rotation every frame while it is
+ * the mode. The switch is explicit: `setCamera` makes it `'preset'`, and asking
+ * for `'player'` hands the camera back to the walker, which snaps to the eye on
+ * the next frame.
+ */
+export type CameraMode = 'player' | 'preset';
+
+export interface CameraModeState {
+  mode(): CameraMode;
+  set(next: CameraMode): void;
+}
+
+export const createCameraMode = (initial: CameraMode = 'preset'): CameraModeState => {
+  let mode: CameraMode = initial;
+  return { mode: () => mode, set: (next) => { mode = next; } };
+};
+
 export function presetByName(name: string): CameraPreset {
   const preset = PRESETS.find((entry) => entry.name === name);
   if (!preset) {

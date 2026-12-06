@@ -9,9 +9,20 @@ import { buildAtlas, shellColor } from '../three/materials';
 import { installInteraction, type DragState, type DropResult } from '../three/interaction';
 import { installInput, type InputState } from '../three/input';
 import { installHud } from '../three/hud';
-import { applyPreset } from '../three/cameras';
-import { installDebug } from '../three/debug';
-import { ROWS, SLOTS_PER_ROW, slotWorld } from '../three/layout';
+import { applyPreset, createCameraMode } from '../three/cameras';
+import { installDebug, instanceBox } from '../three/debug';
+import { createWalker, roomColliders, type Collider } from '../three/player';
+import { reachFor } from '../three/drag';
+import {
+  BENCH_REACH_M,
+  PLAYER_FOV,
+  PLAYER_SPAWN,
+  ROWS,
+  SLOTS_PER_ROW,
+  STATIONS,
+  slotWorld,
+} from '../three/layout';
+import { BENCH_FOV, REACH_HYSTERESIS_M, ZOOM_MS } from './constants';
 import { CABINET_RIPPLE, COMBO_RIPPLE, ROW_RIPPLE, rippleDuration, rippleOffset, type RippleSpec } from './ripple';
 import { createSfx } from '../audio/sfx';
 
@@ -38,6 +49,19 @@ export interface Shell {
   model: Model;
   ready: boolean;
   setCamera(name: string): void;
+  /** T3.1b: where the player is, who owns the camera, and the bench mode. */
+  player(): {
+    x: number;
+    z: number;
+    yaw: number;
+    pitch: number;
+    camera: 'player' | 'preset';
+    mode: 'walk' | 'bench';
+    colliders: number;
+    fov: number;
+  };
+  setPlayerCamera(): void;
+  look(dx: number, dy: number): void;
   /** One instance matrix straight off the mesh. */
   tapeMatrix(id: number): number[];
   /** Where the model says a tape is, for a cross-check against the mesh. */
@@ -176,7 +200,87 @@ export function bootGame(options: ShellOptions): Shell {
   const hud = installHud(options.container);
   const sfx = createSfx();
 
-  const setCamera = (name: string): void => applyPreset(camera, name);
+  /**
+   * T3.1b. The camera has an owner: `'preset'` is a diagnostic camera (it frames
+   * a shot, it is not a body, and the page boots into it so the approved frames
+   * are unaffected), and `'player'` is the walker's eye. `setCamera` is what
+   * makes it a preset again.
+   */
+  const cameraMode = createCameraMode('preset');
+
+  /**
+   * The collider set, built once from the room group by name (`plan-m3.md`
+   * §3.2.2). Furniture, structure and shelving block; decoration, trim and any
+   * surface thinner than 10 mm do not - a return-spot chevron must not stop a
+   * player, and a blanket traversal over the room would make it.
+   */
+  const colliders: Collider[] = (() => {
+    const out: Collider[] = roomColliders();
+    const box = new THREE.Box3();
+    const blocks = (name: string): boolean =>
+      name === 'desk-top' ||
+      name.startsWith('desk-apron-') ||
+      name.startsWith('desk-leg-') ||
+      name === 'side-left-top' ||
+      name === 'side-right-top' ||
+      name.startsWith('side-left-leg-') ||
+      name.startsWith('side-right-leg-') ||
+      name === 'bench-top' ||
+      name === 'bench-apron' ||
+      name.startsWith('bench-leg-') ||
+      (name.startsWith('shelf-') &&
+        (name.endsWith('-back') ||
+          name.includes('-side-') ||
+          name.includes('-divider-') ||
+          name.endsWith('-top') ||
+          name.endsWith('-plinth')));
+    room.group.traverse((object) => {
+      if (!blocks(object.name)) return;
+      box.setFromObject(object);
+      out.push({ name: object.name, min: { x: box.min.x, z: box.min.z }, max: { x: box.max.x, z: box.max.z } });
+    });
+    // The shelf boards are one instanced mesh: one box per instance, or a single
+    // box would sit at the origin in local space and block the middle of the room.
+    const shelves = room.group.getObjectByName('shelf-boards') as THREE.InstancedMesh | undefined;
+    if (shelves) {
+      for (let i = 0; i < shelves.count; i += 1) {
+        const instance = instanceBox(shelves, i);
+        if (instance) {
+          out.push({
+            name: `shelf-board-${i}`,
+            min: { x: instance.min.x, z: instance.min.z },
+            max: { x: instance.max.x, z: instance.max.z },
+          });
+        }
+      }
+    }
+    return out;
+  })();
+
+  // The spawn is the home station's x and z, and the yaw that station looks
+  // along: `shelves` is the wrong station for a spawn.
+  const homeLook = STATIONS.home.lookAt;
+  const walker = createWalker({
+    spawn: PLAYER_SPAWN,
+    yaw: Math.atan2(-(homeLook[0] - STATIONS.home.position[0]), -(homeLook[2] - STATIONS.home.position[2])),
+    colliders,
+  });
+
+  /**
+   * "In reach" has a number (`plan-m3.md` §3.2.1): 1.2 m from the mat centre,
+   * and back to walk only past 1.3 m, so standing on the threshold cannot
+   * flicker the close-up. The mat centre is the bench's own (x 2.75, z 1.75).
+   */
+  const MAT = { x: 2.75, z: 1.75 } as const;
+  let atBench = false;
+  let fov = PLAYER_FOV;
+  let fovFrom = PLAYER_FOV;
+  let fovT0 = 0;
+
+  const setCamera = (name: string): void => {
+    applyPreset(camera, name);
+    cameraMode.set('preset');
+  };
   setCamera('01_room');
 
   /**
@@ -253,6 +357,8 @@ export function bootGame(options: ShellOptions): Shell {
     desk: { centre: { x: -1.7, y: 0.82, z: -1.5 }, half: { x: 1.35, z: 0.6 } },
     isSlotFree: slotFree,
     canFile,
+    // Arm's length for a body, the diagnostic allowance for a preset camera.
+    reachM: () => reachFor(cameraMode.mode()),
     onUnfile: (id) => {
       // Spine-pull: the tape is loose the moment it is in the air, so the row
       // it came from can be refilled while it is held.
@@ -309,6 +415,24 @@ export function bootGame(options: ShellOptions): Shell {
     },
   });
 
+  // Look and walk are the walker's, and only while the camera is the player's:
+  // a preset camera cannot be turned by the mouse, which is what keeps the
+  // approved frames reproducible.
+  const keys = new Set<string>();
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (cameraMode.mode() === 'player') keys.add(event.code);
+  };
+  const onKeyUp = (event: KeyboardEvent): void => {
+    keys.delete(event.code);
+  };
+  const onMouseMove = (event: MouseEvent): void => {
+    if (cameraMode.mode() !== 'player' || document.pointerLockElement === null) return;
+    walker.look(event.movementX, event.movementY);
+  };
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('mousemove', onMouseMove);
+
   const onResize = (): void => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -317,8 +441,30 @@ export function bootGame(options: ShellOptions): Shell {
   };
   window.addEventListener('resize', onResize);
 
+  let lastFrame = performance.now();
   renderer.setAnimationLoop(() => {
     const now = performance.now();
+    const dt = now - lastFrame;
+    lastFrame = now;
+    if (cameraMode.mode() === 'player') {
+      const forward = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+      const strafe = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      walker.step({ forward, strafe }, dt);
+      // The bench answers when he stands there: the lens eases to the close-up
+      // and back, and the camera's position never leaves his eye.
+      const here = walker.position();
+      const distance = Math.hypot(here.x - MAT.x, here.z - MAT.z);
+      const wasAtBench = atBench;
+      atBench = atBench ? distance <= BENCH_REACH_M + REACH_HYSTERESIS_M : distance <= BENCH_REACH_M;
+      if (atBench !== wasAtBench) {
+        fovFrom = fov;
+        fovT0 = now;
+      }
+      const wanted = atBench ? BENCH_FOV : PLAYER_FOV;
+      const t = Math.min(1, (now - fovT0) / ZOOM_MS);
+      fov = fovFrom + (wanted - fovFrom) * t;
+      walker.applyTo(camera, fov);
+    }
     interaction.update(now);
     advanceRipple(now);
     ink.render(scene, camera, tapeScene);
@@ -343,6 +489,18 @@ export function bootGame(options: ShellOptions): Shell {
       const loose = board.tapes[id];
       return [loose.x, loose.y, loose.z];
     },
+    player: () => ({
+      x: walker.position().x,
+      z: walker.position().z,
+      yaw: walker.yaw(),
+      pitch: walker.pitch(),
+      camera: cameraMode.mode(),
+      mode: atBench ? 'bench' : 'walk',
+      colliders: walker.colliders().length,
+      fov: camera.fov,
+    }),
+    setPlayerCamera: () => cameraMode.set('player'),
+    look: (dx, dy) => walker.look(dx, dy),
     drag: () => interaction.dragState(),
     resync: () => {
       for (const tape of board.tapes) syncInstance(tape.id);
@@ -382,6 +540,9 @@ export function bootGame(options: ShellOptions): Shell {
     dispose: () => {
       renderer.setAnimationLoop(null);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('mousemove', onMouseMove);
       interaction.dispose();
       input.dispose();
       hud.dispose();
@@ -403,6 +564,16 @@ export function bootGame(options: ShellOptions): Shell {
       ['desk', room.group.getObjectByName('desk-top') as THREE.Object3D],
     ]),
     setCamera,
+    colliders: () => walker.colliders().length,
+    game: {
+      fileTape: (id, row, slot) => model.file(id, row, slot).ok,
+      unfileTape: (id) => model.unfile(id).ok,
+      loadTray: (ids) => ids.every((id) => interaction.trayLoad(id) !== 'refused'),
+      state: () => ({
+        mode: atBench ? 'bench' : 'walk',
+        repair: { phase: 'idle', tapeId: null, progress: 0 },
+      }),
+    },
   });
 
   (window as unknown as { __shell: Shell }).__shell = handle;

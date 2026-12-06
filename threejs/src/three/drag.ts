@@ -23,20 +23,35 @@ import { ROWS, SLOTS_PER_ROW, slotWorld, type Row } from './layout';
  * still lands the tape exactly where it came from.
  */
 
+/**
+ * The player's reach, camera-to-target (`plan-m3.md` §3.2): 1.05 m, derived from
+ * the desk 0.80 m below the eye - 0.80 / cos 40 = 1.0444 in, 0.80 / cos 45 =
+ * 1.131 out - and it reaches the mat at 0.998 m from the closest legal stance.
+ */
+export const PLAYER_REACH_M = 1.05;
+
+/**
+ * Which reach applies. An arm belongs to a body, so the player gets arm's
+ * length and a preset camera keeps the diagnostic allowance. Chosen at the call
+ * site from the camera mode rather than defaulted in a parameter, so a future
+ * caller cannot inherit 6.0 by accident.
+ */
+export function reachFor(mode: 'player' | 'preset'): number {
+  return mode === 'player' ? PLAYER_REACH_M : DRAG.maxReachM;
+}
+
 export const DRAG = {
   /** Nothing may be dragged below this height. */
   minY: 0.3,
   snapMaxDistanceM: 0.12,
   snapMaxRowDeltaY: 0.3,
   /**
-   * How far the player can reach to file: the camera-to-target distance a drop
-   * is allowed from. Placeholder, and the only place this number lives.
-   *
-   * The build had no cap because the player walks; ours does not yet, and the
-   * camera presets sit 3.0-4.75 m from the shelves, so an arm's-length value
-   * would block every filing. Set generously for now. When the player can walk,
-   * tighten this to about arm's length (~0.8 m) - one line, nothing else reads
-   * it.
+   * The **preset cameras'** reach, and it is diagnostic only (T3.1b, the
+   * parent's decision G of 2026-12-06). A preset frames a shot; it is not a
+   * body, it has no shoulder to measure from, and a diagnostic camera that
+   * cannot file from 2.5 m is a broken diagnostic. The player's reach is
+   * `PLAYER_REACH_M`; which one applies is chosen by `reachFor`, from the
+   * camera mode, at the call site.
    */
   maxReachM: 6.0,
   settle: { moveMs: 120, hopUpM: 0.006, hopUpMs: 50, hopDownMs: 70 },
@@ -111,7 +126,7 @@ export function surfaceAim(
   grab: GrabState,
   rows: readonly Row[] = ROWS,
   deskTopY = 0.82,
-  maxReach = DRAG.maxReachM,
+  maxReach: number = DRAG.maxReachM,
 ): THREE.Vector3 {
   const fallback = dragAim(ray, grab);
   const dirY = ray.direction.y;

@@ -14,6 +14,20 @@
 
 export const ROOM = { halfX: 4.0, halfZ: 3.5, height: 3.2 } as const;
 
+/**
+ * T3.1b, the player. `plan.md` §8.1's eye height and fov, and the two numbers
+ * derived in `plan-m3.md` §3.2: the body radius the bench reach is measured
+ * with, and the reach itself (bench half-length 0.95 + radius 0.25).
+ *
+ * The spawn is the home station's x and z with the eye at `PLAYER_EYE` and the
+ * yaw from that station's look-at (`layout.ts:193`), not `shelves`.
+ */
+export const PLAYER_EYE = 1.62;
+export const PLAYER_RADIUS = 0.25;
+export const PLAYER_FOV = 60;
+export const BENCH_REACH_M = 1.2;
+export const PLAYER_SPAWN = { x: -0.1, z: 0.6 } as const;
+
 export const TAPE_W = 0.092;
 export const TAPE_H = 0.01575;
 export const TAPE_D = 0.06;

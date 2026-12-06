@@ -541,7 +541,6 @@ export function buildRoom(options: RoomOptions = {}): THREE.Group {
   const w = ROOM_DIMS.window;
   const leftEdge = w.centreX - w.width / 2;
   const rightEdge = w.centreX + w.width / 2;
-  const backZ = -halfZ - t / 2;
   const leftWidth = leftEdge + halfX;
   const rightWidth = halfX - rightEdge;
   // One piece, not four. Four boxes abutting round the opening put two

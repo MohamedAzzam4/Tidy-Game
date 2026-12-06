@@ -80,7 +80,7 @@ export const INPUT_MATRIX: readonly MatrixRow[] = [
   { id: 'walk-free.click', mode: 'walk + free cursor', action: 'click tape', result: 'pick topmost, start drag', status: 'live' },
   { id: 'walk-free.rightDrag', mode: 'walk + free cursor', action: 'right-drag', result: 'pan view (or marquee once skill unlocked)', status: 'live' },
   { id: 'walk-free.tab', mode: 'walk + free cursor', action: 'TAB', result: 'request pointer lock', status: 'live' },
-  { id: 'walk-locked.mouseMove', mode: 'walk + locked', action: 'mouse move', result: 'look; pitch clamp +/-75 degrees', status: 'live' },
+  { id: 'walk-locked.mouseMove', mode: 'walk + locked', action: 'mouse move', result: 'look; pitch clamp +-1.2 rad', status: 'live' },
   { id: 'walk-locked.wasd', mode: 'walk + locked', action: 'WASD', result: 'walk (collision keeps player in room)', status: 'live' },
   { id: 'walk-locked.escape', mode: 'walk + locked', action: 'Esc', result: 'browser releases lock => free cursor; also cancels drag', status: 'live' },
   { id: 'drag.releaseRow', mode: 'drag (any)', action: 'release over row channel', result: 'seat nearest free slot', status: 'live' },
@@ -94,8 +94,12 @@ export const INPUT_MATRIX: readonly MatrixRow[] = [
   { id: 'panel.escape', mode: 'skills panel', action: 'Esc / outside click', result: 'close; powers unaffected', status: 'later', task: 'T4.x' },
 ] as const;
 
-/** The pitch clamp the locked look applies, in radians (plan §7: +/-75 degrees). */
-export const PITCH_CLAMP = (75 * Math.PI) / 180;
+/**
+ * The pitch clamp the locked look applies, in radians: `plan.md` §8.1's ±1.2 rad,
+ * which is what the walker reuses rather than carrying a second clamp (T3.1b).
+ * It was ±75° before the controller existed.
+ */
+export const PITCH_CLAMP = 1.2;
 
 export const initialInput = (): InputState => ({
   mode: 'walk-free',
@@ -200,7 +204,7 @@ export function reduce(state: InputState, event: InputEvent): Transition {
   return { state: next, effects };
 }
 
-/** Clamp a look pitch to the matrix's +/-75 degrees. */
+/** Clamp a look pitch to the matrix's +-1.2 rad. */
 export function clampPitch(pitch: number): number {
   return Math.max(-PITCH_CLAMP, Math.min(PITCH_CLAMP, pitch));
 }

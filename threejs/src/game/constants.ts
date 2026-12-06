@@ -62,6 +62,32 @@ export const STACK_MAX_OFFSET = STACK_LIMITS.maxOffsetM;
  */
 export const SCATTER_SURFACES = SURFACES;
 
+/**
+ * T3.1b, the walker's feel (`plan.md` §8.1, `plan-m3.md` §3.2). Walk speed and
+ * acceleration are the spec's; the look sensitivity is the spec's rad per pixel;
+ * `MAX_STEP_MS` is the tab-asleep guard, so a backgrounded tab cannot teleport
+ * the player across the room on its first frame back.
+ */
+export const WALK_SPEED = 2.6;
+export const ACCELERATION = 12;
+export const LOOK_SENSITIVITY = 0.0022;
+export const MAX_STEP_MS = 50;
+
+/**
+ * `plan-m3.md` §3.2.1: `mode` becomes `'bench'` within `BENCH_REACH_M` and
+ * returns to `'walk'` only past the reach plus this, so standing on the
+ * threshold cannot flicker the close-up.
+ */
+export const REACH_HYSTERESIS_M = 0.1;
+
+/**
+ * The bench close-up (`plan-m3.md` §3.2): the lens eases from the player's 60° to
+ * 34° over 350 ms while he is in reach, and back when he walks away. The camera's
+ * position never changes - it is a lens, not a move.
+ */
+export const BENCH_FOV = 34;
+export const ZOOM_MS = 350;
+
 /** A lying tape's footprint, and the gap kept between two stacks. */
 export const TAPE_FOOTPRINT = { w: TAPE_W, d: TAPE_D, h: TAPE_H } as const;
 export const SCATTER_GAP = 0.03;

@@ -151,8 +151,10 @@ describe('T-INPUT: the results the matrix names', () => {
 });
 
 describe('T-INPUT: the pitch clamp is the matrix number', () => {
-  it('clamps to +/-75 degrees', () => {
-    expect(PITCH_CLAMP).toBeCloseTo((75 * Math.PI) / 180, 12);
+  it('clamps to +-1.2 rad, the walker\'s clamp too', () => {
+    // plan.md §8.1: ±1.2 rad. It was ±75° before the player controller existed,
+    // and the walker reuses this clamp rather than carrying a second one (T3.1b).
+    expect(PITCH_CLAMP).toBeCloseTo(1.2, 12);
     expect(clampPitch(10)).toBeCloseTo(PITCH_CLAMP, 12);
     expect(clampPitch(-10)).toBeCloseTo(-PITCH_CLAMP, 12);
     expect(clampPitch(0.3)).toBe(0.3);

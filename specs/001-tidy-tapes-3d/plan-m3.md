@@ -245,11 +245,25 @@ through the bench has not done the task.
   row's text (`input.ts:83`) becomes "+-1.2 rad", and `input.spec.ts:154-157`
   asserts 1.2. The walker reuses the exported `clampPitch` (`input.ts:203-205`)
   rather than carrying a second clamp.
+- **Two reaches, named, because they are two different things** (parent's
+  decision G, 2026-12-06). `PLAYER_REACH_M` **1.05 m** is the player's: an arm
+  belongs to a body, and a first-person player who can file from six metres is
+  not first-person. `DRAG.maxReachM` **6.0 m** is retained, and it is
+  **diagnostic only**: a preset camera frames a shot, it is not a body, it has
+  no shoulder to measure from, and a diagnostic camera that cannot file from
+  2.5 m is a broken diagnostic. The value is chosen at the call site from the
+  camera mode, never defaulted in a parameter, so a future caller cannot
+  inherit 6.0 by accident; the unit test asserts both, a drop at 1.10 m refused
+  under the player camera and the same drop accepted under a preset. One number
+  that silently means two things is the shape of the floor-rule near-miss, and
+  this is the same guard against it.
+
 - **The drag's reach comes back to arm's length, and it is derived.**
-  `DRAG.maxReachM` is 6.0 because "ours does not yet [walk]" (`drag.ts:26-45`),
-  and it is a **camera-to-target** distance. T3.1b replaces it with
+  `DRAG.maxReachM` is 6.0 today because "ours does not yet [walk]" (`drag.ts:26-45`),
+  and it is a **camera-to-target** distance. T3.1b gives the player
   `PLAYER_REACH_M` **1.05 m**, still camera-to-target, and `drag.ts` joins the
-  allowlist. The arithmetic, because 0.8 came from a comment and a comment is
+  allowlist; 6.0 stays as the preset cameras' diagnostic allowance, per the
+  paragraph above. The arithmetic, because 0.8 came from a comment and a comment is
   not a derivation: the desk surface is at y 0.82 (`layout.ts:233`) and the eye
   at 1.62, so the drop to it is 0.80 m and the ray length to reach that plane is
   `0.80 / |dirY|` - 0.80 straight down, **1.0444** at 40 degrees off vertical,
@@ -911,7 +925,10 @@ cited, not restated; new ones are marked.
 | `BENCH_REACH_M` | 1.2 | m | derived: bench half-length 0.95 (`room.ts:913`) + `PLAYER_RADIUS` 0.25 (§3.2.1) | `layout.ts` |
 | `REACH_HYSTERESIS_M` | 0.1 | m | chosen here: no flicker on the threshold | `constants.ts` |
 | `PLAYER_FOV` | 60 | deg | `plan.md` §8 (default gameplay fov) | `layout.ts` |
-| `PLAYER_REACH_M` | 1.05 | m, camera-to-target | derived: desk 0.80 m below the eye (`layout.ts:233`); 0.80 / cos 40 = 1.0444 in, 0.80 / cos 45 = 1.131 out; the mat is 0.998 m from the closest stance (§3.2) | `drag.ts` |
+| `PLAYER_REACH_M` | 1.05 | m, camera-to-target | derived: desk 0.80 m below the eye (`layout.ts:233`); 0.80 / cos 40 = 1.0444 in, 0.80 / cos 45 = 1.131 out; the mat is 0.998 m from the closest stance (§3.2) | `drag.ts`, applied only while `cameraMode === 'player'` |
+| `DRAG.maxReachM` | 6.0 | m, camera-to-target | kept, diagnostic only: a preset camera is not a body (decision G, 2026-12-06). Chosen at the call site from the camera mode, never a parameter default | `drag.ts` |
+| `BENCH_FOV` | 34 | deg | chosen here | `constants.ts` |
+| `ZOOM_MS` | 350 | ms | chosen here | `constants.ts` |
 | `FALL_MS` | 200 | ms | chosen here: a dropped tape falls and settles (§3.5.1), owned by `advance` (`interaction.ts:659-682`) | `constants.ts` |
 | eye height | 1.62 | m | `plan.md` §8.1 | `constants.ts` |
 | walk speed | 2.6 | m/s | `plan.md` §8.1 | `constants.ts` |

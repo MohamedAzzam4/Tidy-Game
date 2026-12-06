@@ -76,6 +76,12 @@ export interface DebugHost {
   setCamera(name: string): void;
   /** Live frame rate, supplied by whatever owns the render loop. */
   fps?: () => number;
+  /**
+   * How many colliders the player's walk is resolved against (T3.1b). A page
+   * test reads it to see the set is built and non-empty; the boxes themselves
+   * stay private to the walker.
+   */
+  colliders?: () => number;
   game?: GameHooks;
 }
 
@@ -84,6 +90,7 @@ export interface TidyDebug {
   ready(): boolean;
   state(): DebugState;
   boxes(): DebugBox[];
+  colliderCount(): number;
   tapeBox(id: number): Box | null;
   stackChains(): Array<{ ids: number[]; surfaceId: string }>;
   setCamera(preset: string): void;
@@ -101,8 +108,12 @@ const instanceMatrix = new THREE.Matrix4();
 const scratch = new THREE.Matrix4();
 const corner = new THREE.Vector3();
 
-/** World-space AABB of one instance, from its matrix and the geometry's box. */
-function instanceBox(mesh: THREE.InstancedMesh, index: number): Box | null {
+/**
+ * World-space AABB of one instance, from its matrix and the geometry's box.
+ * Exported since T3.1b: the player's collider set boxes instanced meshes the
+ * same way, and a second implementation would be a second answer.
+ */
+export function instanceBox(mesh: THREE.InstancedMesh, index: number): Box | null {
   const geometry = mesh.geometry;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
   const local = geometry.boundingBox;
@@ -264,6 +275,7 @@ export function installDebug(host: DebugHost): TidyDebug {
     ready: () => host.tapes.count > 0,
     state,
     boxes,
+    colliderCount: () => host.colliders?.() ?? 0,
     tapeBox,
     // Stack support comes from the game model (which tape rests on which), not
     // from the rendered scene, so it stays empty until T2 owns that model.
