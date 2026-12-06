@@ -3,8 +3,11 @@
 **Feature Branch**: `threejs-experiment`
 **Created**: 2026-12-05
 **Status**: Phase 1 approved and Phase 2 cleared by the user on 2026-12-05.
-OQ-1, OQ-2 and OQ-3 are answered (below) and locked; Milestone 1 is in
-progress.
+OQ-1, OQ-2, OQ-3, OQ-4 and OQ-5 are answered (below) and locked; the engine
+decision (Rapier, deterministic build) is recorded in FR-23; Milestone 1 is in
+progress and Milestone 2 closed on 2026-12-06. FR-15 to FR-24 are new or
+rewritten on 2026-12-06 and are **not yet built**, except FR-15's pose fix,
+which shipped at e005472.
 **Input**: The user's directive (2026-12-05), the finished 2D game's rules, and
 the approved Godot first-person look. This document stands alone: every rule a
 reader needs is stated here, with its source cited.
@@ -130,7 +133,9 @@ look in Three.js.
   until repaired), and a misfile is accepted silently but never counted.
 - **Milestone (reward)**: a permanent one-time celebration: **Row** (a row full
   and correct), **Combo** (both of a group's rows full and correct), **Cabinet**
-  (all 4 rows of a block full and correct), **Job Complete** (all 512 slots
+  (**every row of a block** full and correct - blocks are 4, 3 or 1 rows since
+  the 2026-12-06 cut at level boundaries, so a one-row block is a real block and
+  must be able to fire this), **Job Complete** (all 512 slots
   filled, zero misfiles). Each has distinct feedback; each is recorded and never
   re-granted, including after remove + refile.
 - **Tiny Chime / cozy arpeggio**: synthesized sounds (no audio files). Chime =
@@ -194,10 +199,14 @@ screenshots against `docs/references/godot-look/` and the three
 1. **Given** the app boots, **When** the first frame renders, **Then** the
    room matches the look anchors of `look-godot-fp.md` (palette, two inks,
    outline treatment, ACES 0.80 mood) with zero console/WebGL errors.
-2. **Given** any prop, cassette, or stack, **When** its world-space `Box3` is
-   read from `window.__TIDY_DEBUG__` (which reads rendered meshes), **Then**
-   each object's support contact is within 0.005 m, every stack's support chain
-   reaches a surface, and no undeclared intersections exist.
+2. **Given** any prop, cassette, or stack on the **initial** board, **When**
+   its world-space `Box3` is read from `window.__TIDY_DEBUG__` (which reads
+   rendered meshes), **Then** each object's support contact is within
+   SUPPORT_TOL (0.005 m), every stack's support chain reaches a surface, and no
+   undeclared intersections exist. On a board that has been played, this
+   scenario becomes the simulated-state check: every contact within
+   CONTACT_TOL, no intersection beyond PENETRATION_EPS between non-touching
+   bodies (FR-17, FR-20).
 3. **Given** the shelf station, **When** a row label is inspected, **Then** its
    colour chip and `#2C1B15` symbol read clearly, and decor tapes never occupy
    or block a playable row.
@@ -211,13 +220,15 @@ The player hovers a tape (subtle tilt + lift), drags it (grab point under the
 cursor), and drops it into a row. A row with room accepts any tape; a correct
 filing seats with the tuck; a correct full row ripples and chimes; a misfile is
 silent. Each group's two rows are equally correct. TAB toggles captured
-mouse-look and free cursor. Picking from a stack takes the topmost tape only.
+mouse-look and free cursor. Picking takes the tape under the cursor at any
+depth: a tape under a pile can be pulled, and the pull brings the tapes resting
+on it (FR-19).
 
 **Why this priority**: This is the core loop; everything else decorates it.
 
 **Independent Test**: On a seeded board, file tapes with synthetic pointer
 input (Playwright, free-cursor mode) and via the debug API; verify snap, sounds,
-row completion, silent misfiles, and topmost-only picking.
+row completion, silent misfiles, and pulling a tape out from under a pile.
 
 **Acceptance Scenarios**:
 
@@ -300,8 +311,10 @@ synthetic input, roundtrip saves.
 
 ### Edge Cases
 
-- Seed replay: same seed reproduces the identical board: identities, colours,
-  symbols, defects, loose positions, stacks and support order.
+- Seed replay: same seed reproduces the identical **initial** board:
+  identities, colours, symbols, defects, loose positions, stacks and support
+  order. After the first interaction the board is a function of the seed **and**
+  the action log (FR-20); the seed alone no longer reproduces a later state.
 - Starting state: all 512 tapes loose in seeded stacks (heights 1-8) plus ~28%
   strays, distributed over declared scatter surfaces (desk top, side tables,
   floor patches) so nothing blocks walkable space or playable rows.
@@ -336,12 +349,16 @@ synthetic input, roundtrip saves.
   length is tuned by cabinet count, never by tape surplus.
 - **FR-2 Identity**: every tape carries `colorId`, `symbolId`, `defectType`
   (`none | rewind | sticker | paint`), `repaired`, `state`
-  (`loose | shelved | tray | held | repair`), and, when loose in a stack, a
-  `supportId`. Symbols print `#2C1B15` on cream `#f6ecd8` labels with visible
+  (`loose | shelved | tray | held | repair | falling | on-the-floor`), and,
+  while a tape is loose, a `surfaceId` naming the surface it rests on and a
+  `supportId` naming what it rests on. **`supportId` is transient after the
+  first interaction**: it describes the current resting contact of the
+  simulation, not a declared parent, and it is null for a tape on the floor. Symbols print `#2C1B15` on cream `#f6ecd8` labels with visible
   dual reels, readable from the shelf station.
 - **FR-3 Interaction**: hover nudge (display-only); press-drag with grab-point
   fidelity; snap rule of US2 AC2; silent misfiles; spine-pull to unfile;
-  topmost-only picking from stacks; TAB cursor toggle; Esc per edge cases;
+  pulling any visible tape, including one under a pile (FR-19), with the hover
+  mark of FR-22 identifying it first; TAB cursor toggle; Esc per edge cases;
   double-click loads the first free tray slot; right-drag marquee after
   Marquee Pickup (before it, right-drag pans the view).
 - **FR-4 Defects**: count `max(18, round(total * 0.11))`, one defect per damaged
@@ -381,15 +398,21 @@ synthetic input, roundtrip saves.
 - **FR-8 Save/load**: one localStorage slot under its own key
   `tidy-tapes-3d-save-v1` (never the 2D keys; a 2D save in the same origin is
   ignored). Contents: version, seed, timestamp, per-tape mutable state (defect,
-  repaired, state, position, rotation, row, slot, support), tray, skill
-  unlocks, power timers, play time, milestone records (row/combo/cabinet/job
-  ids + counters), settings. Restore regenerates the board from the seed and
-  re-applies only mutable fields. **Structural validation**, not tamper
-  resistance (localStorage is user-controlled): unknown version, missing seed,
-  tape list inconsistent with the regenerated board, duplicate slot occupancy,
-  combo out of range, or out-of-range values are rejected; a rejected save is
-  discarded, a fresh run starts, and a visible notice says so.
-- **FR-9 Spatial sanity**: single layout config; every placement derives from
+  repaired, state, position, rotation, velocity, row, slot, supportId,
+  surfaceId), tray, skill unlocks, power timers, play time, milestone records
+  (row/combo/cabinet/job ids + counters), settings, **and the ordered action
+  log** (FR-20). The state enum gains the states the simulation can produce:
+  `loose`, `shelved`, `tray`, `held`, `repair`, **`falling`** and
+  **`on-the-floor`**. Restore regenerates the **initial** board from the seed,
+  then replays the action log to reach the saved state, and re-applies the
+  mutable fields. **Structural validation**, not tamper resistance
+  (localStorage is user-controlled): unknown version, missing seed, duplicate
+  slot occupancy, combo out of range, or out-of-range values are rejected; a
+  rejected save is discarded, a fresh run starts, and a visible notice says so.
+  **Positions are no longer validated against the regenerated board**, because
+  after the first pull no valid save matches it; a save whose log will not
+  replay is rejected instead, and that is the only position check.
+- **FR-9 Spatial sanity (initial board)**: single layout config; every placement derives from
   surface anchors; zero floating, zero unintended clipping, zero decor
   obstruction; stacks are declared support chains (Appendix B); enforced by
   tests reading rendered meshes.
@@ -404,8 +427,9 @@ synthetic input, roundtrip saves.
   (pointer lock), pitch clamp ±1.2 rad, staying inside walkable bounds; eye
   height 1.62 m, walk 2.6 m/s, look 0.0022 rad/px, camera glide 0.7 s
   (`player.gd:4-8`, `interaction.gd:381`); station buttons glide the player;
-  wheel zooms (FOV clamp 40-90). No jump and no physics beyond staying in the
-  room. The approved build also had a Shift sprint (4.2 m/s, `player.gd:5-6`);
+  wheel zooms (FOV clamp 40-90). No jump. The **player** has no physics: no
+  collision with furniture, no ragdoll, no momentum. The **loose tapes** are
+  simulated (FR-17), which is the one place a rigid-body step exists. The approved build also had a Shift sprint (4.2 m/s, `player.gd:5-6`);
   it is not carried unless the user asks for it.
 - **FR-13 Input state machine**: the matrix in plan.md §7 is normative:
   locked/unlocked x idle/hover/press/drag/bench/tray/skills-panel, key capture
@@ -504,9 +528,19 @@ synthetic input, roundtrip saves.
   it are loose afterwards and their positions differ from before; (c) still 512
   tapes, none lost; (d) a tape lying on the floor can be selected and picked up
   again; (e) travel time for a pull rises with the load it moves, measurably.
-  **NEEDS CLARIFICATION**: TAPE_MASS_KG's value (a single number, not a design
-  question), and whether the pull speed curve is linear in load or has a
-  dead-band at the bottom.
+  **Numbers, settled 2026-12-06**: `TAPE_MASS_KG = 0.045` (a real C60 cassette
+  is about 45 g) and `PULL_LIMIT_KG = 10`, so the limit equals about **222
+  tapes**. It therefore **never binds for tapes**, and the spec says that
+  plainly rather than implying the limit is doing work: the slowdown is
+  imperceptible for a pile, and the mechanic becomes real only for heavy props
+  later (a full tray, a large cassette). The pull-speed curve carries a
+  **threshold**: below `PULL_FREE_KG` (set so a full desk pile is under it) the
+  pull does not slow at all.
+  **One sequence, not two mechanisms**: the pull brings the pile with the tape
+  (the friction of the layers above is what moves them), and then, in the same
+  step, the tapes that were resting on the pulled tape have nothing under them
+  and fall. That is one physical event; the spec does not describe a "pull" and
+  a separate "collapse".
 - **FR-20 Determinism becomes f(seed, ordered action log)**: the **initial**
   board stays a pure function of the seed, and every state after the first
   interaction is a pure function of (seed, ordered action log): the same seed
@@ -517,7 +551,13 @@ synthetic input, roundtrip saves.
   occupancy exactly; (b) two replays of one log agree; (c) the initial-board
   tests keep passing unchanged, because the initial board is still f(seed);
   (d) the log is part of the save file, so a reload resumes a state rather than
-  recomputing it. **Board constraints**: 512 tapes, 512 slots, 64 rows, 18
+  recomputing it. **The log's unit, stated**: one action is a press, a drag path
+  reduced to the resolved target per fixed step, and a release. The fixed
+  timestep is **1/60 s** and the solver iteration count is **a declared
+  constant** (`SIM_ITERATIONS`), because a log replayed at a different rate or
+  with different iterations is a different simulation. On the deterministic
+  build (FR-23) the assertion tightens from CONTACT_TOL to exact state
+  equality; the tests state which of the two they use. **Board constraints**: 512 tapes, 512 slots, 64 rows, 18
   blocks, 2 decor bays and the 66-bay layout are all unchanged by this; what
   changes is how a *later* state is proved.
 - **FR-21 A tape on the floor is a loose state**: a tape that falls to the
@@ -530,18 +570,83 @@ synthetic input, roundtrip saves.
   must never be counted as shelved and must never be lost to a surface it
   cannot be picked from.
 
+- **FR-22 Hover selection is visible before the click**: while the pointer is
+  over a tape, that tape is identified with a mark that stands out against
+  every one of the eight shells, so the player knows which tape they are about
+  to select. **State**: to build. **Why**: this is what makes a pile usable. A
+  flat pile exposes a 15.75 mm edge per layer (FR-15), so without a hover mark
+  the player cannot tell which layer they are about to pull. **Declared
+  exception to the style rule**: the look reference says tapes carry no
+  outlines; this mark is an explicit exception to that rule and is recorded as
+  one here, not slipped in as a look change. **Acceptance**: (a) the mark is
+  present on the hovered tape and on no other; (b) its colour is at least the
+  palette's minimum perceptual distance from all eight shells, measured on
+  rendered pixels; (c) it appears within one frame of the pointer arriving and
+  clears when the pointer leaves; (d) it does not move the tape's physical
+  position unless the chosen look includes the forward lift. **Open, for the
+  user to pick from two looks**: (i) a thin outline only, (ii) a thin outline
+  plus a small forward lift (he leans toward this one). Nothing is built until
+  he picks.
+- **FR-23 The simulation budget, and the engine**: **only piles that are being
+  touched are simulated**; every other body sleeps; and the step is skipped
+  entirely when nothing is awake. This is a rule, not an optimisation to add
+  later. **Engine**: Rapier, free and open source under Apache-2.0, official
+  JavaScript bindings, actively maintained, with a deterministic build
+  (`@dimforge/rapier3d-deterministic-compat`) that guarantees the same result
+  across machines, browsers and operating systems, which is what lets FR-20
+  assert exact state rather than a tolerance. Sources:
+  https://rapier.rs/docs/user_guides/javascript/determinism/ and
+  https://github.com/dimforge/rapier.js. **Measured cost, this project's own
+  bench** (512 tape-sized bodies in 8 piles on a static ground, 300 steps at
+  1/60, node 22, not the reference hardware): 11.30 ms per step with the piles
+  moving on the normal build, 11.77 ms on the deterministic build, and 0.15 and
+  0.14 ms per step respectively once settled. So the deterministic build costs
+  about 4% while bodies are active and nothing measurable when they sleep, and
+  **512 simultaneously active bodies cannot hold 60 FPS** (11.8 ms of a 16.6 ms
+  frame before a triangle is drawn). The sleep rule above is what makes the
+  engine affordable; without it the frame budget fails. **Acceptance**: (a) with
+  no pile touched, a frame steps the simulation for 0 ms within measurement
+  noise; (b) touching one pile wakes only that pile's island; (c) the
+  deterministic build is the one the replay tests run against; (d) the measured
+  cost above is re-measured on the reference hardware at the performance gate.
+- **FR-24 Two rules that keep the game loop from breaking**: (a) a loose tape
+  that comes to rest **inside a slot volume** is ejected or auto-filed, never
+  left faking a completed row, because a tape resting in a slot's space would
+  make a row look full without a filing and corrupt the progress count;
+  (b) the **unreachable volumes** get invisible colliders so a tape can never
+  rest where it cannot be picked up: under the desk, behind the side tables, on
+  the shelf tops, and inside the two decor bays. **State**: to build.
+  **Acceptance**: (a) a tape dropped over a row never comes to rest inside a
+  slot without a filing event, tested by dropping onto a row; (b) a tape
+  dropped at each unreachable volume is either rejected by the collider or
+  comes to rest where it can be picked, tested once per volume; (c) the
+  progress count never advances from a tape that was not filed.
+
 #### Declared constants for this group (one value each, used everywhere)
+
+Three tolerances are live and each governs one thing, so no test author picks
+one: **CONTACT_TOL (0.001 m)** governs every post-simulation measurement;
+**SUPPORT_TOL (0.005 m)** governs the declared support chain of the initial
+board; **PENETRATION_EPS (0.0005 m)** governs how much two declared pairs may
+interpenetrate on the initial board. The initial-board values are the ones the
+approved Godot build used and are kept; the simulation's tolerance is the new
+one.
 
 | Name | Value | Used by |
 | --- | --- | --- |
 | `TAPE_W` | 0.092 m | FR-15 (long edge, seated vertical extent) |
 | `TAPE_D` | 0.060 m | FR-15 (depth) |
 | `TAPE_H` | 0.01575 m | FR-15 (thickness, layer pitch) |
-| `CONTACT_TOL` | 0.001 m | FR-15, FR-16, FR-18, FR-20 (one tolerance, not three) |
+| `CONTACT_TOL` | 0.001 m | every measurement taken **after** the simulation has stepped: FR-15, FR-16, FR-18, FR-20 |
+| `SUPPORT_TOL` | 0.005 m | Appendix B.1's declared support chain, **initial board only** |
+| `PENETRATION_EPS` | 0.0005 m | Appendix B.2's allowed penetration between declared pairs, **initial board only** |
 | `EDGE_MARGIN` | 0.010 m | FR-18 |
 | `BOARD_SEED_SWEEP` | 200 | FR-15, FR-16, FR-18 and SC-2 (one seed count, not 20 here and 200 there) |
-| `PULL_LIMIT_KG` | 10 | FR-19 (his proposal) |
-| `TAPE_MASS_KG` | NEEDS CLARIFICATION | FR-19 |
+| `PULL_LIMIT_KG` | 10 | FR-19 (his number; about 222 tapes, so it never binds for tapes) |
+| `TAPE_MASS_KG` | 0.045 | FR-19 (a real C60 cassette is about 45 g) |
+| `PULL_FREE_KG` | set so a full desk pile is under it | FR-19 (below this the pull does not slow) |
+| `SIM_TIMESTEP` | 1/60 s | FR-20, FR-23 (the fixed step a log is replayed at) |
+| `SIM_ITERATIONS` | declared constant | FR-20, FR-23 (solver iterations; part of the simulation's identity) |
 
 #### Proposed knock-on edits (recorded here, NOT applied to plan.md or tasks.md)
 
@@ -553,18 +658,23 @@ synthetic input, roundtrip saves.
   NFR's 60 FPS target is now measured with the sim running.
 - **plan.md section 7 (input matrix)**: the pull becomes a load-dependent drag
   state, not the topmost-only pick; a pull that moves a pile is one gesture.
-- **tasks.md**: five tasks proposed, none created: T2.8 (flat pose, bounds
+- **tasks.md**: six tasks proposed, none created: T2.8 (flat pose, bounds
   margin, contact shadow; suites T-FLAT and T-BOUNDS), T2.9 (the non-overlap
-  predicate and T-NONOVERLAP), T2.10 (the simulation core: engine, bodies,
-  step, sleep, and the initial board as its initial condition), T2.11 (pull by
-  weight and the removal case; T-PULL), T2.12 (floor loose state and the
-  action-log determinism, re-basing the board tests on a recorded log).
+  predicate and T-NONOVERLAP), T2.10 (the simulation core: Rapier deterministic
+  build, bodies, fixed step, sleep and island rule, and the initial board as its
+  initial condition), T2.11 (pull by weight, the removal case and the hover mark
+  of FR-22; T-PULL), T2.12 (floor loose state, the action log and the replay
+  determinism, re-basing the board tests on a recorded log; T-LOG-REPLAY),
+  T2.13 (the loop-safety rules of FR-24 and their two tests).
 - **test-plan.md**: T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT and
   T-LOG-REPLAY, each with its seeds from BOARD_SEED_SWEEP and its viewport.
-- **Engine, NEEDS CLARIFICATION**: the only rigid-body engine already in the
-  tree is Rapier (`@dimforge/rapier3d-compat`, present as a transitive peer, not
-  imported anywhere). It is the proposed engine. It adds a WASM dependency,
-  which is the cost goal 3 now carries.
+- **Engine, decided 2026-12-06**: Rapier, the deterministic build
+  `@dimforge/rapier3d-deterministic-compat` (Apache-2.0, installable, 0.21.0 at
+  the time of writing), for the reasons and the measured cost in FR-23. The
+  normal `@dimforge/rapier3d-compat` stays available for a frame-time
+  comparison, but the replay tests run the deterministic build. It adds a WASM
+  dependency, which is the cost goal 3 now carries and which the user accepted
+  with the engine decision.
 
 ### Non-Functional Requirements
 
@@ -626,7 +736,8 @@ From `docs/references/look-godot-fp.md` (file:line provenance there):
 
 Phase 1 is done when: this spec, plan, tasks, test-plan, AGENTS.md,
 LESSONS_LEARNED.md and the look reference are committed on
-`threejs-experiment`; OQ-1 and OQ-2 are with the user; every Phase 2 task has
+`threejs-experiment`; every open question is answered or named as open with the
+decision it blocks (OQ-1 to OQ-5 are answered); every Phase 2 task has
 exact files, a dependency-correct graph, a named suite, and an executable
 Verify. Phase 2 (implementation) is done when all milestones M1-M4 pass their
 gates, SC-1..SC-4 hold, and the user approves the final build. Nothing in this
@@ -645,8 +756,12 @@ document may claim a test ran before its run output exists.
   named suites are T-MATH, T-LAYOUT, T-SPATIAL-STATIC, T-SPATIAL-DYNAMIC,
   T-SNAP, T-ROWCOMPLETE, T-SAVE, T-SKILLS, E2E-JOURNEY, and the suites this
   document adds: **T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT,
-  T-LOG-REPLAY**. `T-SPATIAL-*` is written out because a wildcard lets an
-  implementer name a new suite into or out of the gate at will. The
+  T-LOG-REPLAY** — but those six enter the gate **only when the task that
+  creates them exists** (T2.8-T2.13, listed as proposals in the block after
+  FR-21). Until then they are required by this document and not yet gated, and
+  this sentence is the record of that, so nobody reads a green gate as proof
+  they ran. `T-SPATIAL-*` is written out because a wildcard lets an implementer
+  name a new suite into or out of the gate at will. The
   BOARD_SEED_SWEEP (200 seeds) holds for the initial board: 16 per group, 512
   total, defect count and types, and seed replay; and one full-board completion
   is verified end to end by scripted play. A test that cannot be made to pass
@@ -662,7 +777,7 @@ document may claim a test ran before its run output exists.
 | SC | Suites |
 | --- | --- |
 | SC-1 | T-INK, T-LIGHT, T-PALETTE, SHOT set, Reviewer checklist |
-| SC-2 | T-MATH, T-LAYOUT, T-SPATIAL-STATIC, T-SPATIAL-DYNAMIC, T-SNAP, T-ROWCOMPLETE, T-SAVE, T-SKILLS, E2E-JOURNEY, T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT, T-LOG-REPLAY (no quarantine route) |
+| SC-2 | T-MATH, T-LAYOUT, T-SPATIAL-STATIC, T-SPATIAL-DYNAMIC, T-SNAP, T-ROWCOMPLETE, T-SAVE, T-SKILLS, E2E-JOURNEY, and T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT, T-LOG-REPLAY once their tasks exist (no quarantine route) |
 | SC-3 | T-PERF, SUITE-BOOT, T-LEAK |
 | SC-4 | E2E-FIRST-RUN protocol, user playtest |
 
@@ -671,7 +786,7 @@ document may claim a test ran before its run output exists.
 | id | Failure mode | Likelihood | Impact | Mitigation | Owner |
 | --- | --- | --- | --- | --- | --- |
 | R1 | Look drifts from approved build (palette/ink/tonemap) | Medium | High | constants doc with file:line; T-INK/T-PALETTE/T-LIGHT on rendered pixels; user approval gates G1 (ink+light) and G2 (M1 lock) | Implementer + Reviewer + user |
-| R2 | Stacks vs spatial tests: test suite rejects the approved pile look | High | High | support-graph model (Appendix B); SP suites assert declared chains, not single-layer rest | Implementer |
+| R2 | Stacks vs spatial tests: test suite rejects the approved pile look | High | High | support-graph model (Appendix B), asserted on the **initial** board only; after play the SP suites assert CONTACT_TOL on the simulated state (FR-17, FR-20) | Implementer |
 | R3 | 60 FPS unreachable in software renderer; gate unfalsifiable | High | Medium | measurable draw-call/triangle gate in CI; FPS gate moved to named user hardware step | Orchestrator + user |
 | R4 | Instanced labels need per-instance symbol; naive design blows draw budget | Medium | Medium | atlas + per-instance attribute design (plan §5); T-INST arithmetic gate | Implementer |
 | R5 | Scope creep from 30 prop types and optional polish | Medium | Medium | M1 prop list fixed at 12; extras deferred to a post-M4 backlog | Orchestrator |
@@ -749,16 +864,23 @@ identical, and a greedy constructive filing reaching completion.
 
 ## Appendix B - Spatial invariants (summary; suites in test-plan.md)
 
-1. **Support**: every object's contact is within 0.005 m of its support's top
-   face or wall plane. A support is a surface **or** another tape declared in
-   the support graph; every chain terminates at a surface in <= 8 tapes.
+0. **Scope**: Appendix B describes the **initial board**, the one the seed
+   produces, before any interaction. After the first pull the board is a
+   simulation state (FR-17, FR-20) and these invariants are replaced by
+   CONTACT_TOL measurements on the simulated state; they are not asserted
+   against a played board.
+1. **Support**: every object's contact is within SUPPORT_TOL (0.005 m) of its
+   support's top face or wall plane. A support is a surface **or** another tape
+   declared in the initial support graph; every chain terminates at a surface
+   in <= 8 tapes.
 2. **No unintended interpenetration**: `Box3` intersections are allowed only
    for declared pairs (seated tape vs its slot volume, declared stack parent vs
    child, decor resting on decor); penetration depth <= 0.0005 m for contact
    pairs; touching neighbours in a row are separated by the pitch gap
    (0.0175 - 0.01575 = 0.00175 m), so an epsilon rule of 0.0005 m is enough.
-3. **Picking**: topmost-only by depth order; a supporting tape cannot be picked
-   while a tape rests on it.
+3. **Picking**: the tape under the cursor, in depth order, at any depth in a
+   pile. The old topmost-only rule is superseded by FR-19; the hover mark of
+   FR-22 is what tells the player which tape is about to be pulled.
 4. **Reachability**: each row's approach corridor (slot volume extruded toward
    the room centre by one tape width) is free of other geometry.
 5. **Framing**: each station preset frames its declared target region; the
