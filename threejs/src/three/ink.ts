@@ -144,16 +144,22 @@ export class InkPass {
         void main() {
           vec4 scene = texture2D(tScene, vUv);
           float sceneDepth = texture2D(tSceneDepth, vUv).x;
-          // Printed art carries alpha 1 and is already the display colour.
-          // The cleared background also carries alpha 1 but sits at the far
-          // plane, so depth separates it from real printed art.
-          bool art = scene.a > 0.5 && sceneDepth < 0.9999;
-          vec3 display = art ? scene.rgb : toSRGB(acesFilmic(scene.rgb));
+          // Display space, applied exactly once, here, at the end of the pass
+          // chain: one tone map (ACES, the constant in this shader) and one
+          // sRGB encode, for every pixel, printed art included. Before this the
+          // pass tone-mapped only the pixels it did not classify as art, and
+          // every opaque surface fell into the art branch and was written out
+          // as raw linear - which is why authored colours displayed darker and
+          // more saturated than their materials. Nothing downstream encodes or
+          // tone-maps again: the line pass copies these values through.
+          vec3 display = toSRGB(acesFilmic(scene.rgb));
           // Grade in display space: a linear-space contrast clamps every
           // channel below 0.037 to zero and crushes #2C1B15 to black.
           vec3 graded = mix(vec3(lum(display)), display, gradeSaturation);
           graded = clamp((graded - 0.5) * gradeContrast + 0.5, 0.0, 1.0);
-          gl_FragColor = vec4(art ? display : graded, art ? 1.0 : 0.0);
+          // Alpha 1 marks "this pixel is already display colour" for the line
+          // pass, which then copies it through instead of grading it twice.
+          gl_FragColor = vec4(graded, 1.0);
         }
       `,
     });
