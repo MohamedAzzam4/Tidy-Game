@@ -6,6 +6,8 @@ import { CassettePools } from './three/cassettes';
 import { applyPreset } from './three/cameras';
 import { installDebug } from './three/debug';
 import { bootGame } from './game/shell';
+import { bootOptionsFrom, loadFrom } from './game/save';
+import { TAPE_SIZE } from './three/layout';
 
 /**
  * Boot the app: one renderer, one scene, one requestAnimationFrame loop.
@@ -108,6 +110,23 @@ if (params.has('probe')) {
   // T2.7: the game page is the game now, not the T0.2 scaffold: the room, the
   // pools and the model boot together and a drop files into the model.
   const playerCamera = params.get('camera') !== 'preset';
-  const seed = playerCamera ? randomSeed() : 1;
-  bootGame({ container: document.body, seed, playerCamera });
+  // T4.1b/R13: the save is read *before* boot. The board is generated from its
+  // seed, the second generator argument comes from it, and the HUD is built
+  // from a capacity derived from its unlock list — none of which can be applied
+  // after `bootGame` has run. A rejected file has already been copied aside and
+  // removed by `loadFrom`; the notice is the page's job.
+  const outcome = loadFrom(window.localStorage, { tapeSizePercent: TAPE_SIZE.percent });
+  const save = outcome.status === 'loaded' ? outcome.save : null;
+  const fromSave = save ? bootOptionsFrom(save) : null;
+  const seed = fromSave?.seed ?? (playerCamera ? randomSeed() : 1);
+  bootGame({
+    container: document.body,
+    seed,
+    playerCamera,
+    startOnFloor: fromSave?.startOnFloor ?? playerCamera,
+    trayCapacity: fromSave?.trayCapacity,
+    save,
+    saveRejected: outcome.status === 'rejected' ? outcome.problems : null,
+    storage: window.localStorage,
+  });
 }

@@ -1,6 +1,7 @@
 import type { SoundName } from '../audio/sfx';
 import { TAPE_SIZE } from './layout';
 import type { TrayState } from './tray';
+import { defaultSettings, type SavedSettings } from '../game/save';
 
 const soundChannels = [
   ['master', 'Master'],
@@ -36,13 +37,27 @@ function range(label: string, min: number, max: number, initial: number, change:
   return { row, input };
 }
 
-function savedPercent(storage: Storage, key: string): number {
-  const saved = storage.getItem(key);
-  const value = saved === null ? 100 : Number(saved);
-  return Number.isFinite(value) ? value : 100;
+export interface TuningHooks {
+  /** The settings the save carries, read once when the panel is built. */
+  settings?: SavedSettings;
+  /** Called on every slider move, with the whole settings block. */
+  onChange?(settings: SavedSettings): void;
+  /** "New game": write what survives it, then reload. Defaults to a plain reload. */
+  onNewGame?(): void;
+  /** "Apply size": write the whole save before the page navigates away. */
+  flush?(): void;
 }
 
-export function installGameTuning(container: HTMLElement) {
+export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {}) {
+  // The settings live in the save now (T4.1b): the panel is a view of this
+  // object, and the shell persists it. The old `sessionStorage`/`localStorage`
+  // keys are not read and not migrated.
+  const settings: SavedSettings = {
+    ...defaultSettings(),
+    ...(hooks.settings ?? {}),
+    volumes: { ...defaultSettings().volumes, ...(hooks.settings?.volumes ?? {}) },
+  };
+  const changed = (): void => hooks.onChange?.(settings);
   const panel = document.createElement('aside');
   panel.className = 'game-tuning';
   panel.dataset.gameTuning = '';
@@ -59,7 +74,10 @@ export function installGameTuning(container: HTMLElement) {
   const newGame = document.createElement('button');
   newGame.type = 'button';
   newGame.textContent = 'New game';
-  newGame.addEventListener('click', () => location.reload());
+  newGame.addEventListener('click', () => {
+    if (hooks.onNewGame) hooks.onNewGame();
+    else location.reload();
+  });
   const restart = document.createElement('p');
   restart.textContent = 'Applying a new size restarts the room.';
   sizeForm.append(size.row, apply, newGame, restart);
@@ -69,12 +87,14 @@ export function installGameTuning(container: HTMLElement) {
     const url = new URL(location.href);
     if (size.input.valueAsNumber === TAPE_SIZE.defaultPercent) url.searchParams.delete('tapeSize');
     else url.searchParams.set('tapeSize', size.input.value);
+    // The navigation unloads the page, so the save has to be on disk first.
+    hooks.flush?.();
     location.assign(url);
   });
 
-  const sensitivityKey = 'tidy-tapes/mouse-sensitivity';
-  const sensitivity = range('Mouse sensitivity', 25, 250, savedPercent(localStorage, sensitivityKey), (value) => {
-    localStorage.setItem(sensitivityKey, String(value));
+  const sensitivity = range('Mouse sensitivity', 25, 250, Math.round(settings.sensitivity * 100), (value) => {
+    settings.sensitivity = value / 100;
+    changed();
   });
   sensitivity.row.className = 'sensitivity';
   const sound = document.createElement('details');
@@ -84,9 +104,9 @@ export function installGameTuning(container: HTMLElement) {
   sound.append(summary);
   const sliders = new Map<SoundName | 'master', HTMLInputElement>();
   for (const [channel, label] of soundChannels) {
-    const key = 'tidy-tapes-volume/' + channel;
-    const slider = range(label, 0, 150, savedPercent(sessionStorage, key), (value) => {
-      sessionStorage.setItem(key, String(value));
+    const slider = range(label, 0, 150, Math.round((settings.volumes[channel] ?? 1) * 100), (value) => {
+      settings.volumes[channel] = value / 100;
+      changed();
     });
     slider.input.dataset.soundChannel = channel;
     sound.append(slider.row);
@@ -100,8 +120,12 @@ export function installGameTuning(container: HTMLElement) {
   const volume = (channel: SoundName | 'master'): number => (sliders.get(channel)?.valueAsNumber ?? 100) / 100;
   return {
     contains: (target: EventTarget | null): boolean => target instanceof Node && panel.contains(target),
-    sensitivity: (): number => sensitivity.input.valueAsNumber / 100,
-    gain: (sound: SoundName): number => volume('master') * volume(sound),
+    sensitivity: (): number => settings.sensitivity,
+    // R17: effective gain is `muted ? 0 : slider`, so muting never has to zero
+    // a slider and the levels he set survive it.
+    gain: (sound: SoundName): number => (settings.muted ? 0 : volume('master') * volume(sound)),
+    /** The live settings block, for the shell's snapshot. */
+    settings: (): SavedSettings => settings,
     dispose: (): void => panel.remove(),
   };
 }

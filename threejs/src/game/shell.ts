@@ -44,6 +44,17 @@ import { createAchievementQueue, createSfx, type AchievementTier } from '../audi
 import { installGameTuning, installLeftHand } from '../three/game-tuning';
 import { Rng } from './rng';
 import { TRAY_SLOTS } from '../three/tray';
+import { TAPE_SIZE } from '../three/layout';
+import {
+  SAVE_VERSION,
+  defaultSettings,
+  emptyActs,
+  emptyRecord,
+  recordOnly,
+  writeSaveTo,
+  type SaveFile,
+  type SavedPose,
+} from './save';
 
 /**
  * T2.7 — the game shell: the join. The game page boots the room, the pools and
@@ -63,6 +74,20 @@ export interface ShellOptions {
   seed?: number;
   container: HTMLElement;
   playerCamera?: boolean;
+  /**
+   * T4.1a/R13: the board's second generator argument. Player mode derives it
+   * from the camera parameter today, but a save carries the value its board was
+   * built with, so a resume passes it in instead of re-deriving it.
+   */
+  startOnFloor?: boolean;
+  /** The tray's capacity, derived from the save's unlock list (R5). */
+  trayCapacity?: number;
+  /** A validated save to resume, or null for a fresh run. */
+  save?: SaveFile | null;
+  /** Why the last save was rejected, if it was: shown once as a notice (R15). */
+  saveRejected?: string[] | null;
+  /** Where the save is written. Absent means this page does not persist. */
+  storage?: Pick<Storage, 'setItem'>;
 }
 
 export interface Shell {
@@ -130,6 +155,14 @@ export function bootGame(options: ShellOptions): Shell {
   const tapeScene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.02, 60);
   const playerControls = options.playerCamera === true;
+  const startOnFloor = options.startOnFloor ?? playerControls;
+  const capacity = options.trayCapacity ?? TRAY_SLOTS;
+  if (capacity !== TRAY_SLOTS) {
+    // Until the capacity work (T4.2) the HUD and the tray rules build exactly
+    // `TRAY_SLOTS` slots, so a save that derives a different number would be a
+    // tray the player cannot see. Fail loudly instead of half-drawing it.
+    throw new Error(`tray capacity ${capacity} does not match the ${TRAY_SLOTS}-slot HUD`);
+  }
   const lighting = createLightingRig(scene);
   if (playerControls) scene.remove(lighting.lamp, lighting.lamp.target, lighting.tableFill);
 
@@ -166,13 +199,47 @@ export function bootGame(options: ShellOptions): Shell {
   const clock = loadClockArt(room.group);
 
   // The board: the model's truth, generated once from the seed.
-  const board = generateBoard(seed, playerControls);
+  const board = generateBoard(seed, startOnFloor);
   const model = createModel(board);
+
+  /**
+   * T4.1a: resume a saved run before anything reads the board. The model owns
+   * the seated tapes; a loose tape's pose is carried on the board's own fields,
+   * which is what the physics seeding below reads. A tape saved mid-repair
+   * comes back as the loose tape it was: the repair loop is T3's and has no
+   * persisted state of its own yet.
+   */
+  const applySavedRun = (save: SaveFile): void => {
+    for (const saved of save.run.tapes) {
+      const tape = board.tapes[saved.id];
+      if (!tape) continue;
+      tape.defect = saved.defect;
+      tape.repaired = saved.repaired;
+      if (saved.state === 'shelved' && saved.row !== null && saved.slot !== null) {
+        model.restore(saved.id, saved.row, saved.slot);
+        continue;
+      }
+      const pose = saved.pose;
+      if (pose) {
+        tape.x = pose[0];
+        tape.y = pose[1];
+        tape.z = pose[2];
+        // The simulation is built from a yaw, not a quaternion: the layout's
+        // stack rule keeps a loose tape within ±6° of flat.
+        tape.yaw = 2 * Math.atan2(pose[4], pose[6]);
+      }
+      tape.supportId = saved.supportId;
+      if (saved.surfaceId !== null) tape.surfaceId = saved.surfaceId;
+    }
+    model.restoreMilestones(save.run.milestones);
+  };
+
+  if (options.save) applySavedRun(options.save);
 
   const pools = new CassettePools({ capacity: board.totalTapes, atlas: matchAtlas });
   const tapes = pools.shell;
   const launchRandom = new Rng(seed).fork('opening-drop');
-  const openingQueue = playerControls
+  const openingQueue = playerControls && !options.save
     ? Array.from({ length: Math.max(...board.stacks.map((stack) => stack.layers.length)) }, (_, layer) =>
       launchRandom.shuffle(board.stacks.flatMap((stack) => stack.layers[layer] ?? []))).flat().map((id) => board.tapes[id])
     : [];
@@ -239,6 +306,11 @@ export function bootGame(options: ShellOptions): Shell {
 
   const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#e8d6b4' });
   const hud = installHud(options.container);
+  if (options.saveRejected) {
+    hud.notice(
+      'Your saved run could not be read, so this room is a fresh one. The old file is kept until the next launch.',
+    );
+  }
   const leftHand = playerControls ? installLeftHand(options.container, hud.root(), TRAY_SLOTS, (id: number) => {
     const group = board.tapes[id].group;
     return { group, color: shellColor(group).getStyle() };
@@ -267,7 +339,128 @@ export function bootGame(options: ShellOptions): Shell {
   const projectedSlot = new THREE.Vector3();
   const projectedTop = new THREE.Vector3();
   const projectedBottom = new THREE.Vector3();
-  const tuning = playerControls ? installGameTuning(options.container) : null;
+  // --- The save (T4.1b) ------------------------------------------------------
+  //
+  // A snapshot of the run, written on a debounce (R14), plus the two exits
+  // (R16) and the settle trigger. The file's shape and its rules live in
+  // `game/save.ts`; this block only decides *when* something is written.
+  const SAVE_DEBOUNCE_MS = 400;
+  const SETTLE_QUIET_MS = 400;
+  let saveSuspended = false;
+  let saveTimer: number | null = null;
+  let settleTimer: number | null = null;
+  let playSeconds = options.save?.run.playSeconds ?? 0;
+  const record = options.save?.record ?? emptyRecord();
+
+  const snapshot = (): SaveFile => {
+    const tapes = board.tapes.map((tape) => {
+      const view = model.tape(tape.id);
+      const shelved = view !== null && view.state === 'shelved' && view.row !== null && view.slot !== null;
+      const matrix = loosePoses.get(tape.id);
+      const quaternion = new THREE.Quaternion();
+      if (matrix) quaternion.setFromRotationMatrix(matrix);
+      else quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), tape.yaw);
+      const x = matrix ? matrix.elements[12] : tape.x;
+      const y = matrix ? matrix.elements[13] : tape.y;
+      const z = matrix ? matrix.elements[14] : tape.z;
+      const pose: SavedPose = [x, y, z, quaternion.x, quaternion.y, quaternion.z, quaternion.w];
+      return {
+        id: tape.id,
+        state: shelved ? ('shelved' as const) : ('loose' as const),
+        row: shelved ? view.row : null,
+        slot: shelved ? view.slot : null,
+        defect: view?.defect ?? tape.defect,
+        repaired: view?.repaired ?? tape.repaired,
+        pose: shelved ? null : pose,
+        supportId: shelved ? null : tape.supportId,
+        surfaceId: shelved ? null : tape.surfaceId,
+      };
+    });
+    return {
+      version: SAVE_VERSION,
+      savedAt: Date.now(),
+      tapeSizePercent: TAPE_SIZE.percent,
+      seed,
+      startOnFloor,
+      run: {
+        playSeconds,
+        tapes,
+        tray: interaction.trayState().slots.slice(0, capacity),
+        acts: options.save?.run.acts ?? emptyActs(),
+        milestones: model.milestoneIds(),
+      },
+      record,
+      settings: tuning?.settings() ?? options.save?.settings ?? defaultSettings(),
+    };
+  };
+
+  const writeNow = (): void => {
+    if (saveSuspended || !options.storage) return;
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    writeSaveTo(options.storage, snapshot());
+  };
+
+  /**
+   * The debounce is not politeness: the file is 60-90 KB of JSON, and writing
+   * it synchronously as a pile lands is a hitch at the exact moment the player
+   * is watching the tapes settle. Everything inside the window coalesces.
+   */
+  const markDirty = (): void => {
+    if (saveSuspended || !options.storage) return;
+    if (saveTimer !== null) clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      saveTimer = null;
+      writeNow();
+    }, SAVE_DEBOUNCE_MS);
+  };
+
+  /**
+   * R14's settle trigger. `tape-physics` has no settle callback, so this polls
+   * `moving()` until nothing loose is moving, then hands over to the debounce.
+   */
+  const armSettleSave = (): void => {
+    if (saveSuspended || !tapePhysics) return;
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      settleTimer = null;
+      const physics = tapePhysics;
+      if (!physics) return;
+      const moving = board.tapes.some((tape) => model.tape(tape.id)?.state !== 'shelved' && physics.moving(tape.id));
+      if (moving) {
+        armSettleSave();
+        return;
+      }
+      markDirty();
+    }, SETTLE_QUIET_MS);
+  };
+
+  /**
+   * R16: "New game" clears the run half and nothing else. The suspension flag
+   * is set *before* the reload, because the reload fires `visibilitychange` and
+   * the flush it triggers would otherwise write the run that was just cleared
+   * straight back.
+   */
+  const newGame = (): void => {
+    saveSuspended = true;
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (options.storage) writeSaveTo(options.storage, recordOnly(snapshot()));
+    location.reload();
+  };
+
+  const tuning = playerControls
+    ? installGameTuning(options.container, {
+      settings: options.save?.settings,
+      onChange: () => markDirty(),
+      onNewGame: newGame,
+      flush: () => writeNow(),
+    })
+    : null;
   const sfx = createSfx(undefined, tuning?.gain);
   canvas.addEventListener('pointerdown', sfx.unlock, { once: true });
 
@@ -610,12 +803,14 @@ export function bootGame(options: ShellOptions): Shell {
       // Spine-pull: the tape is loose the moment it is in the air, so the row
       // it came from can be refilled while it is held.
       model.unfile(id);
+      markDirty();
     },
     onRestore: (id, row, slot) => {
       const ok = model.restore(id, row, slot);
       if (ok) {
         syncInstance(id);
         registerShelvedTape(id);
+        markDirty();
       }
       return ok;
     },
@@ -625,6 +820,7 @@ export function bootGame(options: ShellOptions): Shell {
         loosePoses.delete(id);
         syncInstance(id);
         registerShelvedTape(id);
+        markDirty();
       }
       // T2.6: the model decides that a milestone happened; the page only says
       // so. Each kind has its own sound and its own banner class, and the model
@@ -642,6 +838,7 @@ export function bootGame(options: ShellOptions): Shell {
     onTrayChange: (state) => {
       if (leftHand) leftHand.update(state);
       else hud.tray(state, (id) => String(id));
+      markDirty();
     },
     onTrayEnter: (id) => {
       tapePhysics?.take(id);
@@ -762,6 +959,11 @@ export function bootGame(options: ShellOptions): Shell {
     document.addEventListener('pointerlockchange', onPointerLockChange);
   }
 
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') writeNow();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+
   const onResize = (): void => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -778,6 +980,11 @@ export function bootGame(options: ShellOptions): Shell {
         return;
       }
       tapePhysics = physics;
+      // The tray is restored here rather than earlier: a tray tape is taken out
+      // of the world, so the bodies have to exist first.
+      for (const id of options.save?.run.tray ?? []) {
+        if (id !== null) interaction.trayLoad(id);
+      }
     })
     .catch((error: unknown) => {
       for (const tape of board.tapes) syncInstance(tape.id);
@@ -800,10 +1007,12 @@ export function bootGame(options: ShellOptions): Shell {
       (at.y - camera.position.y) ** 2 + (at.z - camera.position.z) ** 2;
     const strength = Math.min(1, 0.84 * (force / 0.24) ** 0.62);
     sfx.play(sound, strength / (1 + 0.12 * distanceSquared), strength);
+    armSettleSave();
   };
   const timer = new THREE.Timer();
   timer.connect(document);
   renderer.setAnimationLoop((frameTime) => {
+    playSeconds += Math.min(frameTime, MAX_STEP_MS) / 1000;
     timer.update(frameTime);
     const now = performance.now();
     const dt = Math.min(timer.getDelta() * 1000, MAX_STEP_MS);
@@ -995,6 +1204,9 @@ export function bootGame(options: ShellOptions): Shell {
       renderer.setAnimationLoop(null);
       timer.dispose();
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (saveTimer !== null) clearTimeout(saveTimer);
+      if (settleTimer !== null) clearTimeout(settleTimer);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove);
@@ -1038,6 +1250,10 @@ export function bootGame(options: ShellOptions): Shell {
     ]),
     setCamera,
     colliders: () => walker.colliders().length,
+    save: {
+      loaded: () => Boolean(options.save),
+      rejected: () => options.saveRejected ?? null,
+    },
     game: {
       fileTape: (id, row, slot) => model.file(id, row, slot).ok,
       unfileTape: (id) => model.unfile(id).ok,

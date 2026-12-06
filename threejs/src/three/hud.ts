@@ -19,6 +19,13 @@ export interface Hud {
   hint(text: string | null): void;
   hintText(): string | null;
   /**
+   * A line that stays up until it is replaced: the save's notice (R15). null
+   * clears it. It is not the hint, which times out, because a rejected save is
+   * something he has to be told once and be able to read.
+   */
+  notice(text: string | null): void;
+  noticeText(): string | null;
+  /**
    * Show a milestone banner. Each kind carries its own class, so a test can
    * tell a row from a combo from a cabinet from the job without reading colour.
    */
@@ -75,7 +82,10 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
   hintEl.style.cssText = 'margin-top:6px;text-align:center;min-height:16px;';
 
   trayEl.append(headerEl, ...slotEls);
-  root.append(trayEl, hintEl);
+  const noticeEl = document.createElement('div');
+  noticeEl.className = 'notice';
+  noticeEl.style.cssText = 'margin-top:6px;text-align:center;font-weight:600;color:#8a3b2e;';
+  root.append(trayEl, hintEl, noticeEl);
   container.appendChild(root);
 
   let hintTimer: number | null = null;
@@ -121,6 +131,10 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
       }, hintMs);
     },
     hintText: () => text,
+    notice: (value) => {
+      noticeEl.textContent = value ?? '';
+    },
+    noticeText: () => (noticeEl.textContent === '' ? null : noticeEl.textContent),
     milestone: (kind) => {
       if (bannerTimer !== null) clearTimeout(bannerTimer);
       bannerText = MILESTONE_TEXT[kind];
