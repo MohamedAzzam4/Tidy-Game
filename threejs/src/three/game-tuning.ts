@@ -51,7 +51,8 @@ export interface TuningHooks {
 export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {}) {
   // The settings live in the save now (T4.1b): the panel is a view of this
   // object, and the shell persists it. The old `sessionStorage`/`localStorage`
-  // keys are not read and not migrated.
+  // keys are read once by the shell (T4.2a, `readLegacySettings`) and arrive
+  // here as `hooks.settings`, so the panel itself never touches storage.
   const settings: SavedSettings = {
     ...defaultSettings(),
     ...(hooks.settings ?? {}),

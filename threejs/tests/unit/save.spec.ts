@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  LEGACY_SENSITIVITY_KEY,
+  LEGACY_VOLUME_PREFIX,
   REJECTED_KEY,
   SAVE_KEY,
   SAVE_VERSION,
   bootOptionsFrom,
   capacityFor,
+  defaultSettings,
   emptyRun,
   freshSave,
   loadFrom,
   parseSave,
+  readLegacySettings,
   recordOnly,
+  removeLegacySettings,
   validateSave,
   writeSaveTo,
   type SaveFile,
@@ -349,5 +354,79 @@ describe('what boot needs from a save (R13)', () => {
     const raw = JSON.stringify({ ...save, version: SAVE_VERSION + 1 });
     const parsed = parseSave(raw, CONTEXT);
     expect(parsed.ok).toBe(false);
+  });
+});
+
+describe('the settings the pre-save build left behind (T4.2a)', () => {
+  const storages = () => ({ local: fakeStorage(), session: fakeStorage() });
+
+  it('reads the sensitivity key and the mixer keys into the settings block', () => {
+    const store = storages();
+    store.local.setItem(LEGACY_SENSITIVITY_KEY, '180');
+    store.session.setItem(LEGACY_VOLUME_PREFIX + 'master', '80');
+    store.session.setItem(LEGACY_VOLUME_PREFIX + 'tape-pickup', '0');
+    const settings = defaultSettings();
+    const legacy = readLegacySettings(store, settings);
+    expect(settings.sensitivity).toBe(1.8);
+    expect(settings.volumes.master).toBe(0.8);
+    expect(settings.volumes['tape-pickup']).toBe(0);
+    expect(settings.volumes['tape-clack']).toBe(1);
+    expect(legacy.fields).toEqual(['sensitivity', 'volumes.master', 'volumes.tape-pickup']);
+    expect(legacy.keys).toEqual([
+      LEGACY_SENSITIVITY_KEY,
+      LEGACY_VOLUME_PREFIX + 'master',
+      LEGACY_VOLUME_PREFIX + 'tape-pickup',
+    ]);
+  });
+
+  it('changes nothing and asks for nothing when the keys are gone', () => {
+    const settings = defaultSettings();
+    const before = JSON.stringify(settings);
+    const legacy = readLegacySettings(storages(), settings);
+    expect(legacy).toEqual({ fields: [], keys: [] });
+    expect(JSON.stringify(settings)).toBe(before);
+  });
+
+  it('clamps a value outside the old range and skips one that is not a number', () => {
+    const store = storages();
+    store.local.setItem(LEGACY_SENSITIVITY_KEY, '900');
+    store.session.setItem(LEGACY_VOLUME_PREFIX + 'master', '-20');
+    store.session.setItem(LEGACY_VOLUME_PREFIX + 'tape-impact', 'loud');
+    const settings = defaultSettings();
+    const legacy = readLegacySettings(store, settings);
+    expect(settings.sensitivity).toBe(2.5);
+    expect(settings.volumes.master).toBe(0);
+    expect(settings.volumes['tape-impact']).toBe(1);
+    expect(legacy.fields).toEqual(['sensitivity', 'volumes.master']);
+  });
+
+  it('keeps the old keys until it is told to delete them, and then only those', () => {
+    const store = storages();
+    store.local.setItem(LEGACY_SENSITIVITY_KEY, '120');
+    store.session.setItem(LEGACY_VOLUME_PREFIX + 'master', '70');
+    store.session.setItem('tidy-tapes-volume/retired-channel', '40');
+    const legacy = readLegacySettings(store, defaultSettings());
+    expect(store.local.getItem(LEGACY_SENSITIVITY_KEY)).toBe('120');
+    expect(store.session.getItem(LEGACY_VOLUME_PREFIX + 'master')).toBe('70');
+    removeLegacySettings(store, legacy.keys);
+    expect(store.local.getItem(LEGACY_SENSITIVITY_KEY)).toBeNull();
+    expect(store.session.getItem(LEGACY_VOLUME_PREFIX + 'master')).toBeNull();
+    expect(store.session.getItem('tidy-tapes-volume/retired-channel')).toBe('40');
+  });
+
+  it('reports a failed write instead of throwing, so the keys are not deleted', () => {
+    const full: SaveStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => undefined,
+    };
+    expect(writeSaveTo(full, makeSave())).toBe(false);
+    const store = storages();
+    store.local.setItem(LEGACY_SENSITIVITY_KEY, '120');
+    const legacy = readLegacySettings(store, defaultSettings());
+    if (writeSaveTo(full, makeSave())) removeLegacySettings(store, legacy.keys);
+    expect(store.local.getItem(LEGACY_SENSITIVITY_KEY)).toBe('120');
   });
 });

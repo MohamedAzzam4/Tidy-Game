@@ -499,8 +499,91 @@ export const loadFrom = (storage: SaveStorage, context: SaveContext): LoadOutcom
   return { status: 'rejected', problems: parsed.problems };
 };
 
-export const writeSaveTo = (storage: Pick<Storage, 'setItem'>, save: SaveFile): void => {
-  storage.setItem(SAVE_KEY, JSON.stringify(save));
+export const writeSaveTo = (storage: Pick<Storage, 'setItem'>, save: SaveFile): boolean => {
+  try {
+    storage.setItem(SAVE_KEY, JSON.stringify(save));
+    return true;
+  } catch {
+    // A full or blocked storage must not take the room down with it. The
+    // caller decides what a failed write means; the migration below uses it to
+    // keep the old keys until a save that carries them has landed.
+    return false;
+  }
+};
+
+// --- The settings the pre-save build left behind (T4.2a) ---------------------
+//
+// Before T4.1b the panel kept its own state in the browser: the mouse
+// sensitivity in `localStorage` and the five mixer sliders in `sessionStorage`
+// (`three/game-tuning.ts` at b9ee10d:75-89). The keys are gone from the code
+// now, but a player who set them there still has them, and losing his levels to
+// a key move would be a bug he can see. They are read once, folded into the
+// settings block, and deleted only after the save that carries them is written.
+
+export const LEGACY_SENSITIVITY_KEY = 'tidy-tapes/mouse-sensitivity';
+export const LEGACY_VOLUME_PREFIX = 'tidy-tapes-volume/';
+/** The old sliders' ranges, in percent, as the panel declared them. */
+export const LEGACY_SENSITIVITY_PERCENT = { min: 25, max: 250 } as const;
+export const LEGACY_VOLUME_PERCENT = { min: 0, max: 150 } as const;
+
+export interface LegacyStorages {
+  /** `localStorage`, where the sensitivity key lived. */
+  local: SaveStorage;
+  /** `sessionStorage`, where the five mixer sliders lived. */
+  session: SaveStorage;
+}
+
+export interface LegacySettings {
+  /** Which fields the old keys supplied, in the order they were read. */
+  fields: string[];
+  /** The old keys that are now safe to delete, one per field. */
+  keys: string[];
+}
+
+/**
+ * One old slider value, as a 0-1.5 level. A missing key is null, and a value
+ * that is not a number is null too: a corrupt key must not stop the others from
+ * migrating. Out-of-range values are clamped rather than dropped, because the
+ * only way to get one is a slider that used to exist.
+ */
+const legacyLevel = (raw: string | null, range: { min: number; max: number }): number | null => {
+  if (raw === null) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return null;
+  return Math.min(range.max, Math.max(range.min, value)) / 100;
+};
+
+/**
+ * Read the old keys into `settings`, in place. Nothing is deleted here: the
+ * caller deletes `keys` after the save carrying these values has been written,
+ * so a failed write cannot cost the player the levels it was meant to keep.
+ */
+export const readLegacySettings = (storages: LegacyStorages, settings: SavedSettings): LegacySettings => {
+  const fields: string[] = [];
+  const keys: string[] = [];
+  const sensitivity = legacyLevel(storages.local.getItem(LEGACY_SENSITIVITY_KEY), LEGACY_SENSITIVITY_PERCENT);
+  if (sensitivity !== null) {
+    settings.sensitivity = sensitivity;
+    fields.push('sensitivity');
+    keys.push(LEGACY_SENSITIVITY_KEY);
+  }
+  for (const channel of SOUND_CHANNELS) {
+    const key = LEGACY_VOLUME_PREFIX + channel;
+    const level = legacyLevel(storages.session.getItem(key), LEGACY_VOLUME_PERCENT);
+    if (level === null) continue;
+    settings.volumes[channel] = level;
+    fields.push(`volumes.${channel}`);
+    keys.push(key);
+  }
+  return { fields, keys };
+};
+
+/** Delete the old keys. Only call this once the save that carries them is written. */
+export const removeLegacySettings = (storages: LegacyStorages, keys: readonly string[]): void => {
+  for (const key of keys) {
+    if (key === LEGACY_SENSITIVITY_KEY) storages.local.removeItem(key);
+    else storages.session.removeItem(key);
+  }
 };
 
 /** What `bootGame` needs from the file: the board it rebuilds, and the tray. */

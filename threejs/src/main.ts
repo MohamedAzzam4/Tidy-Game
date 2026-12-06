@@ -128,5 +128,8 @@ if (params.has('probe')) {
     save,
     saveRejected: outcome.status === 'rejected' ? outcome.problems : null,
     storage: window.localStorage,
+    // T4.2a: the mixer sliders the pre-save build kept here are read once, on
+    // this boot, and removed once the save that carries them has been written.
+    legacySession: window.sessionStorage,
   });
 }

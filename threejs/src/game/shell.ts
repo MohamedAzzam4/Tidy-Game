@@ -50,10 +50,14 @@ import {
   defaultSettings,
   emptyActs,
   emptyRecord,
+  readLegacySettings,
   recordOnly,
+  removeLegacySettings,
   writeSaveTo,
   type SaveFile,
+  type SaveStorage,
   type SavedPose,
+  type SavedSettings,
 } from './save';
 
 /**
@@ -87,7 +91,13 @@ export interface ShellOptions {
   /** Why the last save was rejected, if it was: shown once as a notice (R15). */
   saveRejected?: string[] | null;
   /** Where the save is written. Absent means this page does not persist. */
-  storage?: Pick<Storage, 'setItem'>;
+  storage?: SaveStorage;
+  /**
+   * T4.2a: where the pre-save build kept its five mixer sliders. The sensitivity
+   * key lived in `storage` (localStorage) and is read from there. Absent means
+   * there is nothing to migrate.
+   */
+  legacySession?: SaveStorage;
 }
 
 export interface Shell {
@@ -352,6 +362,22 @@ export function bootGame(options: ShellOptions): Shell {
   let playSeconds = options.save?.run.playSeconds ?? 0;
   const record = options.save?.record ?? emptyRecord();
 
+  // T4.2a: the settings block, and the one-time read of the keys the pre-save
+  // build left behind. The values are folded in here, before the panel is built
+  // from them, and the old keys are deleted only after a save carrying them has
+  // been written (`clearLegacy`), so a failed write costs the player nothing.
+  const savedSettings = options.save?.settings ?? defaultSettings();
+  const settings: SavedSettings = { ...savedSettings, volumes: { ...savedSettings.volumes } };
+  const legacyStorages: { local: SaveStorage; session: SaveStorage } | null =
+    options.storage && options.legacySession ? { local: options.storage, session: options.legacySession } : null;
+  const legacy = legacyStorages ? readLegacySettings(legacyStorages, settings) : null;
+  let legacyCleared = legacy === null || legacy.keys.length === 0;
+  const clearLegacy = (): void => {
+    if (legacyCleared || !legacyStorages || !legacy) return;
+    removeLegacySettings(legacyStorages, legacy.keys);
+    legacyCleared = true;
+  };
+
   const snapshot = (): SaveFile => {
     const tapes = board.tapes.map((tape) => {
       const view = model.tape(tape.id);
@@ -390,7 +416,7 @@ export function bootGame(options: ShellOptions): Shell {
         milestones: model.milestoneIds(),
       },
       record,
-      settings: tuning?.settings() ?? options.save?.settings ?? defaultSettings(),
+      settings: tuning?.settings() ?? settings,
     };
   };
 
@@ -400,7 +426,7 @@ export function bootGame(options: ShellOptions): Shell {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    writeSaveTo(options.storage, snapshot());
+    if (writeSaveTo(options.storage, snapshot())) clearLegacy();
   };
 
   /**
@@ -449,13 +475,13 @@ export function bootGame(options: ShellOptions): Shell {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    if (options.storage) writeSaveTo(options.storage, recordOnly(snapshot()));
+    if (options.storage && writeSaveTo(options.storage, recordOnly(snapshot()))) clearLegacy();
     location.reload();
   };
 
   const tuning = playerControls
     ? installGameTuning(options.container, {
-      settings: options.save?.settings,
+      settings,
       onChange: () => markDirty(),
       onNewGame: newGame,
       flush: () => writeNow(),
