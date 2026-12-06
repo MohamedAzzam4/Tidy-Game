@@ -320,6 +320,19 @@ and it does not go to the corner return spot.
 - **The flight**: 0.7 s eased from the mat to `REPAIR_OUT`, then the stack's own
   per-layer settle. It is the only tape motion the milestone performs without
   him, and it is the one he asked for.
+- **The floor, for every tape** (user, 06:17). Any tape left anywhere on the
+  floor falls and stays where it lands - a general rule, not a damaged-tape
+  exception, and the model keeps the pose it is given through `setLoosePose`.
+  The floor is therefore a drop surface across the whole room, not the bench's
+  cream pad and not the desk alone: `dropTarget()` (`interaction.ts:416-425`)
+  gains a floor test beside `overDesk` (`:399-406`); a `'floor'` drop kind
+  replaces the `'return'` outcome for a release aimed at the floor; and
+  `endDrag` (`interaction.ts:486`) writes the landing pose instead of keeping
+  the tape in his hand. **Boundary, declared here as D2:** the 2026-12-05 rule
+  that "a click that lands on nothing does not drop the tape" still holds for a
+  release that hits no surface at all - a wall, a window, the ceiling - because
+  the floor now counts as a surface. If he meant every release anywhere to land,
+  that is one more branch, and it is stated rather than assumed.
 
 ### 3.6 Defect marks: replace the placeholder, do not add a pool
 
@@ -471,8 +484,8 @@ surfaces no indicator beyond the visible marks the look gate already covers.
 - `spec.md` states the blocked rule in six places: `:142` (the sorting story),
   `:290` (US2 acceptance), `:318-320` (US4 tray acceptance), `:383-384` (FR-4),
   `:467` (the input matrix's drop row) and `:957` (the OQ-3 answer note). They
-  are rewritten **when the completion answer lands**, in the same commit as the
-  code, because a spec that states half a rule is worse than one that still
+  are rewritten **in the same commit as the code**, with the two assertions and
+  J-defect, because a spec that states half a rule is worse than one that still
   states the old rule and is listed here as owed.
 - `plan.md:312` (the file-inventory row) repeats the blocked rule and is
   rewritten with them.
@@ -483,8 +496,15 @@ board's `progress` and the row's `complete` follow whichever reading he picks; a
 misfiled damaged tape is still a silent misfile; a repaired tape behaves exactly
 like a sound one; and `resync()` leaves the seated damaged tape where it is.
 
-**Not written here:** the completion rule. §6 holds it open with the two
-readings and the exact expression each one produces.
+**The completion rule is known (06:17, reading (i)) and is written in §6:** a
+row holding a damaged tape never completes while it holds one, so the predicate
+at `model.ts:217` gains the soundness conjunct while `correct` keeps counting a
+correctly placed damaged tape.
+
+**How the documents move, so none of them drifts:** the six `spec.md` passages,
+`model.spec.ts:157`, `model.spec.ts:365` and J-defect (`journey.spec.ts:224`)
+change **in one commit, with the code**, and that commit's message names all
+nine.
 
 **Sequencing.** T3.1 already owns the defect rule, so the change lands in T3.1,
 but it is a change to M2's shipped behaviour and it is named as such in
@@ -540,9 +560,10 @@ cited, not restated; new ones are marked.
 
 ## 6. Open questions - not filled by inference
 
-- **Q1 (asked, still open): the floor.** Anywhere in the room, or the return
-  spot only? The drop target is written as a predicate so either answer is a
-  value, not a rewrite.
+- **Q1 - answered 06:17: the whole floor.** Any tape left anywhere on the floor
+  falls and stays where it lands. It is a general rule for every tape, not a
+  damaged-tape exception, so the drop surface is the whole floor and the model
+  keeps the pose it is given. Section 3.5 carries it.
 
 **Answered by the user, 06:09, and now the normative flow:**
 
@@ -571,26 +592,20 @@ cited, not restated; new ones are marked.
   there - and the controller arrives in a later milestone, with the reach test
   unchanged because it goes through `playerPosition()`.
 
-**The completion rule (asked 06:15, answer pending, not guessed).** His rule is
-that a damaged tape in a group does not earn that group's completion. Two
-readings fit his words, and the plan does not pick:
+**The completion rule - answered 06:17, reading (i).** A group holding a
+damaged tape **never completes while it holds one**: no completion sound, no
+progress advance. The expression, at `model.ts:217`:
 
-- **(i) The row never completes while it holds a damaged tape.**
-  `complete = filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW && every
-  seated tape is sound`. The damaged tape still counts in `correct` (it is
-  correctly placed), so progress moves; the ripple, the sound and the milestone
-  do not fire. Expression: one extra conjunct at `model.ts:217`.
-- **(ii) The row completes but the damaged tape does not count.**
-  `complete = filled === SLOTS_PER_ROW && every seated tape's group matches`,
-  while `correct` keeps excluding the damaged tape, so the row's tally reads 7/8
-  and progress stays one short. Expression: `correct` unchanged at `:207` and
-  `:267`, and `complete` at `:217` replaces the `correct === SLOTS_PER_ROW` term
-  with the group test.
+```
+complete = filled === SLOTS_PER_ROW
+        && correct === SLOTS_PER_ROW
+        && every seated tape is sound
+```
 
-They differ in two visible places: whether the row ripple and its sound fire,
-and whether the HUD's correct count includes a damaged tape. Nothing else in M3
-depends on which - the bench, the conveyor, the tools and the way back are
-identical. The answer changes one predicate and two assertions.
+`correct` keeps counting a correctly placed damaged tape (`model.ts:207`,
+`:267` unchanged), so the row's tally can read 8/8 while the row is not
+complete; the ripple, the row-complete sound and the milestone do not fire. The
+(ii) reading is dropped. It is one predicate and two assertions.
 
 **Two things checked in the spec rather than asked again:**
 
@@ -634,6 +649,9 @@ T-STICKER, T-PAINT, T-REPAIRED); this milestone adds no parallel set. What is
 - the conveyor: one tape on the mat at a time, a finished tape at
   `REPAIR_OUT`, the second finished tape resting on the first, and the stack
   unchanged by `resync()`;
+- the floor: a tape released over the floor at three places in the room lands
+  and stays (and survives `resync()`), while a release that hits no surface at
+  all still keeps the tape in his hand (D2);
 - the zoom: fov 34 while standing at the bench, back to the preset value when
   he walks out, and the camera position identical throughout;
 - the machine gates at exact angles, distances and stroke counts;
@@ -706,7 +724,8 @@ constant if an exact mix is wanted later.
 | 23 | §4: chain broken; T3.4 and T3.5 in either order |
 | 24 | §3.7: functions, not an interface; no `dtMs` |
 | 25 | §8: departures table with authorities; the celebration cut to one line in §6 |
-| R1 | **Rule change, 06:15:** a damaged tape files like any other and does not earn its group's completion. Sized in §3.11 - 7 code sites, 2 unit assertions, J-defect, 2 test-plan rows, 6 spec passages, 1 plan row - and the completion predicate is held open in §6 with both readings. |
+| R1 | **Rule change, 06:15:** a damaged tape files like any other and does not earn its group's completion. Sized in §3.11 - 7 code sites, 2 unit assertions, J-defect, 2 test-plan rows, 6 spec passages, 1 plan row. The completion rule is answered (06:17) as reading (i) and written in §6. |
+| Q1 | Answered 06:17: the whole floor, for every tape, and the model keeps what it is given (§3.5). The boundary between "aimed at the floor" and "hit nothing" is declared as D2. |
 | Q4 | **Blocker found while applying the 25, answered 06:10:** no player controller existed; the user chose to build it properly. T3.1b is unconditional, with the four §8.1 constants plus the three it did not carry, and collision and feel as the deliverable. |
 | Q2 | Answered 06:09 as sequential: left-in queue, one at a time, finished tapes accumulate right. Section 3.3 rewritten as the conveyor. |
 | Q3 | Answered 06:09 as none of the three offered options: onto the bench, on the right, stacked. Section 3.5 rewritten; the return spot is no longer a destination. |

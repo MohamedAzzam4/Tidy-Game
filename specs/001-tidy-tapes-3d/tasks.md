@@ -389,10 +389,12 @@ allowlist; it does not restate the design.
   completion. That removes `blocked-defect` and touches seven code sites,
   breaks two unit assertions and J-defect, and rewrites two `test-plan.md` rows
   and six `spec.md` passages - all enumerated in `plan-m3.md` section 3.11. The
-  completion predicate itself is **not written until the user answers** whether
-  a row holding a damaged tape never completes or completes without counting it
-  (`plan-m3.md` section 6); the spec and test-plan passages are rewritten in the
-  same commit as the code, not before.
+  completion rule is answered (06:17, reading (i)): a row holding a damaged tape
+  never completes while it holds one - no completion sound, no progress advance -
+  so the row predicate at `model.ts:217` gains the soundness conjunct while
+  `correct` keeps counting a correctly placed damaged tape. The spec passages,
+  the two unit assertions and J-defect move in one commit with the code, and its
+  message names all nine.
 - **Verify**: T-DEFECT rewritten for the new rule - a damaged tape of each of
   the three types seats in its own row and `ok` is true, a misfiled damaged tape
   is still a silent misfile, and the row's `complete` and `progress` follow the
@@ -472,7 +474,13 @@ allowlist; it does not restate the design.
   drag moves only the instance matrix, so today any `resync()` puts a moved
   tape back at its generated scatter position (`game/shell.ts:345-347`). Then:
   pick up a damaged tape from the pile or from a row (which unfiles it), carry
-  it, drop it on the floor or put it on the mat. The floor keeps what is dropped
+  it, drop it anywhere on the floor or put it on the mat. The floor is a drop
+  surface across the whole room for every tape (user, 06:17): a tape released
+  over the floor falls and stays where it lands, and `endDrag` writes the
+  landing pose with `setLoosePose` instead of keeping it in his hand. A release
+  that hits no surface at all - a wall, a window, the ceiling - still keeps the
+  tape in his hand (the 2026-12-05 rule); that boundary is D2 in `plan-m3.md`
+  section 3.5. The floor keeps what is dropped
   on it. A tape on the mat transits 0.25 s to the repair pose and is not
   pickable while it sits there; the tape in his hand is `held` and the tape on
   the mat is `repair`, both states the spec already declares (`spec.md:362`).
