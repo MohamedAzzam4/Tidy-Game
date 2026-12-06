@@ -23,10 +23,17 @@ describe('T-LIGHT rig', () => {
     expect(rig.lamp.color.getHexString()).toBe('ffd9a0');
     expect(rig.lamp.intensity).toBeCloseTo(0.6, 5);
     expect(rig.lamp.angle).toBeCloseTo(0.55, 5);
-    // The shadow camera has to be tight: at near 0.05 / far 3.0 the map returned
-    // shadow everywhere and the lamp contributed nothing to the frame.
+    // The shadow camera has to be tight: at near 0.05 the map returned shadow
+    // everywhere and the lamp contributed nothing to the frame, and at near
+    // 0.15 the pool appears.
     expect(rig.lamp.shadow.camera.near).toBeCloseTo(0.15, 5);
     expect(rig.lamp.shadow.camera.far).toBeCloseTo(1.2, 5);
+    // `distance` must stay 0, and this assertion is the one that makes the far
+    // claim above true: `SpotLightShadow.updateMatrices` sets
+    // `camera.far = light.distance || camera.far`, so any non-zero distance
+    // replaces the far plane at render time and the line above would certify a
+    // number the renderer throws away.
+    expect(rig.lamp.distance).toBe(0);
   });
 
   it('locks the sun to the approved constants', () => {

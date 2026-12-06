@@ -136,6 +136,17 @@ export function bootGame(options: ShellOptions): Shell {
   const tapes = pools.shell;
   scene.add(pools.group);
 
+  // Shadows are computed, not painted (user's decision 3, 2026-12-06). The room
+  // receives the sun and the lamp's cone; the tapes both cast and receive, so a
+  // stack shades the desk it stands on and the tapes under it.
+  room.group.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (mesh.isMesh) mesh.receiveShadow = true;
+  });
+  pools.shell.castShadow = true;
+  pools.shell.receiveShadow = true;
+  pools.label.receiveShadow = true;
+
   /** Write every instance from the model's board. The pool is a view. */
   const syncInstance = (id: number): void => {
     const tape = model.tape(id);

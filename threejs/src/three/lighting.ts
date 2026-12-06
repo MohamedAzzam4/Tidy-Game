@@ -136,7 +136,12 @@ export function createLightingRig(scene: THREE.Scene): LightingRig {
    * 0.15 / far 1.2 the pool appears. A lamp 0.37 m above its desk needs no more
    * than that.
    */
-  const lamp = new THREE.SpotLight('#ffd9a0', 0.6, 3.0, 0.55, 0.5, 2);
+  // `distance` 0 on purpose: three's `SpotLightShadow.updateMatrices` sets
+  // `camera.far = light.distance || camera.far`, so a non-zero distance
+  // silently overwrites whatever far plane is configured here. With 3.0 the
+  // far plane was 3.0 and the 1.2 below was never in effect - a pinned number
+  // the renderer discarded. Zero hands the far plane back to the camera.
+  const lamp = new THREE.SpotLight('#ffd9a0', 0.6, 0, 0.55, 0.5, 2);
   lamp.position.set(-2.765, 1.19, -1.9);
   lamp.target.position.set(-2.765, 0.82, -1.9);
   lamp.castShadow = true;
