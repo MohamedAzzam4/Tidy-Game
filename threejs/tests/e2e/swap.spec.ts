@@ -26,7 +26,7 @@ import { test, expect } from '@playwright/test';
 type Shell = {
   ready: boolean;
   setCamera: (name: string) => void;
-  project: (x: number, y: number, z: number) => [number, number];
+  project: (x: number, y: number, z: number) => [number, number] | null;
   slotPoint: (row: number, slot: number) => [number, number, number] | null;
   tapeMatrix: (id: number) => number[];
   tray: () => { slots: Array<number | null> };
@@ -144,6 +144,7 @@ test('T-SWAP: two tapes swap rows through the tray on a full board', async ({ pa
         const point = shell.slotPoint(R, 1);
         if (!point) continue;
         const ndc = shell.project(...point);
+        if (!ndc) continue;
         if (Math.abs(ndc[0]) > 0.86 || Math.abs(ndc[1]) > 0.86) continue;
         const started = shell.trayDragOut(1, ndc[0], ndc[1]);
         if (!started) continue;
@@ -174,6 +175,7 @@ test('T-SWAP: two tapes swap rows through the tray on a full board', async ({ pa
         const point = shell.slotPoint(S, 0);
         if (!point) continue;
         const ndc = shell.project(...point);
+        if (!ndc) continue;
         if (Math.abs(ndc[0]) > 0.86 || Math.abs(ndc[1]) > 0.86) continue;
         const started = shell.trayDragOut(0, ndc[0], ndc[1]);
         if (!started) continue;

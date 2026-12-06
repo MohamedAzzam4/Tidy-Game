@@ -27,7 +27,7 @@ type Probe = {
   cancelDrag: () => void;
   drag: () => Drag;
   tapeMatrix: (index: number) => number[];
-  project: (x: number, y: number, z: number) => [number, number];
+  project: (x: number, y: number, z: number) => [number, number] | null;
   rows: () => Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
   slotPoint: (row: number, slot: number) => Vec3 | null;
   input: () => { mode: string; pointerLocked: boolean; lockRefused: boolean; panelsOpen: number; held: number | null };
@@ -49,6 +49,7 @@ const grabShelved = async (page: import('@playwright/test').Page) =>
       const point = probe.slotPoint(row.index, 4);
       if (!point) continue;
       const ndc = probe.project(...point);
+      if (!ndc) continue;
       if (Math.abs(ndc[0]) > 0.8 || Math.abs(ndc[1]) > 0.8) continue;
       const id = probe.hoverAt(ndc[0], ndc[1]);
       if (id !== row.index * 8 + 4) continue;

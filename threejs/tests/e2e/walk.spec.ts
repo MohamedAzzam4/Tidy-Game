@@ -34,7 +34,7 @@ type Shell = {
   updateDrag: (x: number, y: number) => void;
   endDrag: () => { kind: string; row?: number; slot?: number } | null;
   cancelDrag: () => void;
-  project: (x: number, y: number, z: number) => [number, number];
+  project: (x: number, y: number, z: number) => [number, number] | null;
   tapeWorld: (id: number) => [number, number, number] | null;
   slotPoint: (row: number, slot: number) => [number, number, number] | null;
   freeSlots: (row: number) => number[];
@@ -152,6 +152,7 @@ test('T-WALK: the player owns the camera, walks to the shelves, files at arm\'s 
       const world = shell.tapeWorld(tape.id);
       if (!world) { why.push('noworld'); continue; }
       const screen = shell.project(world[0], world[1], world[2]);
+      if (!screen) continue;
       if (Math.abs(screen[0]) > 0.85 || Math.abs(screen[1]) > 0.85) { why.push(`offscreen ${tape.id}`); continue; }
       const px = (screen[0] * 0.5 + 0.5) * window.innerWidth;
       const py = (-screen[1] * 0.5 + 0.5) * window.innerHeight;
@@ -170,6 +171,7 @@ test('T-WALK: the player owns the camera, walks to the shelves, files at arm\'s 
       const slotWorld = shell.slotPoint(view.row, target);
       if (!slotWorld) continue;
       const to = shell.project(slotWorld[0], slotWorld[1], slotWorld[2]);
+      if (!to) continue;
       const started = shell.beginDrag(px, py);
       if (!started) {
         shell.cancelDrag();

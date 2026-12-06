@@ -41,7 +41,7 @@ type Probe = {
   drag: () => Drag;
   tapeMatrix: (index: number) => number[];
   rayAt: (x: number, y: number) => { origin: Vec3; direction: Vec3 };
-  project: (x: number, y: number, z: number) => [number, number];
+  project: (x: number, y: number, z: number) => [number, number] | null;
   rows: () => Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
   slotPoint: (row: number, slot: number) => Vec3 | null;
   toNdc: (clientX: number, clientY: number) => [number, number];
@@ -206,7 +206,9 @@ test('T-SNAP: a drop inside a row channel seats exactly one slot, with the tuck'
       const to = probe.slotPoint(row.index, 5);
       if (!from || !to) continue;
       const a = probe.project(...from);
+      if (!a) continue;
       const b = probe.project(...to);
+      if (!b) continue;
       if (Math.abs(a[0]) > 0.8 || Math.abs(a[1]) > 0.8 || Math.abs(b[0]) > 0.8 || Math.abs(b[1]) > 0.8) continue;
       if (probe.hoverAt(a[0], a[1]) !== row.index * 8 + 3) continue;
       return { row: row.index, from, to, a, b };

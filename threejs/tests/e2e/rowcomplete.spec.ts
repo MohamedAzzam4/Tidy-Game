@@ -17,7 +17,7 @@ type Shell = {
   updateDrag: (x: number, y: number) => void;
   endDrag: () => { kind: string; row?: number; slot?: number } | null;
   drag: () => { phase: string; sounds: string[] };
-  project: (x: number, y: number, z: number) => [number, number];
+  project: (x: number, y: number, z: number) => [number, number] | null;
   tapeWorld: (id: number) => [number, number, number] | null;
   slotPoint: (row: number, slot: number) => [number, number, number] | null;
   tapeMatrix: (id: number) => number[];
@@ -87,6 +87,7 @@ test('T-ROWCOMPLETE: completing a row ripples it once and shows the row banner',
         const target = shell.slotPoint(row.index, slot);
         if (!target) continue;
         const to = shell.project(...target);
+        if (!to) continue;
         if (!onScreen(to)) continue;
         const loaded = shell.trayLoad(loose[0].id);
         if (loaded !== 'loaded') continue;

@@ -114,7 +114,7 @@ export interface ProbeHandle {
   /** The aim ray at a pointer position, for independent geometry checks. */
   rayAt(x: number, y: number): { origin: [number, number, number]; direction: [number, number, number] };
   /** World point to NDC, so a test can aim at a slot without guessing pixels. */
-  project(x: number, y: number, z: number): [number, number];
+  project(x: number, y: number, z: number): [number, number] | null;
   /** The layout's rows, so a test can pick a visible one instead of guessing. */
   rows(): Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
   /** A slot's world centre. */
@@ -1243,8 +1243,15 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     },
     project: (x: number, y: number, z: number) => {
       camera.updateMatrixWorld(true);
-      const point = new THREE.Vector3(x, y, z).project(camera);
-      return [point.x, point.y];
+      const point = new THREE.Vector3(x, y, z);
+      // A point behind the camera projects to a mirrored NDC that reads as on
+      // screen. Return null instead, so no caller can aim at a projection the
+      // camera cannot see (2026-12-06: this cost three failing e2e tests and a
+      // wrong diagnosis).
+      const view = point.clone().applyMatrix4(camera.matrixWorldInverse);
+      if (!(view.z < -camera.near)) return null;
+      const ndc = point.project(camera);
+      return [ndc.x, ndc.y];
     },
     rows: () => ROWS.map((row) => ({ index: row.index, wall: row.wall, x: row.x, y: row.y, z0: row.z0 })),
     slotPoint: (row: number, slot: number) => {

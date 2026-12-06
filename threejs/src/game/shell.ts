@@ -72,7 +72,7 @@ export interface Shell {
   endDrag(): DropResult | null;
   cancelDrag(): void;
   hoverAt(x: number, y: number): number | null;
-  project(x: number, y: number, z: number): [number, number];
+  project(x: number, y: number, z: number): [number, number] | null;
   rows(): Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
   slotPoint(row: number, slot: number): [number, number, number] | null;
   freeSlots(row: number): number[];
@@ -515,8 +515,15 @@ export function bootGame(options: ShellOptions): Shell {
     },
     project: (x, y, z) => {
       camera.updateMatrixWorld(true);
-      const point = new THREE.Vector3(x, y, z).project(camera);
-      return [point.x, point.y];
+      const point = new THREE.Vector3(x, y, z);
+      // A point behind the camera projects to a mirrored NDC that reads as on
+      // screen. Return null instead, so no caller can aim at a projection the
+      // camera cannot see (2026-12-06: this cost three failing e2e tests and a
+      // wrong diagnosis).
+      const view = point.clone().applyMatrix4(camera.matrixWorldInverse);
+      if (!(view.z < -camera.near)) return null;
+      const ndc = point.project(camera);
+      return [ndc.x, ndc.y];
     },
     rows: () => ROWS.map((row) => ({ index: row.index, wall: row.wall, x: row.x, y: row.y, z0: row.z0 })),
     slotPoint: (row, slot) => {

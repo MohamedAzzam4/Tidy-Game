@@ -19,7 +19,7 @@ type Probe = {
   setCamera(name: string): void;
   rows(): Array<{ index: number; wall: string; x: number; y: number; z0: number }>;
   slotPoint(row: number, slot: number): [number, number, number] | null;
-  project(x: number, y: number, z: number): [number, number];
+  project(x: number, y: number, z: number): [number, number] | null;
   hoverAt(x: number, y: number): number | null;
   beginDrag(x: number, y: number): boolean;
   updateDrag(x: number, y: number): void;
@@ -104,6 +104,7 @@ test('J-a: take a tape off the shelf and put it back in the same slot', async ({
     if (!where) return null;
     const world = probe.slotPoint(where.row, where.slot)!;
     const ndc = probe.project(world[0], world[1], world[2]);
+    if (!ndc) throw new Error('the slot is behind the camera');
     const began = probe.beginDrag(hit.nx, hit.ny);
     probe.updateDrag(ndc[0], ndc[1]);
     const drag = probe.drag();
@@ -156,6 +157,7 @@ test('J-c: take a tape off the shelf and file it into another slot of the row', 
     probe.vacateSlot(where.row, target);
     const world = probe.slotPoint(where.row, target)!;
     const ndc = probe.project(world[0], world[1], world[2]);
+    if (!ndc) throw new Error('the slot is behind the camera');
     const began = probe.beginDrag(hit.nx, hit.ny);
     probe.updateDrag(ndc[0], ndc[1]);
     const drag = probe.drag();
@@ -213,6 +215,7 @@ test('J-damaged: a damaged tape seats in a free slot like any other', async ({ p
     probe.setBlocked(hit.id, true);
     const world = probe.slotPoint(where.row, target)!;
     const ndc = probe.project(world[0], world[1], world[2]);
+    if (!ndc) throw new Error('the slot is behind the camera');
     probe.beginDrag(hit.nx, hit.ny);
     probe.updateDrag(ndc[0], ndc[1]);
     const dropped = probe.endDrag();
