@@ -100,10 +100,11 @@ export function boot(): void {
   });
 }
 
-if (new URLSearchParams(window.location.search).has('probe')) {
+const params = new URLSearchParams(window.location.search);
+if (params.has('probe')) {
   bootProbe(document.body);
 } else {
   // T2.7: the game page is the game now, not the T0.2 scaffold: the room, the
   // pools and the model boot together and a drop files into the model.
-  bootGame({ container: document.body, seed: 1 });
+  bootGame({ container: document.body, seed: 1, playerCamera: params.get('camera') !== 'preset' });
 }

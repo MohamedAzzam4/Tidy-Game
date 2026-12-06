@@ -1,7 +1,6 @@
 /**
- * T2.3 — synthesized sounds. No audio files, no samples: every sound is a
- * buffer this module generates, so a test can render it offline and assert the
- * envelope instead of asserting that a sound object exists.
+ * UI cues are synthesized for deterministic envelopes. Tape handling and
+ * collisions use short recorded clips, decoded once after a player gesture.
  *
  * Constants are the approved 2D build's (`origin/tidy-tapes:src/game/audio.ts`),
  * restated in `spec.md` FR-6: magnetic tuck 0.22 s sweeping 1150 -> 360 Hz,
@@ -52,7 +51,14 @@ export const SFX = {
   ratchet: { durationMs: 30, fromHz: 2600, toHz: 1400, gain: 0.05 },
 } as const;
 
-export type SoundName = 'tuck' | 'invalid' | 'chime' | 'arpeggio' | 'cabinet' | 'ratchet';
+const foley: Partial<Record<SoundName, readonly string[]>> = {
+  'tape-impact': ['floor-soft', 'floor-hard'],
+  'tape-clack': ['clack'],
+  'tape-pickup': ['pickup'],
+  'tape-seat': ['seat'],
+};
+
+export type SoundName = keyof typeof SFX | 'tape-impact' | 'tape-clack' | 'tape-pickup' | 'tape-seat';
 
 /** A rendered buffer plus the facts a test can assert about it. */
 export interface RenderedSound {
@@ -156,19 +162,8 @@ const measure = (name: SoundName, samples: Float32Array, sampleRate: number): Re
 };
 
 /** Render a sound offline. Deterministic: same name and rate, same samples. */
-export function renderSound(name: SoundName, sampleRate = 48000): RenderedSound {
-  const totalMs =
-    name === 'tuck'
-      ? SFX.tuck.durationMs
-      : name === 'invalid'
-        ? SFX.invalid.durationMs
-        : name === 'chime'
-          ? SFX.chime.durationMs
-          : name === 'arpeggio'
-            ? SFX.arpeggio.durationMs
-            : name === 'cabinet'
-              ? SFX.cabinet.durationMs
-              : SFX.ratchet.durationMs;
+export function renderSound(name: keyof typeof SFX, sampleRate = 48000): RenderedSound {
+  const totalMs = SFX[name].durationMs;
   const samples = new Float32Array(Math.ceil((totalMs / 1000) * sampleRate));
   if (name === 'chime') {
     sweepTone(samples, sampleRate, SFX.chime.first.durationMs, SFX.chime.first.hz, SFX.chime.first.hz, SFX.chime.first.gain, SFX.chime.first.atMs);
@@ -208,13 +203,15 @@ export function renderSound(name: SoundName, sampleRate = 48000): RenderedSound 
 
 /** The playing surface: a thin wrapper over Web Audio, built on the same buffers. */
 export interface Sfx {
-  play(name: SoundName): void;
+  play(name: SoundName, volume?: number, intensity?: number): void;
+  unlock(): void;
   dispose(): void;
 }
 
 export function createSfx(context?: AudioContext): Sfx {
   let ctx: AudioContext | null = context ?? null;
-  const buffers = new Map<SoundName, AudioBuffer>();
+  const buffers = new Map<string, AudioBuffer>();
+  const pending = new Map<string, Promise<AudioBuffer | null>>();
 
   const ensure = (): AudioContext | null => {
     if (ctx) return ctx;
@@ -224,24 +221,75 @@ export function createSfx(context?: AudioContext): Sfx {
     return ctx;
   };
 
+  const loadClip = (audio: AudioContext, clip: string): Promise<AudioBuffer | null> => {
+    const existing = pending.get(clip);
+    if (existing) return existing;
+    const loading = fetch(import.meta.env.BASE_URL + 'audio/tapes/' + clip + '.wav')
+      .then((response) => {
+        if (!response.ok) throw new Error('Tape recording unavailable');
+        return response.arrayBuffer();
+      })
+      .then((data) => audio.decodeAudioData(data))
+      .then((buffer) => {
+        if (ctx !== audio) return null;
+        buffers.set(clip, buffer);
+        return buffer;
+      })
+      .catch(() => null);
+    pending.set(clip, loading);
+    return loading;
+  };
+
+  const playBuffer = (audio: AudioContext, buffer: AudioBuffer, volume: number, recorded: boolean): void => {
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    if (recorded) source.playbackRate.value = 0.97 + Math.random() * 0.06;
+    if (volume === 1) {
+      source.connect(audio.destination);
+    } else {
+      const gain = audio.createGain();
+      gain.gain.value = Math.max(0, Math.min(volume, 1));
+      source.connect(gain);
+      gain.connect(audio.destination);
+      source.onended = () => gain.disconnect();
+    }
+    source.start();
+  };
+
   return {
-    play: (name) => {
+    unlock: () => {
       const audio = ensure();
       if (!audio) return;
+      if (audio.state === 'suspended') void audio.resume().catch(() => {});
+      for (const clips of Object.values(foley)) {
+        for (const clip of clips) void loadClip(audio, clip);
+      }
+    },
+    play: (name, volume = 1, intensity = volume) => {
+      const audio = ensure();
+      if (!audio) return;
+      const clips = foley[name];
+      if (clips) {
+        const clip = clips.length > 1 && intensity >= 0.72 ? clips[1] : clips[0];
+        const ready = buffers.get(clip);
+        if (ready) playBuffer(audio, ready, volume, true);
+        else void loadClip(audio, clip).then((buffer) => {
+          if (buffer && ctx === audio) playBuffer(audio, buffer, volume, true);
+        });
+        return;
+      }
       let buffer = buffers.get(name);
       if (!buffer) {
-        const rendered = renderSound(name, audio.sampleRate);
+        const rendered = renderSound(name as keyof typeof SFX, audio.sampleRate);
         buffer = audio.createBuffer(1, rendered.samples.length, audio.sampleRate);
         buffer.getChannelData(0).set(rendered.samples);
         buffers.set(name, buffer);
       }
-      const source = audio.createBufferSource();
-      source.buffer = buffer;
-      source.connect(audio.destination);
-      source.start();
+      playBuffer(audio, buffer, volume, false);
     },
     dispose: () => {
       buffers.clear();
+      pending.clear();
       void ctx?.close();
       ctx = null;
     },

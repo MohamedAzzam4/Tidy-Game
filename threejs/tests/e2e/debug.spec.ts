@@ -178,7 +178,7 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
 });
 
 test('T-DEBUG: the debug surface is installed on the game page, not only on the probe', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?camera=preset');
   await page.waitForFunction(() => (window as unknown as { __booted?: boolean }).__booted === true);
   const game = await page.evaluate(() => {
     const debug = (window as unknown as { __TIDY_DEBUG__?: Debug }).__TIDY_DEBUG__;

@@ -31,7 +31,7 @@ type Debug = { state: () => { mode: string; repair: { phase: string } } };
 const MAT = { x: 2.75, z: 1.75 };
 
 const open = async (page: import('@playwright/test').Page): Promise<void> => {
-  await page.goto('/');
+  await page.goto('/?camera=preset');
   await page.bringToFront();
   await page.waitForFunction(() => (window as unknown as { __shell?: { ready: boolean } }).__shell?.ready === true);
 };

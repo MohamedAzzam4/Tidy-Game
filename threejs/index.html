@@ -8,6 +8,46 @@
     <style>
       html, body { margin: 0; height: 100%; overflow: hidden; background: #e8d6b4; }
       canvas { display: block; }
+      #tape-aim-dot, #tape-slot-preview {
+        position: fixed;
+        transform: translate(-50%, -50%);
+        pointer-events: none;
+        box-sizing: border-box;
+      }
+      #tape-aim-dot {
+        left: 50%;
+        top: 50%;
+        width: 8px;
+        height: 8px;
+        border: 1px solid #20170f;
+        border-radius: 50%;
+        background: #fff;
+        z-index: 1000;
+      }
+      #tape-aim-dot.can-pick {
+        background: #d8ffe5;
+        box-shadow: 0 0 0 2px #194b35;
+      }
+      #tape-slot-preview {
+        border: 2px solid #b8ffe0;
+        border-radius: 3px;
+        background: #65f1a545;
+        box-shadow: 0 0 0 1px #16382a, 0 0 12px #76ffd0;
+        z-index: 999;
+        animation: tape-slot-pulse 650ms ease-in-out infinite alternate;
+      }
+      #tape-slot-preview[data-matching='false'] {
+        border-color: #ffdd9e;
+        background: #f9a95048;
+        box-shadow: 0 0 0 1px #4b301a, 0 0 10px #ffc779;
+      }
+      @keyframes tape-slot-pulse {
+        from { opacity: 0.58; }
+        to { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #tape-slot-preview { animation: none; }
+      }
     </style>
   </head>
   <body>

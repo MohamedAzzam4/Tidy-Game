@@ -49,7 +49,7 @@ const idle = async (page: import('@playwright/test').Page) => {
 };
 
 const open = async (page: import('@playwright/test').Page) => {
-  await page.goto('/');
+  await page.goto('/?camera=preset');
   await page.waitForFunction(() => (window as unknown as { __shell?: { ready: boolean } }).__shell?.ready === true);
 };
 

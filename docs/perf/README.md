@@ -8,6 +8,24 @@ dragging**, with hardware, browser build and numbers recorded here.
 The drag half does not exist until T2.3 (there is no drag yet), so the G2 run
 covers the idle half only. The G4 run repeats it with dragging.
 
+## Local gameplay baseline, 2026-12-06
+
+Two short hardware-accelerated Chrome runs of the 512-tape development build
+at 1280 × 720, DPR 1, on an Intel i7-13650HX and NVIDIA RTX 4060 Laptop GPU.
+The active segment picked up and dropped 11 tapes per run.
+
+| Measure | Idle | Repeated drops |
+| --- | ---: | ---: |
+| Average FPS | 26–27 | 19–23 |
+| Frame time p95 | 49.5–50.1 ms | 58.5–66.6 ms |
+| Average Chrome CPU share across 20 logical processors, second run | 7.5% | 7.2% |
+| Average Chrome GPU 3D engine use, second run | 15% | 20% |
+
+Chrome's private working set ranged from 285 to 440 MiB. Dedicated video
+memory was about 300–320 MiB, and the Vite process used 53–83 MiB of private
+working set. This snapshot predates the final foley and rebound tuning and
+covers a shorter window and lower resolution than the hardware gate below.
+
 ## What the number is
 
 - **Budget**: 60 FPS at 1080p = 16.7 ms per frame. The gate reads **p95 frame

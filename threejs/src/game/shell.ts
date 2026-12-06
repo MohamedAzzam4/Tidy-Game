@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { createTapePhysics } from '../three/tape-physics';
 import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
 import { buildRoomScene, loadClockArt, loadPosterArt } from '../three/room';
@@ -20,9 +21,14 @@ import {
   ROWS,
   SLOTS_PER_ROW,
   STATIONS,
+  ROOM,
+  TAPE_D,
+  TAPE_H,
+  TAPE_W,
   slotWorld,
+  type Box,
 } from '../three/layout';
-import { BENCH_FOV, REACH_HYSTERESIS_M, ZOOM_MS } from './constants';
+import { BENCH_FOV, MAX_STEP_MS, REACH_HYSTERESIS_M, ZOOM_MS } from './constants';
 import { CABINET_RIPPLE, COMBO_RIPPLE, ROW_RIPPLE, rippleDuration, rippleOffset, type RippleSpec } from './ripple';
 import { createSfx } from '../audio/sfx';
 
@@ -43,6 +49,7 @@ import { createSfx } from '../audio/sfx';
 export interface ShellOptions {
   seed?: number;
   container: HTMLElement;
+  playerCamera?: boolean;
 }
 
 export interface Shell {
@@ -171,6 +178,20 @@ export function bootGame(options: ShellOptions): Shell {
   pools.shell.receiveShadow = true;
   pools.label.receiveShadow = true;
 
+  const loosePoses = new Map<number, THREE.Matrix4>();
+  let tapePhysics: Awaited<ReturnType<typeof createTapePhysics>> | null = null;
+  let gameDisposed = false;
+  const recordLoosePose = (id: number, matrix: THREE.Matrix4, supportId: number | null): void => {
+    const tape = board.tapes[id];
+    tape.x = matrix.elements[12];
+    tape.y = matrix.elements[13];
+    tape.z = matrix.elements[14];
+    tape.supportId = supportId;
+    const savedPose = loosePoses.get(id);
+    if (savedPose) savedPose.copy(matrix);
+    else loosePoses.set(id, matrix.clone());
+  };
+
   /** Write every instance from the model's board. The pool is a view. */
   const syncInstance = (id: number): void => {
     const tape = model.tape(id);
@@ -181,7 +202,7 @@ export function bootGame(options: ShellOptions): Shell {
       pools.writeMatrix(id, poseFor('seated', { x: world.x, y: world.y, z: world.z }));
     } else {
       const loose = board.tapes[id];
-      pools.writeMatrix(id, poseFor('loose', { x: loose.x, y: loose.y, z: loose.z }, loose.yaw));
+      pools.writeMatrix(id, loosePoses.get(id) ?? poseFor('loose', { x: loose.x, y: loose.y, z: loose.z }, loose.yaw));
     }
   };
 
@@ -198,7 +219,22 @@ export function bootGame(options: ShellOptions): Shell {
 
   const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#e8d6b4' });
   const hud = installHud(options.container);
+  const canvas = renderer.domElement;
+  const playerControls = options.playerCamera === true;
+  const aimDot = document.createElement('span');
+  aimDot.id = 'tape-aim-dot';
+  aimDot.hidden = true;
+  aimDot.setAttribute('aria-hidden', 'true');
+  const slotMarker = document.createElement('span');
+  slotMarker.id = 'tape-slot-preview';
+  slotMarker.hidden = true;
+  slotMarker.setAttribute('aria-hidden', 'true');
+  if (playerControls) options.container.append(aimDot, slotMarker);
+  const projectedSlot = new THREE.Vector3();
+  const projectedTop = new THREE.Vector3();
+  const projectedBottom = new THREE.Vector3();
   const sfx = createSfx();
+  canvas.addEventListener('pointerdown', sfx.unlock, { once: true });
 
   /**
    * T3.1b. The camera has an owner: `'preset'` is a diagnostic camera (it frames
@@ -207,6 +243,13 @@ export function bootGame(options: ShellOptions): Shell {
    * makes it a preset again.
    */
   const cameraMode = createCameraMode('preset');
+  let aimEnabled = false;
+  const centerAim = (): boolean => aimEnabled && cameraMode.mode() === 'player';
+  const setCenterAim = (enabled: boolean): void => {
+    aimEnabled = enabled;
+    aimDot.hidden = !centerAim();
+    if (centerAim()) interaction.setPointer(0, 0);
+  };
 
   /**
    * The collider set, built once from the room group by name (`plan-m3.md`
@@ -214,8 +257,15 @@ export function bootGame(options: ShellOptions): Shell {
    * surface thinner than 10 mm do not - a return-spot chevron must not stop a
    * player, and a blanket traversal over the room would make it.
    */
+  const physicsBoxes: Box[] = [];
   const colliders: Collider[] = (() => {
     const out: Collider[] = roomColliders();
+    for (const wall of playerControls ? out : []) {
+      physicsBoxes.push({
+        min: { ...wall.min, y: -0.2 },
+        max: { ...wall.max, y: ROOM.height + 0.2 },
+      });
+    }
     const box = new THREE.Box3();
     const blocks = (name: string): boolean =>
       name === 'desk-top' ||
@@ -235,9 +285,13 @@ export function bootGame(options: ShellOptions): Shell {
           name.endsWith('-top') ||
           name.endsWith('-plinth')));
     room.group.traverse((object) => {
-      if (!blocks(object.name)) return;
+      const blocksWalking = blocks(object.name);
+      if (!blocksWalking && object.name !== 'room-floor') return;
       box.setFromObject(object);
-      out.push({ name: object.name, min: { x: box.min.x, z: box.min.z }, max: { x: box.max.x, z: box.max.z } });
+      if (playerControls) physicsBoxes.push(box.clone());
+      if (blocksWalking) {
+        out.push({ name: object.name, min: { x: box.min.x, z: box.min.z }, max: { x: box.max.x, z: box.max.z } });
+      }
     });
     // The shelf boards are one instanced mesh: one box per instance, or a single
     // box would sit at the origin in local space and block the middle of the room.
@@ -246,6 +300,7 @@ export function bootGame(options: ShellOptions): Shell {
       for (let i = 0; i < shelves.count; i += 1) {
         const instance = instanceBox(shelves, i);
         if (instance) {
+          if (playerControls) physicsBoxes.push(instance);
           out.push({
             name: `shelf-board-${i}`,
             min: { x: instance.min.x, z: instance.min.z },
@@ -283,6 +338,8 @@ export function bootGame(options: ShellOptions): Shell {
   const setCamera = (name: string): void => {
     applyPreset(camera, name);
     cameraMode.set('preset');
+    setCenterAim(false);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
   };
   setCamera('01_room');
 
@@ -299,12 +356,12 @@ export function bootGame(options: ShellOptions): Shell {
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /** The tapes seated in these rows, in row then slot order: the ripple's order. */
-  const seatedIn = (rows: readonly number[]): number[] => {
+  const seatedIn = (rows: readonly number[], skip: number | null): number[] => {
     const ids: number[] = [];
     for (const index of rows) {
       const view = model.board().rows[index];
       if (!view) continue;
-      for (const id of view.slots) if (id !== null && id !== undefined) ids.push(id);
+      for (const id of view.slots) if (id !== null && id !== undefined && id !== skip) ids.push(id);
     }
     return ids;
   };
@@ -349,13 +406,49 @@ export function bootGame(options: ShellOptions): Shell {
     return tape !== null && tape.state === 'loose';
   };
 
+  const writeVisibleTapePose = (id: number, matrix: THREE.Matrix4): void => {
+    pools.writeMatrix(id, matrix);
+    maskTapes.setMatrixAt(id, matrix);
+    maskTapes.instanceMatrix.needsUpdate = true;
+  };
+  const registerShelvedTape = (id: number): void => {
+    if (!tapePhysics) return;
+    const matrix = new THREE.Matrix4();
+    tapes.getMatrixAt(id, matrix);
+    tapePhysics.put(id, matrix, true);
+  };
+
   const interaction = installInteraction({
     camera,
     dom: renderer.domElement,
     tapes,
+    writePose: playerControls ? writeVisibleTapePose : undefined,
+    centerAim: playerControls ? centerAim : undefined,
+    onLooseRest: (id, matrix, supportId) => {
+      recordLoosePose(id, matrix, supportId);
+      tapePhysics?.put(id, matrix);
+    },
+    releaseLoose: (id, matrix) => {
+      if (!tapePhysics) return false;
+      tapePhysics.put(id, matrix);
+      return true;
+    },
+    restoreLoose: (id, matrix) => { tapePhysics?.put(id, matrix); },
+    isMoving: (id) => tapePhysics?.moving(id) ?? false,
+    onHover: (id) => aimDot.classList.toggle('can-pick', id !== null),
+    onSeat: playerControls ? (id, row) => {
+      const matching = model.tape(id)?.group === ROWS[row]?.group;
+      sfx.play('tape-seat', matching ? 0.88 : 0.46);
+    } : undefined,
+    shelfSlot: (id) => {
+      const tape = model.tape(id);
+      return tape?.state === 'shelved' && tape.row !== null && tape.slot !== null
+        ? { row: tape.row, slot: tape.slot }
+        : null;
+    },
     // A tape with another resting on it is not pickable: the click lands on the
     // stack. The board's stacks are the model's, read through the board.
-    isLoaded: (id) => board.tapes.some((other) => other.supportId === id),
+    isLoaded: (id) => !tapePhysics && board.tapes.some((other) => other.supportId === id),
     sfx,
     desk: { centre: { x: -1.7, y: 0.82, z: -1.5 }, half: { x: 1.35, z: 0.6 } },
     isSlotFree: slotFree,
@@ -369,16 +462,24 @@ export function bootGame(options: ShellOptions): Shell {
     },
     onRestore: (id, row, slot) => {
       const ok = model.restore(id, row, slot);
-      if (ok) syncInstance(id);
+      if (ok) {
+        syncInstance(id);
+        registerShelvedTape(id);
+      }
       return ok;
     },
     onFile: (id, row, slot) => {
       const outcome = model.file(id, row, slot);
-      if (outcome.ok) syncInstance(id);
+      if (outcome.ok) {
+        loosePoses.delete(id);
+        syncInstance(id);
+        registerShelvedTape(id);
+      }
       // T2.6: the model decides that a milestone happened; the page only says
       // so. Each kind has its own sound and its own banner class, and the model
       // records each one once (model.ts `recordMilestones`), so a row cannot
       // chime twice however often it is broken and rebuilt.
+      const skip = playerControls ? id : null;
       for (const kind of outcome.milestones) {
         hud.milestone(kind);
         sfx.play(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : 'cabinet');
@@ -387,31 +488,47 @@ export function bootGame(options: ShellOptions): Shell {
         // its block's bays. All three are the same curve at a different scale.
         const startMs = performance.now();
         if (kind === 'row') {
-          ripple = { ids: seatedIn([row]), startMs, spec: ROW_RIPPLE, kind, row };
+          ripple = { ids: seatedIn([row], skip), startMs, spec: ROW_RIPPLE, kind, row };
         } else if (kind === 'combo') {
           const group = ROWS[row]?.group;
           const rows = ROWS.filter((entry) => entry.group === group).map((entry) => entry.index);
-          ripple = { ids: seatedIn(rows), startMs, spec: COMBO_RIPPLE, kind, row };
+          ripple = { ids: seatedIn(rows, skip), startMs, spec: COMBO_RIPPLE, kind, row };
         } else {
           const block = CABINET_BLOCKS.find((entry) => entry.rows.includes(row));
-          ripple = { ids: seatedIn(block?.rows ?? [row]), startMs, spec: CABINET_RIPPLE, kind, row };
+          ripple = { ids: seatedIn(block?.rows ?? [row], skip), startMs, spec: CABINET_RIPPLE, kind, row };
         }
       }
       return outcome.ok;
     },
     onTrayChange: (state) => hud.tray(state, (id) => String(id)),
-    onTrayEnter: (id) => model.unfile(id),
+    onTrayEnter: (id) => {
+      tapePhysics?.take(id);
+      model.unfile(id);
+      board.tapes[id].supportId = null;
+    },
     onTrayHint: (text) => hud.hint(text),
     trayCanFile: canFile,
-    onDragStart: () => input.send({ type: 'click', onTape: true }),
+    trayCanEnter: (id) => model.tape(id) !== null,
+    onDragStart: (id) => {
+      tapePhysics?.take(id);
+      if (playerControls) sfx.play('tape-pickup', 0.75);
+      input.send({ type: 'click', onTape: true });
+    },
     onDragEnd: () => input.send({ type: 'release', target: 'none' }),
   });
 
+  const requestLookLock = (): void => {
+    try {
+      void canvas.requestPointerLock?.()?.catch(() => {});
+    } catch {
+      // Embedded browsers can refuse pointer lock. Right-drag still looks around.
+    }
+  };
   const input = installInput({
-    dom: renderer.domElement,
+    dom: canvas,
     requestLock: () => {
-      const target = renderer.domElement as HTMLElement & { requestPointerLock?: () => void };
-      target.requestPointerLock?.();
+      if (playerControls && cameraMode.mode() === 'player') setCenterAim(true);
+      requestLookLock();
     },
     onEvent: (_event, transition) => {
       if (transition.effects.includes('cancelDrag')) interaction.cancelDrag();
@@ -429,18 +546,48 @@ export function bootGame(options: ShellOptions): Shell {
   // approved frames reproducible.
   const keys = new Set<string>();
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (playerControls && event.key === 'Escape') {
+      interaction.cancelHeldTape();
+      setCenterAim(false);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+    }
     if (cameraMode.mode() === 'player') keys.add(event.code);
   };
   const onKeyUp = (event: KeyboardEvent): void => {
     keys.delete(event.code);
   };
   const onMouseMove = (event: MouseEvent): void => {
-    if (cameraMode.mode() !== 'player' || document.pointerLockElement === null) return;
+    if (cameraMode.mode() !== 'player') return;
+    const locked = document.pointerLockElement === canvas;
+    const draggingToLook = centerAim() && (event.buttons & 2) !== 0;
+    if (!locked && !draggingToLook) return;
     walker.look(event.movementX, event.movementY);
+  };
+  const onRightClick = (event: PointerEvent): void => {
+    if (event.button !== 2 || cameraMode.mode() !== 'player') return;
+    setCenterAim(true);
+    if (document.pointerLockElement === canvas) return;
+    canvas.style.cursor = 'none';
+    requestLookLock();
+  };
+  const restoreCursor = (): void => { canvas.style.cursor = ''; };
+  const onPointerLockChange = (): void => {
+    setCenterAim(document.pointerLockElement === canvas);
+    restoreCursor();
+  };
+  const onBlur = (): void => {
+    keys.clear();
+    restoreCursor();
   };
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('mousemove', onMouseMove);
+  window.addEventListener('blur', onBlur);
+  if (playerControls) {
+    canvas.addEventListener('pointerdown', onRightClick);
+    window.addEventListener('pointerup', restoreCursor);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+  }
 
   const onResize = (): void => {
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -450,11 +597,45 @@ export function bootGame(options: ShellOptions): Shell {
   };
   window.addEventListener('resize', onResize);
 
-  let lastFrame = performance.now();
-  renderer.setAnimationLoop(() => {
+  const physicsReady = playerControls ? import('../three/tape-physics')
+    .then(({ createTapePhysics }) => createTapePhysics(physicsBoxes, { x: TAPE_D, y: TAPE_W, z: TAPE_H }))
+    .then((physics) => {
+      if (gameDisposed) {
+        physics.dispose();
+        return;
+      }
+      tapePhysics = physics;
+      const held = interaction.dragState().tape;
+      const trayTapes = new Set(interaction.trayState().slots);
+      const matrix = new THREE.Matrix4();
+      for (const tape of board.tapes) {
+        if ((tape.id === held && tape.state === 'loose') || trayTapes.has(tape.id)) continue;
+        tapes.getMatrixAt(tape.id, matrix);
+        physics.put(tape.id, matrix, tape.state === 'shelved', true);
+      }
+    })
+    .catch((error: unknown) => console.warn('Could not start tape physics.', error)) : Promise.resolve();
+
+  const onPhysicsPose = (id: number, matrix: THREE.Matrix4): void => {
+    recordLoosePose(id, matrix, null);
+    writeVisibleTapePose(id, matrix);
+    interaction.refreshTapePosition(id);
+  };
+  const onPhysicsImpact = (
+    sound: 'tape-clack' | 'tape-impact', force: number, at: { x: number; y: number; z: number },
+  ): void => {
+    const distanceSquared = (at.x - camera.position.x) ** 2 +
+      (at.y - camera.position.y) ** 2 + (at.z - camera.position.z) ** 2;
+    const strength = Math.min(1, 0.22 + 0.68 * Math.sqrt(force / 0.30));
+    sfx.play(sound, strength / (1 + 0.12 * distanceSquared), strength);
+  };
+  const timer = new THREE.Timer();
+  timer.connect(document);
+  renderer.setAnimationLoop((frameTime) => {
+    timer.update(frameTime);
     const now = performance.now();
-    const dt = now - lastFrame;
-    lastFrame = now;
+    const dt = Math.min(timer.getDelta() * 1000, MAX_STEP_MS);
+    tapePhysics?.step(dt, onPhysicsPose, onPhysicsImpact);
     if (cameraMode.mode() === 'player') {
       const forward = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
       const strafe = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
@@ -482,7 +663,25 @@ export function bootGame(options: ShellOptions): Shell {
       fov = fovFrom + (wanted - fovFrom) * t;
       walker.applyTo(camera, fov);
     }
+    if (centerAim()) interaction.updateCenteredAim(now);
     interaction.update(now);
+    const preview = interaction.slotPreview();
+    slotMarker.hidden = preview === null;
+    if (preview) {
+      const [x, y, z] = preview.point;
+      const front = x - Math.sign(x - camera.position.x) * TAPE_D / 2;
+      projectedSlot.set(front, y, z).project(camera);
+      projectedTop.set(front, y + TAPE_W / 2, z).project(camera);
+      projectedBottom.set(front, y - TAPE_W / 2, z).project(camera);
+      const height = Math.max(14, Math.abs(projectedTop.y - projectedBottom.y) * window.innerHeight / 2);
+      slotMarker.style.left = 50 * (1 + projectedSlot.x) + '%';
+      slotMarker.style.top = 50 * (1 - projectedSlot.y) + '%';
+      slotMarker.style.height = height + 'px';
+      slotMarker.style.width = Math.max(7, height * TAPE_H / TAPE_W) + 'px';
+      slotMarker.dataset.row = String(preview.row);
+      slotMarker.dataset.slot = String(preview.slot);
+      slotMarker.dataset.matching = String(model.tape(preview.tape)?.group === ROWS[preview.row]?.group);
+    }
     advanceRipple(now);
     ink.render(scene, camera, tapeScene);
   });
@@ -572,17 +771,34 @@ export function bootGame(options: ShellOptions): Shell {
       return out;
     },
     dispose: () => {
+      gameDisposed = true;
+      tapePhysics?.dispose();
+      tapePhysics = null;
       renderer.setAnimationLoop(null);
+      timer.dispose();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerup', restoreCursor);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      canvas.removeEventListener('pointerdown', onRightClick);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
       interaction.dispose();
+      aimDot.remove();
+      slotMarker.remove();
       input.dispose();
       hud.dispose();
+      renderer.domElement.removeEventListener('pointerdown', sfx.unlock);
       sfx.dispose();
     },
   };
+
+  if (playerControls) {
+    handle.setPlayerCamera();
+    setCenterAim(true);
+  }
 
   // The debug surface reads the rendered mesh, never the layout config, so the
   // game page reports the same boxes the probe does (LESSONS 19).
@@ -614,7 +830,7 @@ export function bootGame(options: ShellOptions): Shell {
   (window as unknown as { __booted: boolean }).__booted = true;
   // Ready once the window is the real one, so no capture or measurement lands
   // on a half-built window (LESSONS 6).
-  void Promise.all([sky, poster, clock, labelArt]).then(() => {
+  void Promise.all([sky, poster, clock, labelArt, physicsReady]).then(() => {
     handle.ready = true;
   });
   return handle;

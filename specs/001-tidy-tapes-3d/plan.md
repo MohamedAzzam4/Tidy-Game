@@ -376,9 +376,11 @@ WebGPU support across the target browser set is not yet sufficient to bet the
 experiment on, and the approved look needs no WebGPU feature. Revisit after M1
 if the ink pass becomes the bottleneck.
 
-**C. Rapier/Cannon physics for piles.** Rejected: non-deterministic contacts
-would fight the snap rules, seeded replay, and the support-graph tests; a
-declared seeded stack graph gives the approved look with testable geometry.
+**C. Rapier/Cannon physics for piles.** The original plan kept only seeded
+stacks to protect replay and snap rules. The later player-camera prototype
+keeps those starting stacks and uses Rapier for loose-tape contacts. Shelf
+filing still uses the game model. FR-23 in [the specification](spec.md)
+records the prototype settings and the remaining determinism and sleep goals.
 
 **D. Per-colour InstancedMesh pools (the original draft).** Rejected: colour is
 an instance attribute, so per-colour pools multiply draw calls and forbid the

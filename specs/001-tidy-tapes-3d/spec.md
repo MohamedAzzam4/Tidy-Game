@@ -412,13 +412,13 @@ synthetic input, roundtrip saves.
   clean. No camera glide and no return flight: the player walked to the bench,
   the lens is a close-up because he is standing there, and he carries the
   repaired tape away himself (the user's design correction, 2026-12-06 06:05).
-- **FR-6 Audio**: all sounds synthesized with Web Audio (no files): magnetic
-  tuck, Tiny Chime, cozy arpeggio, rewind ratchet, tool foley, invalid hint.
-  Silent until first gesture; HUD sound toggle. Envelopes are stated as
-  constants in `sfx.ts` (ported from `origin/tidy-tapes:src/game/audio.ts`),
-  e.g. magnetic tuck 0.22 s sweeping 1150 -> 360 Hz, chime at 523.25/783.99 Hz,
-  arpeggio 392/494/587.3/784 Hz at 0.14 s steps, and asserted with
-  OfflineAudioContext in Vitest. The Godot WAVs are not carried.
+- **FR-6 Audio**. Play recorded cassette handling at pickup and seating,
+  with a more pronounced seating click for a matching row. Contacts play
+  a plastic thud against room surfaces or a sharper clack against another
+  tape. Volume follows impact strength and distance. Sustained pressure
+  from a resting pile is silent. The first gesture enables Web Audio.
+  Milestone, ratchet, and invalid-action cues use the synthesized envelopes
+  in `sfx.ts`. See [audio credits](../../docs/CREDITS.md#audio).
 - **FR-7 Skills** (threshold = correct-filing count, i.e. the progress number):
 
   | Skill | Unlocks at | Kind | Effect |
@@ -481,26 +481,23 @@ synthetic input, roundtrip saves.
   lock is refused or released by the browser.
   | Mode | Action | Result |
   | --- | --- | --- |
-  | walk + free cursor | click tape | select the tape the ray hits first, start the pull drag (FR-19) |
-  | walk + free cursor | right-drag | pan view (or marquee once the skill is unlocked) |
-  | walk + free cursor | TAB | request pointer lock |
-  | walk + locked | mouse move | look; pitch clamp ±1.2 rad (about ±68.7°) |
-  | walk + locked | WASD | walk; collision keeps the player out of the furniture, structure and shelving (FR-12) |
-  | walk + locked | Esc | the browser releases the lock, so the game returns to free cursor; also cancels a drag |
-  | drag (any) | release over a row channel | seat in the nearest free slot, or bounce back if the tape is defective (FR-4) |
-  | drag (any) | release over a pile or a surface | drop: the tape falls and the pile reacts (FR-17) |
-  | drag (any) | click on empty air | nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05) |
-  | drag (any) | Esc | cancel: return to the prior pose |
-  | drag (any) | power expires | no effect on the drag |
+  | first person | WASD | walk within the room and furniture bounds (FR-12) |
+  | first person | right-click or Tab, then move the mouse | capture the mouse and look, with a pitch clamp of ±1.2 rad |
+  | first person, center aim | left-click with the dot on a pickable tape | bring the tape to 0.75 m in front of the camera and turn shelf tapes flat |
+  | holding with center aim | aim near an open slot | pulse the target slot in green for a matching group or amber for a mismatch |
+  | holding with center aim | left-click with a slot highlighted | seat upright in that slot (FR-4) |
+  | holding with center aim | left-click with no slot highlighted | release the tape in place so it falls and can shift a pile on contact (FR-17) |
+  | first person | Esc | cancel a held tape to its prior pose and return to the free cursor |
+  | holding a tape | power expires | continue holding the tape |
   | bench | R on a damaged tape on the mat | start the phase its defect needs; the camera does not move (FR-5) |
   | bench | Esc / finish | put the tool down, discard the gesture, `mode` back to `walk` where he stands |
   | tray | double-click tape | load the first free slot; if full, hint plus invalid sound |
   | tray | drag the header onto a row | batch file what fits |
   | skills panel | Esc / click outside | close; powers unaffected |
 
-  **Pointer lock**: if the browser refuses, the game stays in free-cursor mode
-  with a HUD hint, and every gameplay action is reachable in free-cursor mode
-  (the E2E suite runs free-cursor; pointer lock is a manual check at G2).
+  **Pointer lock**. If the browser refuses capture, holding the right mouse
+  button and dragging turns the camera. The game also exposes the fixed
+  `/?camera=preset` diagnostic entry with free-cursor drag controls.
   **Keyboard**: documented keys only; full keyboard navigation is out of scope
   for this experiment.
 
@@ -708,6 +705,13 @@ synthetic input, roundtrip saves.
   noise; (b) touching one pile wakes only that pile's island; (c) the
   deterministic build is the one the replay tests run against; (d) the measured
   cost above is re-measured on the reference hardware at the performance gate.
+
+  **Playable prototype checkpoint, 2026-12-06.** The player-camera build
+  uses Rapier compat 0.12.0 with a 1/120 s step, eight solver iterations,
+  zero restitution, and extra damping of upward motion on support contacts.
+  Untouched tapes can sleep while the world continues to step. Deterministic
+  replay, skipping all idle steps, and the reference hardware gate remain
+  open under FR-23.
 - **FR-24 Two rules that keep the game loop from breaking**: (a) a loose tape
   that comes to rest **inside a slot volume** is ejected or auto-filed, never
   left faking a completed row, because a tape resting in a slot's space would

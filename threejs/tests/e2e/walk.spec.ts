@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import type { Shell as GameShell } from '../../src/game/shell';
 
 /**
  * T3.1b, the real play path on the page: the camera has an owner, the player
@@ -50,7 +51,7 @@ type Shell = {
 };
 
 const open = async (page: import('@playwright/test').Page) => {
-  await page.goto('/');
+  await page.goto('/?camera=preset');
   // A backgrounded page has its frames throttled to about one a second, and this
   // test walks on the render loop's clock. Bringing the tab forward keeps the
   // loop honest without touching the game.
@@ -119,6 +120,61 @@ const faceAndWalk = async (
     },
     { to: target, until: stop, which: `Key${key.toUpperCase()}` },
   );
+
+test('default player camera picks up and drops a tape on separate clicks', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 320 });
+  await page.goto('/');
+  await page.bringToFront();
+  await page.waitForFunction(() => (window as unknown as { __shell?: GameShell }).__shell?.ready);
+  await expect(page.locator('#tape-aim-dot')).toBeVisible();
+  expect((await player(page)).camera).toBe('player');
+
+  const picked = await page.evaluate(async () => {
+    const game = (window as unknown as { __shell: GameShell }).__shell;
+    const view = game.player();
+    const nextFrame = () => new Promise(requestAnimationFrame);
+    for (const tape of game.model.board().tapes) {
+      if (tape.state !== 'shelved') continue;
+      const point = game.tapeWorld(tape.id);
+      if (!point) continue;
+      const dx = point[0] - view.x;
+      const dz = point[2] - view.z;
+      if (Math.hypot(dx, dz) < 2.5) continue;
+      const camera = game.player();
+      const yaw = Math.atan2(-dx, -dz);
+      const pitch = Math.atan2(point[1] - 1.62, Math.hypot(dx, dz));
+      game.look((camera.yaw - yaw) / 0.0022, (camera.pitch - pitch) / 0.0022);
+      await nextFrame();
+      if (game.hoverAt(0, 0) === tape.id) return tape.id;
+    }
+    return null;
+  });
+  expect(picked).not.toBeNull();
+  // Use an off-center cursor to check that the center dot owns hit testing.
+  await page.mouse.click(5, 5);
+  await page.waitForFunction((id) => {
+    const game = (window as unknown as { __shell: GameShell }).__shell;
+    const drag = game.drag();
+    const view = game.player();
+    if (drag.phase !== 'dragging' || drag.tape !== id || !drag.position) return false;
+    const [x, y, z] = drag.position;
+    return Math.abs(Math.hypot(x - view.x, y - 1.62, z - view.z) - 0.75) < 0.01;
+  }, picked);
+
+  await page.evaluate(async () => {
+    const game = (window as unknown as { __shell: GameShell }).__shell;
+    const view = game.player();
+    game.look(view.yaw / 0.0022, view.pitch / 0.0022);
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(page.locator('#tape-slot-preview')).toBeHidden();
+  await page.mouse.click(5, 5);
+  await page.waitForFunction((id) => {
+    const game = (window as unknown as { __shell: GameShell }).__shell;
+    const point = id === null ? null : game.tapeWorld(id);
+    return game.drag().tape === null && point !== null && point[1] < 0.6;
+  }, picked);
+});
 
 test('T-WALK: the player owns the camera, walks to the shelves, files at arm\'s length, then reaches the bench', async ({
   page,

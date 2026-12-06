@@ -13,7 +13,7 @@ test('headless Chrome renders WebGL and screenshots are non-blank', async ({ pag
     if (message.type() === 'error') errors.push(message.text());
   });
 
-  await page.goto('/');
+  await page.goto('/?camera=preset');
   await page.waitForFunction(() => (window as unknown as { __booted?: boolean }).__booted === true);
 
   const gl = await page.evaluate(() => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { poseFor } from './cassettes';
 import {
   DRAG,
   beginGrab,
@@ -11,7 +12,7 @@ import {
   slotOf,
   type GrabState,
 } from './drag';
-import { ROWS, TAPE_D, TAPE_H, TAPE_W, slotWorld, type Row } from './layout';
+import { ROOM, ROWS, SLOTS_PER_ROW, SURFACES, TAPE_D, TAPE_H, TAPE_W, slotWorld, type Row } from './layout';
 import type { Sfx, SoundName } from '../audio/sfx';
 import { batchFile, emptyTray, loadTape, unloadTape, type BatchResult, type TrayState } from './tray';
 
@@ -152,6 +153,14 @@ export interface InteractionOptions {
    */
   isSlotFree?: (row: number, slot: number, from: { row: number; slot: number } | null) => boolean;
   onDrop?: (drop: DropResult) => void;
+  writePose?: (id: number, matrix: THREE.Matrix4) => void;
+  onLooseRest?: (id: number, matrix: THREE.Matrix4, supportId: number | null) => void;
+  releaseLoose?: (id: number, matrix: THREE.Matrix4) => boolean;
+  restoreLoose?: (id: number, matrix: THREE.Matrix4) => void;
+  isMoving?: (id: number) => boolean;
+  onSeat?: (id: number, row: number) => void;
+  centerAim?: () => boolean;
+  shelfSlot?: (id: number) => { row: number; slot: number } | null;
   /**
    * Spine-pull: picking a shelved tape takes it out of its row. The model hears
    * it here, at the grab, so a tape that is in the air is already loose and the
@@ -197,6 +206,11 @@ export interface InteractionOptions {
   trayCanEnter?: (id: number) => boolean;
 }
 
+type SlotDrop = DropResult & { kind: 'slot'; row: number; slot: number; tape: number };
+const PLAYER_HOLD_DISTANCE = 0.75;
+const PICKUP_DURATION_MS = 145;
+const WALL_CLEARANCE = Math.hypot(TAPE_D, TAPE_H, TAPE_W) / 2 + 0.005;
+
 export interface DropResult {
   /**
    * `blocked-defect` used to sit here as a fourth kind: the drop found a free
@@ -206,7 +220,7 @@ export interface DropResult {
    * slot seats the tape. `return` is the release that found nothing, which by
    * the player's rule keeps the tape in the hand.
    */
-  kind: 'slot' | 'desk' | 'return';
+  kind: 'slot' | 'desk' | 'return' | 'floor' | 'surface';
   row?: number;
   slot?: number;
   /** Where the drop was evaluated, in world space. */
@@ -272,11 +286,16 @@ export interface Interaction {
   beginDrag(x: number, y: number): boolean;
   /** Move the held tape. No-op unless a drag is live. */
   updateDrag(x: number, y: number): void;
+  /** Follow the player camera, including when the view moves without pointer events. */
+  updateCenteredAim(nowMs: number): void;
   /** Drop it: seat, rest on the desk, or return it. */
   endDrag(): DropResult | null;
   /** Esc or a lost pointer: restore the pose now, whatever the glide was doing. */
   cancelDrag(): void;
+  cancelHeldTape(): void;
   dragState(): DragState;
+  slotPreview(): SlotDrop | null;
+  refreshTapePosition(id: number): void;
   /** T2.5: load one tape into the first free slot. */
   trayLoad(id: number): 'loaded' | 'full' | 'already' | 'refused';
   /** T2.5: header drop — files what fits, in tray order. */
@@ -314,8 +333,13 @@ export function installInteraction(options: InteractionOptions): Interaction {
   const raycaster = new THREE.Raycaster();
   let proxies: TapeProxy[] = [];
   let proxiesAt = -1;
+  const lastAimView = new THREE.Matrix4();
+  const lastAimProjection = new THREE.Matrix4();
+  let lastAimHoverAt = -Infinity;
 
   const refresh = (): void => {
+    // The display-only lift must not change which tape the next ray can pick.
+    restore();
     tapes.updateWorldMatrix(true, false);
     proxies = proxiesFromInstances(tapes, isLoaded);
     proxiesAt = performance.now();
@@ -334,6 +358,11 @@ export function installInteraction(options: InteractionOptions): Interaction {
   let settleStart = new THREE.Vector3();
   let settleDest = new THREE.Matrix4();
   let settleT0 = 0;
+  let fall: { supportId: number | null } | null = null;
+  let slotPreview: SlotDrop | null = null;
+  let slotRotation: THREE.Quaternion | null = null;
+  let pickup: { origin: THREE.Vector3; startedAt: number } | null = null;
+  let flattenHeldTape = false;
   const sounds: SoundName[] = [];
   let interruptions = 0;
   const drag: DragState = {
@@ -374,6 +403,10 @@ export function installInteraction(options: InteractionOptions): Interaction {
   };
 
   const writeMatrix = (id: number, matrix: THREE.Matrix4): void => {
+    if (options.writePose) {
+      options.writePose(id, matrix);
+      return;
+    }
     tapes.setMatrixAt(id, matrix);
     tapes.instanceMatrix.needsUpdate = true;
   };
@@ -444,6 +477,40 @@ export function installInteraction(options: InteractionOptions): Interaction {
     return { kind: 'return', point: at };
   };
 
+  const findSlotPreview = (ray: THREE.Ray, held: THREE.Vector3, tape: number): SlotDrop | null => {
+    if (Math.abs(ray.direction.x) < 0.001) return null;
+    let best: SlotDrop | null = null;
+    let bestScore = Infinity;
+
+    for (const row of rows) {
+      const t = (row.x - ray.origin.x) / ray.direction.x;
+      if (t <= 0) continue;
+      const y = ray.origin.y + t * ray.direction.y;
+      const z = ray.origin.z + t * ray.direction.z;
+      const rowError = (y - row.y) / 0.085;
+      if (Math.abs(rowError) > 1) continue;
+
+      // Check horizontal reach so a player can still aim at the lowest shelf.
+      const playerNear = Math.hypot(row.x - ray.origin.x, z - ray.origin.z) <= reachM();
+      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
+        const world = slotWorld(row, slot);
+        const slotError = (z - world.z) / 0.045;
+        const score = rowError ** 2 + slotError ** 2;
+        if (score > 1 || score >= bestScore || !isSlotFree(row.index, slot, null)) continue;
+        if (!playerNear && Math.hypot(held.x - world.x, held.y - world.y, held.z - world.z) > 0.16) continue;
+        best = { kind: 'slot', row: row.index, slot, tape, point: [world.x, world.y, world.z] };
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+
+  const startPlayerPickup = (held: GrabState, origin: THREE.Vector3): void => {
+    held.distance = PLAYER_HOLD_DISTANCE;
+    held.offset.set(0, 0, 0);
+    pickup = { origin: origin.clone(), startedAt: performance.now() };
+  };
+
   const beginDrag = (x: number, y: number): boolean => {
     if (drag.phase !== 'idle') cancelDrag();
     const id = pickAt(x, y);
@@ -454,7 +521,9 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const origin = new THREE.Vector3().setFromMatrixPosition(base);
     const ray = aim(x, y);
     grab = beginGrab(ray, origin, base);
-    from = slotOf(origin, rows);
+    from = options.shelfSlot ? options.shelfSlot(id) : slotOf(origin, rows);
+    flattenHeldTape = from !== null && options.centerAim !== undefined;
+    if (centerAim()) startPlayerPickup(grab, origin);
     drag.grabbed = from === null ? 'loose' : 'shelf';
     // Established here, every time: a drag that did not start in the tray has no
     // tray slot. Inheriting the previous drag's slot put a shelf tape into the
@@ -479,22 +548,114 @@ export function installInteraction(options: InteractionOptions): Interaction {
 
   const updateDrag = (x: number, y: number): void => {
     if (drag.phase !== 'dragging' || !grab || drag.tape === null) return;
+    const centered = centerAim();
     const ray = aim(x, y);
     const position = dragPosition(ray, grab);
-    setPosition(drag.tape, grab.base, position);
-    const point = position.clone().sub(grab.offset);
-    const aimPoint = surfaceAim(ray, grab, rows, deskTopY(), reachM());
+    let progress = 1;
+    if (pickup) {
+      progress = 1 - (1 - Math.min(1, (performance.now() - pickup.startedAt) / PICKUP_DURATION_MS)) ** 2;
+      position.lerp(pickup.origin, 1 - progress);
+      if (progress === 1) pickup = null;
+    }
+    if (centered) {
+      // Looking into a wall must leave the held tape on the playable side.
+      position.x = THREE.MathUtils.clamp(position.x, -ROOM.halfX + WALL_CLEARANCE, ROOM.halfX - WALL_CLEARANCE);
+      position.z = THREE.MathUtils.clamp(position.z, -ROOM.halfZ + WALL_CLEARANCE, ROOM.halfZ - WALL_CLEARANCE);
+      slotPreview = findSlotPreview(ray, position, drag.tape);
+    } else {
+      slotPreview = null;
+    }
+    let pose = grab.base;
+    if (flattenHeldTape) {
+      pose = poseFor('loose', position);
+      if (progress < 1) {
+        const rotation = new THREE.Quaternion().setFromRotationMatrix(grab.base);
+        rotation.slerp(new THREE.Quaternion().setFromRotationMatrix(pose), progress);
+        pose.makeRotationFromQuaternion(rotation);
+      }
+    }
+    setPosition(drag.tape, pose, position);
     drag.position = [position.x, position.y, position.z];
-    drag.grabPoint = [point.x, point.y, point.z];
-    drag.aim = [aimPoint.x, aimPoint.y, aimPoint.z];
+    drag.grabPoint = [position.x - grab.offset.x, position.y - grab.offset.y, position.z - grab.offset.z];
+    if (centered) {
+      drag.aim = slotPreview?.point ?? drag.grabPoint;
+    } else {
+      const aimPoint = surfaceAim(ray, grab, rows, deskTopY(), reachM());
+      drag.aim = [aimPoint.x, aimPoint.y, aimPoint.z];
+    }
   };
 
-  const endDrag = (): DropResult | null => {
+  const startFall = (id: number): DropResult => {
+    const pose = new THREE.Matrix4();
+    tapes.getMatrixAt(id, pose);
+    const origin = new THREE.Vector3().setFromMatrixPosition(pose);
+    if (options.releaseLoose?.(id, pose)) {
+      const drop: DropResult = { kind: 'floor', point: [origin.x, 0, origin.z] };
+      drag.drop = drop;
+      drag.phase = 'idle';
+      drag.tape = null;
+      grab = null;
+      from = null;
+      pickup = null;
+      slotPreview = null;
+      proxiesAt = -1;
+      options.onDrop?.(drop);
+      options.onDragEnd?.();
+      return drop;
+    }
+
+    const geometry = tapes.geometry;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const bounds = geometry.boundingBox!.clone().applyMatrix4(pose);
+
+    let top = 0;
+    let supportId: number | null = null;
+    // shortcut: authored table tops and tape boxes provide support, extend to other furniture if tapes need to land there.
+    for (const { centre, half } of SURFACES) {
+      if (centre.y <= bounds.min.y + 0.002 &&
+          Math.abs(origin.x - centre.x) < half.x &&
+          Math.abs(origin.z - centre.z) < half.z) {
+        top = Math.max(top, centre.y);
+      }
+    }
+    refresh();
+    for (const proxy of proxies) {
+      const box = proxy.box;
+      if (proxy.id !== id && box.max.y > top && box.max.y <= bounds.min.y + 0.002 &&
+          bounds.min.x < box.max.x && bounds.max.x > box.min.x &&
+          bounds.min.z < box.max.z && bounds.max.z > box.min.z) {
+        top = box.max.y;
+        supportId = proxy.id;
+      }
+    }
+
+    settleStart = origin;
+    settleDest = pose.setPosition(origin.x, origin.y + top - bounds.min.y, origin.z);
+    settleT0 = performance.now();
+    fall = { supportId };
+    pickup = null;
+    slotPreview = null;
+    const drop: DropResult = {
+      kind: top === 0 ? 'floor' : 'surface',
+      point: [origin.x, top, origin.z],
+    };
+    drag.drop = drop;
+    drag.phase = 'settling';
+    drag.elapsedMs = 0;
+    drag.progress = 0;
+    options.onDrop?.(drop);
+    options.onDragEnd?.();
+    return drop;
+  };
+
+  const endDrag = (vertical = false): DropResult | null => {
     if (drag.phase !== 'dragging' || !grab || drag.tape === null) return null;
     const tape = drag.tape;
     const position = new THREE.Vector3(...(drag.position ?? [0, 0, 0]));
     const aimPoint = new THREE.Vector3(...(drag.aim ?? drag.position ?? [0, 0, 0]));
-    const drop = dropTarget(aimPoint);
+    if (vertical && !slotPreview) return startFall(tape);
+    if (vertical && slotPreview && !isSlotFree(slotPreview.row, slotPreview.slot, null)) return null;
+    const drop = vertical && slotPreview ? slotPreview : dropTarget(aimPoint);
     drag.drop = drop;
     options.onDrop?.(drop);
 
@@ -516,8 +677,12 @@ export function installInteraction(options: InteractionOptions): Interaction {
     }
 
     options.onDragEnd?.();
+    pickup = null;
+    slotPreview = null;
 
     if (drop.kind === 'slot') {
+      const heldPose = new THREE.Matrix4();
+      if (vertical) tapes.getMatrixAt(tape, heldPose);
       const accepted = options.onFile?.(tape, drop.row!, drop.slot!);
       if (accepted === false) {
         // The model refused what the drag believed: the tape goes back.
@@ -532,11 +697,17 @@ export function installInteraction(options: InteractionOptions): Interaction {
         return drag.drop;
       }
       const world = slotWorld(rows.find((row) => row.index === drop.row)!, drop.slot!);
-      settleDest = new THREE.Matrix4().compose(
-        new THREE.Vector3(world.x, world.y, world.z),
-        new THREE.Quaternion().setFromRotationMatrix(grab.base),
-        new THREE.Vector3(1, 1, 1),
-      );
+      if (vertical) {
+        slotRotation = new THREE.Quaternion().setFromRotationMatrix(heldPose);
+        settleDest = new THREE.Matrix4().makeTranslation(world.x, world.y, world.z);
+        setPosition(tape, heldPose, position);
+      } else {
+        settleDest = new THREE.Matrix4().compose(
+          new THREE.Vector3(world.x, world.y, world.z),
+          new THREE.Quaternion().setFromRotationMatrix(grab.base),
+          new THREE.Vector3(1, 1, 1),
+        );
+      }
     } else {
       const yaw = deskYaw(new THREE.Euler().setFromRotationMatrix(grab.base, 'YXZ').y);
       settleDest = new THREE.Matrix4().compose(
@@ -554,6 +725,10 @@ export function installInteraction(options: InteractionOptions): Interaction {
   };
 
   const cancelDrag = (): void => {
+    fall = null;
+    slotPreview = null;
+    slotRotation = null;
+    pickup = null;
     const wasSettling = drag.phase === 'settling' || drag.phase === 'returning';
     if (drag.tape !== null && grab) {
       writeMatrix(drag.tape, grab.base);
@@ -583,6 +758,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
       if (drag.fromTray === null && from !== null) {
         const restore = options.onRestore ?? options.onFile;
         restore?.(drag.tape, from.row, from.slot);
+      } else if (drag.fromTray === null && grab && drag.phase === 'dragging') {
+        options.restoreLoose?.(drag.tape, grab.base);
       }
       options.onDragEnd?.();
     }
@@ -652,6 +829,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
     writeMatrix(id, base);
     const origin = new THREE.Vector3().setFromMatrixPosition(base);
     grab = beginGrab(ray, origin, base);
+    flattenHeldTape = false;
+    if (centerAim()) startPlayerPickup(grab, origin);
     from = null;
     drag.phase = 'dragging';
     drag.tape = id;
@@ -673,25 +852,52 @@ export function installInteraction(options: InteractionOptions): Interaction {
   const advance = (nowMs: number): void => {
     if (!grab || drag.tape === null) return;
     const elapsed = nowMs - settleT0;
-    const frame = settleFrame(elapsed);
+    const destination = new THREE.Vector3().setFromMatrixPosition(settleDest);
+    const distance = settleStart.y - destination.y;
+    const fallProgress = distance > 0 ? Math.min(1, 4.905 * (elapsed / 1000) ** 2 / distance) : 1;
+    const seatProgress = Math.min(1, elapsed / 170);
+    const frame = fall
+      ? { progress: fallProgress, eased: fallProgress, phase: fallProgress < 1 ? 'moving' : 'done', y: 0 }
+      : slotRotation
+        ? { progress: seatProgress, eased: 1 - (1 - seatProgress) ** 3, phase: seatProgress < 1 ? 'moving' : 'done', y: 0 }
+        : settleFrame(elapsed);
     drag.elapsedMs = elapsed;
     drag.progress = frame.progress;
     drag.yOffset = frame.y;
-    const destination = new THREE.Vector3().setFromMatrixPosition(settleDest);
     const position = settleStart.clone().lerp(destination, frame.eased);
-    position.y = destination.y + frame.y;
+    if (slotRotation) position.y += frame.y;
+    else if (!fall) position.y = destination.y + frame.y;
     drag.position = [position.x, position.y, position.z];
     if (frame.phase === 'done') {
       writeMatrix(drag.tape, settleDest);
       drag.pose = settleDest.elements.slice();
-      if (drag.phase === 'settling') play('tuck');
+      if (fall) {
+        options.onLooseRest?.(drag.tape, settleDest, fall.supportId);
+        fall = null;
+      } else if (drag.drop?.kind === 'desk') {
+        options.onLooseRest?.(drag.tape, settleDest, null);
+      }
+      slotRotation = null;
+      proxiesAt = -1;
+      if (drag.phase === 'settling') {
+        if (drag.drop?.kind === 'slot' && drag.drop.row !== undefined && options.onSeat) {
+          options.onSeat(drag.tape, drag.drop.row);
+        } else {
+          play('tuck');
+        }
+      }
       drag.phase = 'idle';
       drag.tape = null;
       grab = null;
       from = null;
       return;
     }
-    setPosition(drag.tape, settleDest, position);
+    if (slotRotation) {
+      const rotation = slotRotation.clone().slerp(new THREE.Quaternion(), Math.min(1, frame.eased));
+      writeMatrix(drag.tape, new THREE.Matrix4().compose(position, rotation, new THREE.Vector3(1, 1, 1)));
+    } else {
+      setPosition(drag.tape, settleDest, position);
+    }
   };
 
   const pickAt = (x: number, y: number): number | null => {
@@ -712,6 +918,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
   };
 
   const setHover = (id: number | null): void => {
+    if (id !== null && options.isMoving?.(id)) id = null;
     if (id === hoveredId) return;
     restore();
     hoveredId = id;
@@ -720,7 +927,10 @@ export function installInteraction(options: InteractionOptions): Interaction {
     options.onHover?.(id);
   };
 
-  const pointerNdc = (event: PointerEvent): [number, number] => {
+  const centerAim = (): boolean => options.centerAim?.() === true;
+
+  const pointerNdc = (event: MouseEvent): [number, number] => {
+    if (centerAim()) return [0, 0];
     const rect = dom.getBoundingClientRect();
     // Read the rect on every event: a window resize mid-drag must not leave the
     // drag mapped through the old viewport.
@@ -731,6 +941,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    if (fall || centerAim()) return;
     const [x, y] = pointerNdc(event);
     if (drag.phase === 'dragging') {
       updateDrag(x, y);
@@ -741,19 +952,26 @@ export function installInteraction(options: InteractionOptions): Interaction {
   };
 
   const onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    if (centerAim()) {
+      if (drag.phase === 'dragging') {
+        endDrag(true);
+        return;
+      }
+      if (drag.phase !== 'idle') return;
+    }
     const [x, y] = pointerNdc(event);
     options.onPick?.(pickAt(x, y));
     beginDrag(x, y);
   };
 
-  const onPointerUp = (): void => {
-    if (drag.phase === 'dragging') endDrag();
+  const onPointerUp = (event: PointerEvent): void => {
+    if (event.button === 0 && !centerAim() && drag.phase === 'dragging') endDrag();
   };
 
   const onDoubleClick = (event: MouseEvent): void => {
-    const rect = dom.getBoundingClientRect();
-    const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    const y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    if (centerAim()) return;
+    const [x, y] = pointerNdc(event);
     const id = pickAt(x, y);
     if (id !== null) trayLoad(id);
   };
@@ -763,7 +981,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     // A pointer that leaves the canvas is a cancel, not a release: there is no
     // target under a pointer that is off the canvas, and `endDrag` on the way
     // out left the tape held with nothing restoring it (verifier, 2026-12-05).
-    if (drag.phase === 'dragging') cancelDrag();
+    if (!centerAim() && drag.phase === 'dragging') cancelDrag();
   };
 
   dom.addEventListener('pointermove', onPointerMove);
@@ -780,8 +998,33 @@ export function installInteraction(options: InteractionOptions): Interaction {
     pickAt,
     beginDrag,
     updateDrag,
+    updateCenteredAim: (nowMs) => {
+      if (drag.phase === 'dragging') {
+        updateDrag(0, 0);
+        return;
+      }
+      if (drag.phase !== 'idle' || nowMs - lastAimHoverAt < 50) return;
+      if (proxiesAt >= 0 && lastAimView.equals(camera.matrixWorld) &&
+          lastAimProjection.equals(camera.projectionMatrix)) return;
+      lastAimHoverAt = nowMs;
+      lastAimView.copy(camera.matrixWorld);
+      lastAimProjection.copy(camera.projectionMatrix);
+      if (nowMs - proxiesAt > 250 || proxiesAt < 0) refresh();
+      setHover(pickAt(0, 0));
+    },
     endDrag,
     cancelDrag,
+    cancelHeldTape: () => {
+      if (drag.phase === 'dragging') cancelDrag();
+    },
+    slotPreview: () => centerAim() && drag.phase === 'dragging' ? slotPreview : null,
+    refreshTapePosition: (id) => {
+      proxiesAt = -1;
+      if (hoveredId === id) {
+        hoveredId = null;
+        options.onHover?.(null);
+      }
+    },
     trayLoad,
     trayBatch,
     trayDragOut,
