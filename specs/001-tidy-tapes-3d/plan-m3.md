@@ -114,8 +114,10 @@ let five findings through. Only the third list is new work.
   but nothing outside `worldgen` ever writes it: no `setLoosePose`, and the
   drag moves the instance matrix only. So a tape the player has moved is put
   back at its generated scatter position by the next `resync()`
-  (`game/shell.ts:345-347`). This is a latent defect that M3 inherits, not one
-  M3 introduces, and §3.3 fixes it before anything else is built on it.
+  (`game/shell.ts:345-347`). **This is a defect in what M2 already ships, not
+  new M3 work**: M2's drag test asserts the instance matrix after a drop and
+  never calls `resync()`, which is why it passed. T3.3's first job is to fix it,
+  and it would need fixing whether or not M3 existed.
 - A declared return spot, and any surface a mat tape can rest on other than
   `bench-mat` (`room.ts:946-952`).
 
@@ -153,7 +155,43 @@ controller** (§2c, Q4). Until it exists the reach test is written against a
 the controller lands, the accessor returns the walker's position and the reach
 test does not change. A `REPAIR_VIEW` constant carrying the approved repair
 transform and fov 60 lives in `layout.ts` for the look gate and the tests; it is
-**not** applied to the camera at runtime. `Esc` leaves
+**not** applied to the camera at runtime.
+
+**Either answer is a value, not a rewrite.** If Q4 lands on (a) the controller
+is built, it is task **T3.1b** below: it lands before T3.2, it owns its own
+acceptance criteria and write allowlist, and the four constants in `plan.md`
+§8.1 become its spec. If Q4 lands on (b), one line is added to §2c and §6
+saying walking is deferred and why, `playerPosition()` stays the seam, and the
+reach test is untouched. The bench work in T3.2 is the same under both.
+
+#### T3.1b Player controller (conditional on Q4 = (a))
+
+Why it is a missing implementation rather than new scope: FR-13 already
+declares WASD walking with room collision, and the input matrix already lists
+`walk-locked.wasd` as `live` (`input.ts:84`). What is missing is the consumer.
+
+- **Spec, all of it already written down** (`plan.md` §8.1): eye 1.62 m, walk
+  2.6 m/s, acceleration 12, look 0.0022 rad/px, pitch clamp +-1.2 rad. Sprint
+  is not carried.
+- **Camera is the eye.** Position is the player's, at eye height; rotation is
+  yaw and pitch. The six presets stay available for diagnostics and tests, and
+  selecting a preset does not move the player.
+- **Collision comes from the room's own geometry**, traversed and boxed the way
+  `boxes()` already does it (`debug.ts:225-230`), never from a hand-kept list
+  in `layout.ts` - a collider list that drifts from the meshes is LESSONS 19
+  again.
+- **Acceptance**: a unit test on the integrator with a fixed step (walk,
+  accelerate, stop, pitch clamp, no drift when idle); a page test that walks
+  from the home station to the bench, arrives, and sees `mode` become `'bench'`
+  when a tape is on the mat; a collision test that walks into the desk, the
+  bench, a shelf and a wall and stops outside each; and a test that a preset
+  switch leaves the player where they stood.
+- **Files**: `threejs/src/three/player.ts` (create),
+  `threejs/src/game/shell.ts`, `threejs/src/three/input.ts`,
+  `threejs/src/three/layout.ts` (spawn point and eye height),
+  `threejs/tests/unit/player.test.ts`, `threejs/tests/e2e/walk.spec.ts`.
+- **Not in it**: sprint, crouch, jumping, head bob, footsteps. None is asked
+  for and each is a tuning surface. `Esc` leaves
 the bench: it puts the tool down, discards the gesture in progress, and returns
 `mode` to `'walk'`. It never moves the player or the camera.
 
@@ -184,9 +222,10 @@ progress, and a pose override for each tape on the mat.
   reads (`worldgen.ts:54-78`). Two callers only: the drag's drop, and the
   session. This is the fix for the latent defect in §2c - today nothing writes
   those fields after `worldgen`, so any `resync()` puts a moved tape back where
-  it was generated (`game/shell.ts:345-347`). T3.3 adds the writer, the drag's
-  drop calls it, and T-BENCH asserts `resync()` leaves a dropped tape and a mat
-  tape where they are.
+  it was generated (`game/shell.ts:345-347`). That is M2's defect, found while
+  checking this plan's claims - not a new M3 behaviour. T3.3 adds the writer,
+  the drag's drop calls it, and T-BENCH asserts `resync()` leaves a dropped tape
+  and a mat tape where they are.
 - **Transit and the repair pose**: the session holds the transit and the repair
   pose as an **override** read by `syncInstance` before the model pose, so the
   0.25 s glide and the mat pose are not written into the board as if they were
@@ -484,4 +523,5 @@ constant if an exact mix is wanted later.
 | 23 | §4: chain broken; T3.4 and T3.5 in either order |
 | 24 | §3.7: functions, not an interface; no `dtMs` |
 | 25 | §8: departures table with authorities; the celebration cut to one line in §6 |
-| B1 | **Blocker found while applying the 25:** no player controller exists (§2c, §3.2, Q4). Walking is a precondition of the user's 06:05 design. Listed, not decided. |
+| B1 | **Blocker found while applying the 25:** no player controller exists (§2c, §3.2, Q4). Walking is a precondition of the user's 06:05 design. Both answers are written as values: T3.1b if it is built, one deferred line if not. Not decided here. |
+| B2 | **M2 defect found while checking the plan's own claims:** nothing writes a loose tape's pose after `worldgen`, so `resync()` resets a moved tape. Stated as M2's, not M3's, in §2c and §3.3; T3.3 fixes it first. |

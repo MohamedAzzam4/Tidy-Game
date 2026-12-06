@@ -390,6 +390,26 @@ allowlist; it does not restate the design.
   reachability (finding 20): how many of the 56 defects are hover-reachable on
   the initial board, and at least one of each type.
 
+### T3.1b Player controller (only if Q4 = (a) - walking)
+- **Files**: `threejs/src/three/player.ts` (Create),
+  `threejs/src/game/shell.ts`, `threejs/src/three/input.ts`,
+  `threejs/src/three/layout.ts` (spawn point, eye height),
+  `threejs/tests/unit/player.test.ts`, `threejs/tests/e2e/walk.spec.ts`.
+- **Depends**: T3.1.
+- **Work**: the missing consumer for FR-13 and the `walk-locked.wasd` row
+  (`input.ts:84`, already marked live). Eye 1.62 m, walk 2.6 m/s, acceleration
+  12, look 0.0022 rad/px, pitch clamp +-1.2 rad - all from `plan.md` §8.1. The
+  camera is the player's eye; a preset switch does not move the player.
+  Collision is traversed from the room's own geometry the way `boxes()` does it
+  (`debug.ts:225-230`), never a hand-kept collider list (LESSONS 19). Sprint,
+  crouch, jump, head bob and footsteps are out.
+- **Verify**: unit test on the integrator at a fixed step (walk, accelerate,
+  stop, pitch clamp, no idle drift); page test walking home -> bench with `mode`
+  becoming `bench` when a tape is on the mat; collision test stopping outside
+  the desk, the bench, a shelf and a wall; a preset switch leaving the player
+  in place. This task is skipped entirely if Q4 = (b), and then `plan-m3.md`
+  §2c and §6 carry one line saying walking is deferred and why.
+
 ### T3.2 Bench as a place, and the bench frame
 - **Files**: `threejs/src/three/layout.ts` (repair transform with fov 60 and an
   explicit up vector; return spot declared as a surface),
@@ -410,7 +430,8 @@ allowlist; it does not restate the design.
   tests only and is never applied to the camera. Reach is measured through a
   `playerPosition()` accessor because there is no player controller yet
   (`plan-m3.md` Q4); until Q4 is answered the accessor returns the camera
-  position and the reach test does not change when the controller lands.
+  position, and the reach test does not change whichever way Q4 goes: with
+  T3.1b it returns the walker's position, without it the camera's.
 - **Verify**: T-BENCH: the six entry-condition rows of `plan-m3.md` §3.2; the
   state read through `__TIDY_DEBUG__.state()`; the bench frame looked at before
   the tools are wired. **Blocked on Q4** for the walking half of the entry
