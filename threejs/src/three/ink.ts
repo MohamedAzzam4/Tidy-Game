@@ -67,6 +67,7 @@ export class InkPass {
   private normalTarget: THREE.WebGLRenderTarget;
   private quadScene = new THREE.Scene();
   private quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly normalMaterial = new THREE.MeshNormalMaterial();
   private quad: THREE.Mesh;
   private size = new THREE.Vector2(1, 1);
   private readonly background: THREE.Color;
@@ -309,20 +310,22 @@ export class InkPass {
   render(scene: THREE.Scene, camera: THREE.Camera, maskScene?: THREE.Scene): void {
     const renderer = this.renderer;
     const previousTarget = renderer.getRenderTarget();
+    const updateShadows = renderer.shadowMap.autoUpdate;
+    // Only the color pass samples shadows.
+    renderer.shadowMap.autoUpdate = false;
 
     renderer.setRenderTarget(this.maskTarget);
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
     if (maskScene) renderer.render(maskScene, camera);
 
-    const normalMaterial = new THREE.MeshNormalMaterial();
-    scene.overrideMaterial = normalMaterial;
+    scene.overrideMaterial = this.normalMaterial;
     renderer.setRenderTarget(this.normalTarget);
     renderer.setClearColor(0x8080ff, 1);
     renderer.clear();
     renderer.render(scene, camera);
     scene.overrideMaterial = null;
-    normalMaterial.dispose();
+    renderer.shadowMap.autoUpdate = updateShadows;
 
     // The background is cleared at alpha 1 like printed art, so the grade
     // pass tells them apart by depth: background sits at the far plane.
@@ -345,6 +348,7 @@ export class InkPass {
     this.gradeTarget.dispose();
     this.maskTarget.dispose();
     this.normalTarget.dispose();
+    this.normalMaterial.dispose();
     this.gradeMaterial.dispose();
     this.lineMaterial.dispose();
     this.quad.geometry.dispose();

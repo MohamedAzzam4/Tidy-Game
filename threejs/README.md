@@ -19,7 +19,8 @@ Port 3100 is deliberate: the repo root app owns 3000 with `strictPort`.
 
 Choose **New game** in the top-left panel to replay the opening. The 512 tapes
 fall in staggered waves below the ceiling and scatter through collisions. Each
-restart starts with empty shelves and a new random layout.
+restart starts with empty shelves and a new random layout. The opening
+collisions are muted while the tapes land.
 
 | Control | Action |
 | --- | --- |

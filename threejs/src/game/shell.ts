@@ -170,6 +170,7 @@ export function bootGame(options: ShellOptions): Shell {
   const parkedTape = new THREE.Matrix4().makeScale(0, 0, 0).setPosition(0, -10, 0);
   let nextLaunch = 0;
   let launchClock = -175;
+  let openingImpactMuteMs = 0;
   tapes.frustumCulled = !playerControls;
   pools.label.frustumCulled = !playerControls;
   scene.add(pools.group);
@@ -696,6 +697,10 @@ export function bootGame(options: ShellOptions): Shell {
   const onPhysicsImpact = (
     sound: 'tape-clack' | 'tape-impact', force: number, at: { x: number; y: number; z: number },
   ): void => {
+    if (openingImpactMuteMs > 0) {
+      openingImpactMuteMs = Math.max(openingImpactMuteMs, 350);
+      return;
+    }
     const distanceSquared = (at.x - camera.position.x) ** 2 +
       (at.y - camera.position.y) ** 2 + (at.z - camera.position.z) ** 2;
     const strength = Math.min(1, 0.84 * (force / 0.24) ** 0.62);
@@ -707,8 +712,11 @@ export function bootGame(options: ShellOptions): Shell {
     timer.update(frameTime);
     const now = performance.now();
     const dt = Math.min(timer.getDelta() * 1000, MAX_STEP_MS);
+    const opening = nextLaunch < openingQueue.length || openingImpactMuteMs > 0;
+    // Advance both the release schedule and physics on the same intro clock.
+    const physicsDt = opening ? Math.min(dt, 1_000 / 60) : dt;
     if (tapePhysics && handle.ready && nextLaunch < openingQueue.length) {
-      launchClock += dt;
+      launchClock += physicsDt;
       if (launchClock >= 55) {
         launchClock %= 55;
         const batch = openingQueue.slice(nextLaunch, nextLaunch + 9);
@@ -735,9 +743,12 @@ export function bootGame(options: ShellOptions): Shell {
           });
         }
         nextLaunch += batch.length;
+        // The final wave still has to fall before the room can go quiet.
+        if (nextLaunch === openingQueue.length) openingImpactMuteMs = 1_250;
       }
     }
-    tapePhysics?.step(dt, onPhysicsPose, onPhysicsImpact);
+    tapePhysics?.step(physicsDt, onPhysicsPose, nextLaunch < openingQueue.length ? undefined : onPhysicsImpact, opening);
+    openingImpactMuteMs = Math.max(0, openingImpactMuteMs - physicsDt);
     if (fanRotor) fanRotor.rotation.y = (fanRotor.rotation.y + dt * 0.0036) % (Math.PI * 2);
     if (cameraMode.mode() === 'player') {
       const forward = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);

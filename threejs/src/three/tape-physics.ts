@@ -3,6 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { Box } from './layout';
 
 const STEP = 1 / 120;
+const OPENING_STEP = 1 / 60;
 const GRAVITY = -9.81;
 const WAKE_DISTANCE = 0.14;
 const SUPPORT_IMPULSE = 0.012;
@@ -49,6 +50,8 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
   const strikes = new Map<string, { source: BodyEntry; other?: BodyEntry; force: number }>();
   let stepNumber = 0;
   let accumulator = 0;
+  let activeTapes = 0;
+  let crowdedStep = false;
   const position = new Vector3();
   const rotation = new Quaternion();
   const scale = new Vector3();
@@ -174,7 +177,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     }
   };
 
-  const readContact = (event: RAPIER.TempContactForceEvent): void => {
+  const readContact = (event: RAPIER.TempContactForceEvent, recordImpact = true): void => {
     const a = event.collider1();
     const b = event.collider2();
     const force = event.totalForceMagnitude();
@@ -186,6 +189,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
       dampRebound(first);
       dampRebound(second);
     }
+    if (!recordImpact) return;
     const key = pairKey(a, b);
     forces.set(key, Math.max(force, forces.get(key) ?? 0));
     if (force < IMPACT_THRESHOLD || force <= (strikes.get(key)?.force ?? 0)) return;
@@ -199,6 +203,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     if (strikeSpeed(first, second, normal) < MIN_STRIKE_SPEED) return;
     queueStrike(key, first, second, force);
   };
+  const readSilentContact = (event: RAPIER.TempContactForceEvent): void => readContact(event, false);
 
   return {
     put,
@@ -211,33 +216,53 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
       dtMs: number,
       onPose: (id: number, matrix: Matrix4) => void,
       onImpact?: (sound: ImpactSound, force: number, at: RAPIER.Vector) => void,
+      opening = false,
     ): void {
-      accumulator += Math.min(Math.max(0, dtMs), 50) / 1000;
-      if (accumulator < STEP) return;
-      while (accumulator >= STEP) {
+      // Release the opening budget only after the pile has mostly settled.
+      const crowded = opening || activeTapes >= (crowdedStep ? 36 : 64);
+      const step = crowded ? OPENING_STEP : STEP;
+      if (crowdedStep !== crowded) {
+        world.timestep = step;
+        world.integrationParameters.numSolverIterations = crowded ? 4 : 8;
+        world.integrationParameters.maxCcdSubsteps = crowded ? 1 : 3;
+        crowdedStep = crowded;
+      }
+      const frameBudgetMs = crowded ? step * 1_000 : 50;
+      accumulator += Math.min(Math.max(0, dtMs), frameBudgetMs) / 1000;
+      if (accumulator < step) return;
+      while (accumulator >= step) {
         stepNumber += 1;
+        if (!onImpact) {
+          world.step(contacts);
+          accumulator -= step;
+          contacts.drainContactForceEvents(readSilentContact);
+          contacts.clear();
+          previousForces.clear();
+          lastStrikeStep.clear();
+          continue;
+        }
         startingPairs.clear();
         strikes.clear();
         world.forEachActiveRigidBody(captureVelocity);
         world.step(contacts);
-        accumulator -= STEP;
+        accumulator -= step;
         contacts.drainCollisionEvents(rememberContact);
         contacts.drainContactForceEvents(readContact);
-        if (onImpact) addContactOnsets();
+        addContactOnsets();
         const usedForces = previousForces;
         previousForces = forces;
         forces = usedForces;
         forces.clear();
-        if (onImpact) {
-          for (const [key, { source, other, force }] of strikes) {
-            lastStrikeStep.set(key, stepNumber);
-            onImpact(other ? 'tape-clack' : 'tape-impact', force, source.body.translation());
-          }
+        for (const [key, { source, other, force }] of strikes) {
+          lastStrikeStep.set(key, stepNumber);
+          onImpact(other ? 'tape-clack' : 'tape-impact', force, source.body.translation());
         }
       }
+      activeTapes = 0;
       for (const [id, entry] of bodies) {
         if (entry.fixed) continue;
         const asleep = entry.body.isSleeping();
+        if (!asleep) activeTapes += 1;
         if (!asleep || !entry.wasAsleep) {
           const p = entry.body.translation();
           const q = entry.body.rotation();
