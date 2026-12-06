@@ -818,8 +818,11 @@ tests, plus one title:
 `filled` rises and the tape is `shelved`; `correct` counts it, so the row's tally
 reaches 8/8 while `complete` stays false and no ripple, sound or milestone
 fires; **a full board with one damaged tape seated does not fire the job
-milestone and `isComplete()` is false, and repairing that tape fires it** - the
-assertion that pins the job-level leak; a misfiled damaged tape is still a
+milestone and `isComplete()` is false, and repairing that tape and filing it
+again fires it** - because a tape cannot be repaired without leaving its row
+(picking it up unfiles it, which is the hole the row shows during the repair),
+so the recording happens on the re-file and `markRepaired` deliberately records
+nothing; the assertion pins the job-level leak; a misfiled damaged tape is still a
 silent misfile; a repaired tape behaves exactly like a sound one, so its row
 completes; `resync()` leaves the seated damaged tape where it is.
 

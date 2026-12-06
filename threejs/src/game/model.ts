@@ -1,20 +1,22 @@
-import { TAPES_TOTAL, defectBlocksFiling, type DefectType } from './constants';
+import { TAPES_TOTAL, tapeNeedsRepair, type DefectType } from './constants';
 import { ROWS, SLOTS_PER_ROW, type Wall } from '../three/layout';
-import type { Board, BoardTape } from './worldgen';
+import type { Board, BoardTape, TapeState } from './worldgen';
 
 /**
  * T2.1 — the sorting model. Pure: no Three.js, no DOM, no timers.
  *
- * The rules that live here and nowhere else (spec FR-3, the user's OQ-3 answer,
- * and the Godot build's milestone edge):
+ * The rules that live here and nowhere else (spec FR-3, the user's answer of
+ * 2026-12-06 06:15, and the Godot build's milestone edge):
  *
- *  - **A defect blocks filing.** A tape with an unrepaired defect cannot be
- *    seated at all; it bounces back. A repaired tape seats like a sound one.
+ *  - **A damaged tape files like any other.** Filing asks only that the slot is
+ *    free and the tape is loose. A damaged tape seats, groups and counts; the
+ *    one thing it does not do is earn its row's completion, so a row holding one
+ *    stays incomplete until it is repaired (T3.1a, `spec.md:141`).
  *  - **A misfile is silent.** A tape whose group does not match the row seats
  *    normally, looks like any other tape, and is simply not counted.
- *  - **Progress counts correct filings only**, as `correct / 512`: sound or
- *    repaired, seated in a row whose group matches. Every consumer reads it
- *    from `progress()`; a view that re-derives it is a bug, not a view.
+ *  - **Progress counts correct filings only**, as `correct / 512`: seated in a
+ *    row whose group matches, whether or not the tape is sound. Every consumer
+ *    reads it from `progress()`; a view that re-derives it is a bug, not a view.
  *  - **Milestones are permanent.** Row, Combo, Cabinet and Job Complete each
  *    record once, ever. Removing a row's last tape un-completes the row and
  *    does not take the milestone back; refilling it does not grant a second.
@@ -88,7 +90,7 @@ export interface TapeView {
   symbolId: number;
   defect: DefectType | null;
   repaired: boolean;
-  state: 'shelved' | 'loose';
+  state: TapeState;
   row: number | null;
   slot: number | null;
   /** Seated in a row whose label matches. False for loose tapes and misfiles. */
@@ -128,8 +130,7 @@ export type FileRefusal =
   | 'bad-row'
   | 'bad-slot'
   | 'occupied'
-  | 'not-loose'
-  | 'blocked-defect';
+  | 'not-loose';
 
 export interface FileOutcome {
   ok: boolean;
@@ -169,6 +170,14 @@ export interface Model {
   board(): Board;
 }
 
+/**
+ * The soundness question, asked once. `tapeNeedsRepair` in `constants` is the
+ * definition; this is its negation, kept because the row-completion predicate
+ * reads as a sentence this way and because `T3.1a`'s plan moves the name here
+ * rather than deleting it (`plan-m3.md` §3.11).
+ */
+const tapeIsSound = (tape: BoardTape): boolean => !tapeNeedsRepair(tape);
+
 const view = (tape: BoardTape, rows: Board['rows']): TapeView => {
   const row = tape.row === null ? null : rows[tape.row];
   const correct = row !== undefined && row !== null && tape.state === 'shelved' && row.group === tape.group;
@@ -193,18 +202,18 @@ export function createModel(board: Board): Model {
   const cabinetMilestones = new Set<number>();
   let jobComplete = false;
 
-  const tapeIsSound = (tape: BoardTape): boolean => !defectBlocksFiling(tape.defect) || tape.repaired;
-
   const rowState = (index: number): RowView => {
     const row = board.rows[index];
     if (!row) throw new Error(`no row ${index}`);
     let filled = 0;
     let correct = 0;
+    let unsound = 0;
     for (const id of row.slots) {
       if (id === null) continue;
       filled += 1;
       const tape = byId.get(id);
-      if (tape && tape.group === row.group && tapeIsSound(tape)) correct += 1;
+      if (tape && tape.group === row.group) correct += 1;
+      if (tape && !tapeIsSound(tape)) unsound += 1;
     }
     return {
       index,
@@ -214,7 +223,7 @@ export function createModel(board: Board): Model {
       filled,
       correct,
       misfiled: filled - correct,
-      complete: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW,
+      complete: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW && unsound === 0,
     };
   };
 
@@ -264,17 +273,20 @@ export function createModel(board: Board): Model {
         if (id === null) continue;
         filed += 1;
         const tape = byId.get(id);
-        if (tape && tape.group === row.group && tapeIsSound(tape)) correct += 1;
+        if (tape && tape.group === row.group) correct += 1;
         else misfiles += 1;
       }
     }
     return { correct, total: TAPES_TOTAL, filed, misfiles };
   };
 
-  const isComplete = (): boolean => {
-    const now = progress();
-    return now.filed === TAPES_TOTAL && now.misfiles === 0 && now.correct === TAPES_TOTAL;
-  };
+  /**
+   * The job ends when every row completes, not when the counts add up: a row
+   * holding a damaged tape never completes (rowState above), so a full board
+   * with one damaged tape seated is not a finished job. `rowComplete` already
+   * implies 512 filed and no misfiles.
+   */
+  const isComplete = (): boolean => board.rows.every((row) => rowComplete(row.index));
 
   const file = (tapeId: number, rowIndex: number, slot: number): FileOutcome => {
     const tape = byId.get(tapeId);
@@ -286,10 +298,6 @@ export function createModel(board: Board): Model {
     }
     if (row.slots[slot] !== null) return { ok: false, reason: 'occupied', misfile: false, milestones: [] };
     if (tape.state !== 'loose') return { ok: false, reason: 'not-loose', misfile: false, milestones: [] };
-    // OQ-3: every defect blocks filing until it is repaired. The tape stays
-    // loose and nothing about the row changes.
-    if (!tapeIsSound(tape)) return { ok: false, reason: 'blocked-defect', misfile: false, milestones: [] };
-
     row.slots[slot] = tape.id;
     tape.state = 'shelved';
     tape.row = rowIndex;

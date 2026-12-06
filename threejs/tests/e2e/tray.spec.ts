@@ -199,7 +199,11 @@ test('T-TRAY: a header drop files what fits, in tray order, and the rest stay', 
   expect(round(result.second.slice(12, 15))).toEqual(round(setup.points[1]!));
 });
 
-test('T-TRAY: a damaged tape may enter the tray but cannot file', async ({ page }) => {
+// The probe's synthetic `setBlocked` lever, not the game's rule: a damaged tape
+// in the game files from the tray like any other (T3.1a). What this pins is that
+// the tray batch asks the page's veto and skips the tape it refuses, without
+// stopping the tapes behind it.
+test('T-TRAY: the tray batch honours the page veto - a blocked tape enters and does not file', async ({ page }) => {
   await open(page);
   const result = await page.evaluate(() => {
     const probe = (window as unknown as { __probe: Probe }).__probe;

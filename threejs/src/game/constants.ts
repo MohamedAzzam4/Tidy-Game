@@ -35,15 +35,18 @@ export const DEFECT_TYPES = ['rewind', 'sticker', 'paint'] as const;
 export type DefectType = (typeof DEFECT_TYPES)[number];
 
 /**
- * OQ-3, the Godot rule the user kept: *every* defect blocks filing, and
- * progress counts correct filings only.
+ * Does this tape still need the bench? (user, 06:15: a damaged tape files and
+ * groups like any other, and what it does not do is earn its group's
+ * completion.)
  *
- * This deliberately differs from `origin/tidy-tapes:src/game/types.ts`, where
- * `defectBlocksFiling` let a paint scuff through. The user's OQ-3 answer wins
- * over the 2D build; T-DEFECT and T-PAINT assert the 3D behaviour.
+ * This replaces `defectBlocksFiling`, which answered "does the defect block
+ * filing" - a question the rule change deleted. The two fields are not
+ * redundant: `repaired` is set between `markRepaired` and `clearDefect` inside
+ * the completion seam, so a tape can be repaired and still carry its defect,
+ * and that tape does not need the bench again.
  */
-export function defectBlocksFiling(defect: DefectType | null): boolean {
-  return defect !== null;
+export function tapeNeedsRepair(tape: { defect: DefectType | null; repaired: boolean }): boolean {
+  return tape.defect !== null && !tape.repaired;
 }
 
 /** Stacks of loose tapes: 1..8 high, and a chain that never leans past limits. */

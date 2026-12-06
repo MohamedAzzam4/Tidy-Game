@@ -157,14 +157,19 @@ export interface InteractionOptions {
    * row it came from can be refilled while it is held.
    */
   onUnfile?: (id: number, row: number, slot: number) => void;
-  /** May this tape file at all? OQ-3: a defect says no until it is repaired. */
+  /**
+   * May this tape file at all? The tray batch asks it (`trayCanFile` falls
+   * back to this), and the drag no longer does: T3.1a deleted the defect rule,
+   * so a free slot is the whole of the drop's condition. The shell's answer is
+   * "the tape is loose".
+   */
   canFile?: (id: number) => boolean;
   /** The drop reached a slot: file it. Returning false turns the drop into a return. */
   onFile?: (id: number, row: number, slot: number) => boolean | void;
   /**
    * Seat a tape back into the slot it came from on a cancel, bypassing the
    * filing rule. A tape that was already in a slot may go back into it even if
-   * it could not be filed there today (a defect blocks filing, OQ-3, not
+   * it could not be filed there today (the page's `canFile` veto is not
    * occupancy).
    */
   onRestore?: (id: number, row: number, slot: number) => boolean;
@@ -186,12 +191,14 @@ export interface InteractionOptions {
 
 export interface DropResult {
   /**
-   * `blocked-defect` is a refusal, not a miss: the drop found a free slot and
-   * the tape may not file there (`interaction.gd:271-277` - a defective tape is
-   * bounced home with a thud and the repair hint, not treated as a bad aim).
-   * A player who cannot tell a refusal from a miss learns nothing.
+   * `blocked-defect` used to sit here as a fourth kind: the drop found a free
+   * slot and the tape was not allowed to enter it (`interaction.gd:271-277`).
+   * T3.1a deleted it with the rule it carried - a damaged tape files like any
+   * other (the user, 06:15) - and the drop consults no veto at all now: a free
+   * slot seats the tape. `return` is the release that found nothing, which by
+   * the player's rule keeps the tape in the hand.
    */
-  kind: 'slot' | 'desk' | 'return' | 'blocked-defect';
+  kind: 'slot' | 'desk' | 'return';
   row?: number;
   slot?: number;
   /** Where the drop was evaluated, in world space. */
@@ -341,7 +348,9 @@ export function installInteraction(options: InteractionOptions): Interaction {
 
   // ------------------------------------------------------------- T2.5 tray
   let trayState = emptyTray();
-  const trayCanFile = options.trayCanFile ?? (() => true);
+  // The tray batch is the one caller left that can veto a tape, so `canFile`
+  // still means something: a page that sets only that one option is honoured.
+  const trayCanFile = options.trayCanFile ?? options.canFile ?? (() => true);
 
   const park = (id: number): void => {
     writeMatrix(id, new THREE.Matrix4().compose(new THREE.Vector3(0, -10, 0), new THREE.Quaternion(), new THREE.Vector3(0, 0, 0)));
@@ -412,19 +421,15 @@ export function installInteraction(options: InteractionOptions): Interaction {
    * no row-channel box anywhere in the build's drop path - the channel is our
    * picking volume, and gating a drop on it rejected drops the build seats.
    *
-   * The defect rule is not part of the slot search either: the build finds the
-   * slot and refuses at release (`interaction.gd:271-277`), which is why a
-   * refusal gets its own kind instead of looking like a bad aim.
+   * A free slot is enough to seat a tape. The build refused at release for one
+   * reason, a defect (`interaction.gd:271-277`), and T3.1a removed that rule
+   * with the user's 06:15 answer, so nothing else stands between a drop and a
+   * seat. The slot search is the whole of the drop rule again.
    */
-  const dropTarget = (point: THREE.Vector3, id: number | null): DropResult => {
+  const dropTarget = (point: THREE.Vector3): DropResult => {
     const at: [number, number, number] = [point.x, point.y, point.z];
     const hit = nearestSlot(point, rows, (row, slot) => isSlotFree(row, slot, from));
-    if (hit) {
-      if (id !== null && options.canFile && !options.canFile(id)) {
-        return { kind: 'blocked-defect', row: hit.row, slot: hit.slot, point: at };
-      }
-      return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
-    }
+    if (hit) return { kind: 'slot', row: hit.row, slot: hit.slot, point: at };
     if (overDesk(point)) return { kind: 'desk', point: at };
     return { kind: 'return', point: at };
   };
@@ -479,11 +484,11 @@ export function installInteraction(options: InteractionOptions): Interaction {
     const tape = drag.tape;
     const position = new THREE.Vector3(...(drag.position ?? [0, 0, 0]));
     const aimPoint = new THREE.Vector3(...(drag.aim ?? drag.position ?? [0, 0, 0]));
-    const drop = dropTarget(aimPoint, drag.tape);
+    const drop = dropTarget(aimPoint);
     drag.drop = drop;
     options.onDrop?.(drop);
 
-    if (drop.kind === 'return' || drop.kind === 'blocked-defect') {
+    if (drop.kind === 'return') {
       // The player's rule (2026-12-05): a click that lands on nothing does not
       // drop the tape. It stays in his hand, still held, and the drag is not
       // over - he asked for this because it is clearer than the tape flying
@@ -492,9 +497,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
       //
       // So `return` is no longer an outcome of a release at all: the tape goes
       // back only on a cancel (pointer left the canvas, input cancelled), which
-      // is where the pose restore and the tray restore now live. A refusal on a
-      // slot the tape may not enter (`blocked-defect`) keeps the tape held too,
-      // and only says so with the refusal sound.
+      // is where the pose restore and the tray restore now live.
       // The drag is not over, so the input layer stays in drag mode and Escape
       // still reaches a cancel. Announcing `onDragEnd` here is what killed
       // Escape after one invalid click (found by the verifier, 2026-12-05).

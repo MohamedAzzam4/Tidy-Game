@@ -48,7 +48,13 @@ import {
 } from './constants';
 import { GROUPS, ROWS, slotWorld, type Wall } from '../three/layout';
 
-export type TapeState = 'shelved' | 'loose';
+/**
+ * `'held'` and `'repair'` are the two M3 states `spec.md:362` declares: a tape
+ * in the player's hand, and a tape on the bench mat. Nothing writes them until
+ * T3.3; the vocabulary lands here so the model, the view and the spec share one
+ * list.
+ */
+export type TapeState = 'shelved' | 'loose' | 'held' | 'repair';
 
 /** One tape on the board. Truth lives here; the renderer is a view of it. */
 export interface BoardTape {

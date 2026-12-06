@@ -103,10 +103,14 @@ look in Three.js.
   0.01575 m, and nothing else. A grep for `TAPE_H` in `threejs/src` must return
   the thickness and only the thickness.
 - **Surface**: a thing tapes rest on, defined by a rectangle (centre plus
-  half-extents on x and z) and a **top plane** y. Six of them: the desk, two
-  side tables, three floor patches. A surface's rectangle is what FR-18's
-  bounds are measured against, and the floor patches are surfaces too, so a
-  tape that falls is inside a surface rather than outside all of them.
+  half-extents on x and z) and a **top plane** y. Seven of them: the desk, two
+  side tables, three floor patches, and `floor-room`, the catch-all a floor
+  drop needs so that a tape landing outside every patch is still on a declared
+  surface. The scatter list is pinned to the other six (`constants.ts:60`), so
+  the board is generated on six surfaces and a landing may use all seven. A
+  surface's rectangle is what FR-18's bounds are measured against, and the
+  floor patches are surfaces too, so a tape that falls is inside a surface
+  rather than outside all of them.
 - **Pile vs Stack**: a **stack** is a structural support chain of loose tapes
   on one surface position (heights 1-8 at board start, `room.gd:360`); a
   **pile** is whatever loose tapes are resting on one surface at any moment,
@@ -138,22 +142,27 @@ look in Three.js.
   the approved room (`room.gd:360`). Every stack has a declared support chain
   down to a surface (see Appendix B).
 - **Progress**: the count of **correct filings**, shown as `correct / 512`: a
-  tape counts only when it is sound (or repaired) and sits in a row whose
-  label matches it. A defective tape cannot be filed at all (it bounces back
-  until repaired), and a misfile is accepted silently but never counted.
-- **Milestone (reward)**: a permanent one-time celebration: **Row** (a row full
-  and correct), **Combo** (both of a group's rows full and correct), **Cabinet**
-  (**every row of a block** full and correct - blocks are 4, 3 or 1 rows since
+  tape counts when it sits in a row whose label matches it, whether or not it
+  is damaged. A damaged tape files and groups like any other tape; what it
+  does not do is earn its row's completion, so a row holding one stays
+  incomplete until that tape is repaired (OQ-3, amended by the user
+  2026-12-06 06:15). A misfile is accepted silently but never counted.
+- **Milestone (reward)**: a permanent one-time celebration: **Row** (a row full,
+  correct, and holding no tape that needs repair), **Combo** (both of a group's
+  rows complete in that sense), **Cabinet** (**every row of a block** complete
+  in that sense - blocks are 4, 3 or 1 rows since
   the 2026-12-06 cut at level boundaries, so a one-row block is a real block and
-  must be able to fire this), **Job Complete** (all 512 slots
-  filled, zero misfiles). Each has distinct feedback; each is recorded and never
+  must be able to fire this), **Job Complete** (every row complete: all 512
+  slots filled, every tape in a matching row, and no seated tape awaiting
+  repair). Each has distinct feedback; each is recorded and never
   re-granted, including after remove + refile.
 - **Tiny Chime / cozy arpeggio**: synthesized sounds (no audio files). Chime =
   soft two-note bell; arpeggio = warm three-note rise; magnetic tuck = soft
   descending "shff" ending in a muted plastic "tuk" at seat.
 - **Station**: preset first-person viewpoint (Home, Desk, Shelves, Bench).
-  HUD buttons glide the player there. Diagnostic cameras are separate and only
-  for automated review.
+  HUD buttons switch the camera to that station's preset; they do not move the
+  player, who stays where he is standing. Diagnostic cameras are separate and
+  only for automated review.
 - **Reviewer**: the Phase 2 review agent defined in `AGENTS.md`; its checklist
   is `test-plan.md` section 6.
 
@@ -248,7 +257,9 @@ row completion, silent misfiles, and pulling a tape out from under a pile.
    seeds).
 2. **Given** a held tape, **When** it is released overlapping a row's channel
    (the row volume inflated by half a tape), **Then** it seats into the nearest
-   free slot with the tuck; released elsewhere it glides back to its prior pose.
+   free slot with the tuck, damaged or not; released over the desk or the floor
+   it is put down there, and released over empty air it stays in the hand and
+   the drag stays live (the player's rule, 2026-12-05).
 3. **Given** a row filled with 8 correct tapes, **When** the last seats,
    **Then** the Row milestone fires once; a full but misfiled row stays silent.
 4. **Given** TAB pressed at any time, **When** cursor mode toggles, **Then** no
@@ -257,9 +268,13 @@ row completion, silent misfiles, and pulling a tape out from under a pile.
 ### User Story 3 - Repair damaged tapes at the bench (Priority: P3)
 
 About 11% of tapes arrive damaged, visible on the tape at inspection distance.
-**R** while pointing at a damaged tape enters **repair mode**: camera glides to
-the bench preset, the tape rests on the mat, the 3-slot tool tray (pencil,
-tweezers, marker) wakes. Minigames:
+Repair happens only at the bench, and only because the player walked there: he
+carries the damaged tape with him, or leaves it on the floor and comes back for
+it. Standing within reach of the bench with a damaged tape on the mat, **R**
+starts the phase that tape's defect needs. Nothing moves the camera on its own:
+the lens eases to a 34-degree close-up because he is standing there, and eases
+back when he walks away. The three tools (pencil, tweezers, marker) are objects
+on the bench, picked up in the hand. Minigames:
 
 - **Pencil rewind** (spilled ribbon): drag the pencil into the spool hub; it
   snaps and stays; hold and wind circles around the hub. Rough ovals, triangles
@@ -269,11 +284,13 @@ tweezers, marker) wakes. Minigames:
 - **Tweezers sticker swap** (torn sticker): peel the torn sticker, wipe the
   residue, drag a fresh same-symbol sticker onto the spot, press.
 - **Marker touch-up** (faded shell): rub the matching marker over the patch
-  until covered. A faded tape cannot be filed until this is done (FR-4, the
-  user's OQ-3 answer); repairing changes appearance and clears the block.
+  until covered. A faded tape files like any other tape (OQ-3, amended by the
+  user 2026-12-06 06:15); what the repair buys is its row's completion, and it
+  changes the tape's appearance.
 
-On finish the tape flies (~0.7 s eased) to the outlined **return spot** beside
-the bench, lands `loose`, and behaves as never-damaged.
+On finish the tape is set down on the bench's right-hand side, where finished
+tapes stack until the player leaves and takes them, and it behaves as
+never-damaged.
 
 **Why this priority**: second loop, but sorting must work first.
 
@@ -287,8 +304,9 @@ synthetic gestures, assert state transitions and the return flight.
    and all three types appear. (The 18 floor is a legacy minimum; it never binds
    at 512.)
 2. **Given** any damaged tape (ribbon, sticker or faded shell), **When** the
-   player tries to file it, **Then** it bounces back gently and is not filed;
-   after repair it files normally and counts.
+   player files it, **Then** it seats like any other tape and counts as
+   correctly placed, and its row does not complete until the tape is repaired
+   (OQ-3, amended 2026-12-06).
 3. **Given** the rewind minigame, **When** the player winds rough ovals or
    triangles, **Then** progress follows real circular motion only and the
    ratchet tracks it.
@@ -315,9 +333,9 @@ synthetic input, roundtrip saves.
 3. **Given** a full tray, **When** a tape is double-clicked, **Then** it stays
    put, with the HUD hint "tray full" and the soft invalid sound.
 4. **Given** the tray header dropped on a row, **When** the drop lands,
-   **Then** tray tapes without blocking defects file into free slots in tray
-   order until the row is full; the rest stay in the tray; a drop elsewhere
-   cancels. Damaged tapes may sit in the tray; they cannot file until repaired.
+   **Then** tray tapes file into free slots in tray order until the row is
+   full, damaged tapes included; the rest stay in the tray; a drop elsewhere
+   cancels.
 
 ### Edge Cases
 
@@ -380,18 +398,20 @@ synthetic input, roundtrip saves.
   double-click loads the first free tray slot; right-drag marquee after
   Marquee Pickup (before it, right-drag pans the view).
 - **FR-4 Defects**: count `max(18, round(total * 0.11))`, one defect per damaged
-  tape, all three types per board. **Every defect blocks filing**: a damaged
-  tape released over a row bounces back gently and is not accepted until it
-  has been repaired at the bench. This is the approved Godot build's rule and
-  it deliberately overrides the 2D README, where `paint` was cosmetic and
-  filing was allowed; the user chose the Godot rule on 2026-12-05 (OQ-3), so
-  the marker minigame is mandatory for a `paint` tape rather than optional
-  polish. Damage is visible on the tape; Defect Scanner highlights it.
+  tape, all three types per board. **A damaged tape files like any other** and
+  counts as correctly placed; what it does not do is earn its row's
+  completion, so a row holding one stays incomplete until that tape is
+  repaired (the user, 2026-12-06 06:15, superseding the Godot rule he chose on
+  2026-12-05 - see OQ-3). The 2D README treated `paint` as cosmetic and
+  counted every shelved tape; the 3D build counts a tape in a matching row and
+  lets the row, not the filing, carry the defect. Damage is visible on the
+  tape; Defect Scanner highlights it.
 - **FR-5 Repair**: the three minigames of US3, entered with **R** on a damaged
-  tape; the repaired tape flies to the return spot and becomes `loose`,
-  rule-identical to clean. The approved Godot build entered repair by dropping
-  a tape on the mat and left it there; the 2D rules' R entry plus return
-  flight are authoritative here.
+  tape that is on the mat, standing within reach of the bench; the repaired
+  tape is set down on the bench's right-hand side and is rule-identical to
+  clean. No camera glide and no return flight: the player walked to the bench,
+  the lens is a close-up because he is standing there, and he carries the
+  repaired tape away himself (the user's design correction, 2026-12-06 06:05).
 - **FR-6 Audio**: all sounds synthesized with Web Audio (no files): magnetic
   tuck, Tiny Chime, cozy arpeggio, rewind ratchet, tool foley, invalid hint.
   Silent until first gesture; HUD sound toggle. Envelopes are stated as
@@ -439,14 +459,17 @@ synthetic input, roundtrip saves.
   flags, event hooks, camera presets, renderer counters, programmatic tape
   control.
 - **FR-11 HUD**: progress (`correct / 512`), four station buttons, skills panel,
-  sound toggle, 3-slot repair tool tray (dimmed until repair mode). Readable at
-  1080p; never overlaps scene controls.
+  sound toggle. The three repair tools are objects on the bench, picked up in
+  the hand, not a HUD tray. Readable at 1080p; never overlaps scene controls.
 - **FR-12 Movement**: first-person WASD walking with mouse-look while captured
   (pointer lock), pitch clamp ±1.2 rad, staying inside walkable bounds; eye
-  height 1.62 m, walk 2.6 m/s, look 0.0022 rad/px, camera glide 0.7 s
-  (`player.gd:4-8`, `interaction.gd:381`); station buttons glide the player;
-  wheel zooms (FOV clamp 40-90). No jump. The **player** has no physics: no
-  collision with furniture, no ragdoll, no momentum. The **loose tapes** are
+  height 1.62 m, walk 2.6 m/s, acceleration 12, look 0.0022 rad/px
+  (`player.gd:4-8`); station buttons switch the camera and do not move the
+  player; wheel zooms (FOV clamp 40-90). No jump, no sprint, no crouch, no
+  gravity, no step-up. The **player collides**: a circle against the room's
+  furniture, structure and shelving, resolved one axis at a time so he slides
+  along a face, with no sound, no bump and no camera shake. No ragdoll, no
+  momentum. The **loose tapes** are
   simulated (FR-17), which is the one place a rigid-body step exists. The approved build also had a Shift sprint (4.2 m/s, `player.gd:5-6`);
   it is not carried unless the user asks for it.
 - **FR-13 Input state machine**: **the matrix below is normative** (moved here
@@ -462,15 +485,15 @@ synthetic input, roundtrip saves.
   | walk + free cursor | right-drag | pan view (or marquee once the skill is unlocked) |
   | walk + free cursor | TAB | request pointer lock |
   | walk + locked | mouse move | look; pitch clamp ±1.2 rad (about ±68.7°) |
-  | walk + locked | WASD | walk; collision keeps the player in the room (no player physics, FR-12) |
+  | walk + locked | WASD | walk; collision keeps the player out of the furniture, structure and shelving (FR-12) |
   | walk + locked | Esc | the browser releases the lock, so the game returns to free cursor; also cancels a drag |
   | drag (any) | release over a row channel | seat in the nearest free slot, or bounce back if the tape is defective (FR-4) |
   | drag (any) | release over a pile or a surface | drop: the tape falls and the pile reacts (FR-17) |
   | drag (any) | click on empty air | nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05) |
   | drag (any) | Esc | cancel: return to the prior pose |
   | drag (any) | power expires | no effect on the drag |
-  | bench | R on a damaged tape | enter repair (camera glide) |
-  | bench | Esc / finish | exit to walk at the bench station |
+  | bench | R on a damaged tape on the mat | start the phase its defect needs; the camera does not move (FR-5) |
+  | bench | Esc / finish | put the tool down, discard the gesture, `mode` back to `walk` where he stands |
   | tray | double-click tape | load the first free slot; if full, hint plus invalid sound |
   | tray | drag the header onto a row | batch file what fits |
   | skills panel | Esc / click outside | close; powers unaffected |
@@ -637,8 +660,10 @@ synthetic input, roundtrip saves.
 - **FR-21 A tape on the floor is a loose state**: a tape that falls to the
   floor is loose there, stays where it landed, is selectable and can be picked
   up and filed like any other loose tape. **State**: to build. **Acceptance**:
-  (a) such a tape is `state: loose` with `surfaceId` naming the floor patch it
-  landed on; (b) it can be picked and filed; (c) the board still counts 512.
+  (a) such a tape is `state: loose` with `surfaceId` naming the surface it
+  landed on - one of the three floor patches, or `floor-room` when it landed
+  outside all of them (the seventh surface, above); (b) it can be picked and
+  filed; (c) the board still counts 512.
   **Board constraints**: compatible with 512/512: a tape on the floor is a tape
   not in a slot, which the completion count already handles, but a floor tape
   must never be counted as shelved and must never be lost to a surface it
@@ -900,7 +925,8 @@ document may claim a test ran before its run output exists.
   name a new suite into or out of the gate at will. The
   BOARD_SEED_SWEEP (200 seeds) holds for the initial board: 16 per group, 512
   total, defect count and types, and seed replay; and one full-board completion
-  is verified end to end by scripted play. A test that cannot be made to pass
+  is verified end to end by scripted play, where completion is every row
+  complete rather than the counts adding up (Appendix A, Completion). A test that cannot be made to pass
   is reported as a finding to the user, not quarantined.
 - **SC-3**: draw calls <= 400, triangles <= 900k with the full board (CI), and
   60 FPS at 1080p on the reference hardware (user-run step, recorded with
@@ -954,14 +980,21 @@ document may claim a test ran before its run output exists.
   so the spatial checks stay clean; every bay is therefore either a playable
   row or a declared decor/empty bay, and T-LAYOUT asserts it.
 - **OQ-3 Progress and defect rules: ANSWERED by the user 2026-12-05, take the
-  Godot rule.** A defective tape bounces back gently from the shelf and is not
-  accepted until it is repaired at the bench, for all three defect types; and
-  the progress count counts only tapes that are sound or repaired **and** sit
-  in a row whose label matches. This deliberately diverges from the 2D README,
-  which counted every shelved tape and treated `paint` as cosmetic, because
-  the user preferred the approved build's behaviour. The reason recorded here
-  is his: a defective tape should not be shelf-ready and a wrong row should
-  not advance the count.
+  Godot rule; AMENDED by the user 2026-12-06 06:15, and the amendment wins.**
+  The 2026-12-05 answer made a defective tape bounce back from the shelf until
+  it was repaired, for all three defect types. On 2026-12-06 the user reversed
+  the filing half of it, in his words: a damaged tape is like any other tape
+  in everything, and what it does not do is earn the completion of the group
+  it is placed in; he does not need to know a tape is damaged now, because a
+  skill will tell him later; the tape is not prevented from being put inside
+  the shelves. So a damaged tape files, groups and counts as correctly
+  placed, and its row stays incomplete until it is repaired: the row, not the
+  filing, is where the defect bites. The progress count therefore counts a
+  tape that sits in a row whose label matches, sound or not, and completion is
+  every row complete (Appendix A). What survives from 2026-12-05 is the other
+  half, unchanged: a wrong row never advances the count, and a misfile is
+  silent. This diverges from the 2D README, which counted every shelved tape
+  and treated `paint` as cosmetic.
 
 - **OQ-4 Picking from a pile: ANSWERED by the user 2026-12-06.** His answer is
   a design, not a pick between the two options offered. The player selects any
@@ -994,9 +1027,12 @@ and defects are removable (all three types repair at the bench).
 Therefore every board admits a fully correct final state with every slot
 filled. T-MATH will assert across 200 seeds: 16 per group, total 512, defect
 count `max(18, round(512*0.11))` = 56 with all three types, seed replay
-identical, and a greedy constructive filing reaching completion.
+identical, and a greedy constructive filing reaching a complete board.
 
-**Completion**: all 512 slots filled and zero misfiles (Job Complete).
+**Completion**: every row complete - all 512 slots filled, every tape in a row
+whose label matches, and no seated tape that needs repair (Job Complete). A
+board full of correctly placed tapes with one damaged tape among them is not
+complete, and becomes complete when that tape is repaired.
 
 ## Appendix B - Spatial invariants (summary; suites in test-plan.md)
 

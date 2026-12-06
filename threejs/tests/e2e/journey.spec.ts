@@ -186,7 +186,7 @@ test('J-c: take a tape off the shelf and file it into another slot of the row', 
   ]);
 });
 
-test('J-defect: a defective tape finds a free slot and is refused with its own kind', async ({ page }) => {
+test('J-damaged: a damaged tape seats in a free slot like any other', async ({ page }) => {
   await page.addInitScript(installHelpers);
   await page.goto('/?probe=1');
   await page.waitForFunction(() => (window as unknown as { __probe?: { ready: boolean } }).__probe?.ready === true);
@@ -206,56 +206,45 @@ test('J-defect: a defective tape finds a free slot and is refused with its own k
     if (!where) return null;
     const target = where.slot === 0 ? 1 : where.slot - 1;
     probe.vacateSlot(where.row, target);
+    // The page's own "damaged" lever, set exactly the way the old refusal test
+    // set it. T3.1a deleted the rule it used to feed (the user, 06:15: a
+    // damaged tape is like any other tape in everything), so it changes nothing
+    // about a drop: a free slot is the whole of the drop's condition.
     probe.setBlocked(hit.id, true);
     const world = probe.slotPoint(where.row, target)!;
     const ndc = probe.project(world[0], world[1], world[2]);
     probe.beginDrag(hit.nx, hit.ny);
     probe.updateDrag(ndc[0], ndc[1]);
-    const aim = probe.drag().aim;
     const dropped = probe.endDrag();
-    // The sound is played by the drop, so it is in the state after it.
-    const sounds = probe.drag().sounds;
     probe.setBlocked(hit.id, false);
-    return { hit, from: where, to: { row: where.row, slot: target }, aim, dropped, sounds, filed: probe.filed() };
+    return { hit, from: where, to: { row: where.row, slot: target }, dropped, filed: probe.filed() };
   });
 
   expect(step, 'a tape is on screen at the shelf camera and sits in a slot').not.toBeNull();
-  // The slot is free and in reach: this is a refusal, not a miss.
-  expect(step!.dropped!.kind, 'a defective tape is refused by its own kind, not as a miss').toBe('blocked-defect');
+  expect(step!.dropped!.kind, 'a damaged tape is not refused: the free slot seats it').toBe('slot');
   expect(step!.dropped!.row).toBe(step!.to.row);
   expect(step!.dropped!.slot).toBe(step!.to.slot);
-  expect(step!.sounds, 'a refusal sounds like a refusal').toContain('invalid');
-  expect(step!.filed, 'a refused tape files nowhere').toEqual([]);
 
-  // STEP: the refusal keeps the tape in the hand.
-  // His rule for empty air, applied to a refusal: the tape does not fly back,
-  // the player still holds it, and he can try another slot without re-grabbing.
-  // One named step so that if he chooses the other way (a refusal returns the
-  // tape), this is the block that inverts.
-  const held = await page.evaluate(() => {
-    const probe = (window as unknown as { __probe: Probe }).__probe;
-    return { phase: probe.drag().phase, tape: probe.drag().tape, input: probe.input().mode };
-  });
-  expect(held.phase, 'a refusal leaves the drag live, not idle').toBe('dragging');
-  expect(held.tape).toBe(step!.hit.id);
-  expect(held.input, 'and the input layer is still in drag mode, so Escape still reaches it').toBe('drag');
-
-  // The way out is a cancel, and it puts the tape back where it came from.
-  await page.evaluate(() => {
-    const probe = (window as unknown as { __probe: Probe }).__probe;
-    probe.cancelDrag();
-  });
   await waitIdle(page);
   const after = await page.evaluate(
     ({ id, row, slot }: { id: number; row: number; slot: number }) => {
       const probe = (window as unknown as { __probe: Probe }).__probe;
       const m = probe.tapeMatrix(id);
       const world = probe.slotPoint(row, slot)!;
-      return { at: [m[12], m[13], m[14]], world, at2: probe.drag().phase };
+      return { at: [m[12], m[13], m[14]], world, filed: probe.filed(), phase: probe.drag().phase };
     },
-    { id: step!.hit.id, row: step!.from.row, slot: step!.from.slot },
+    { id: step!.hit.id, row: step!.to.row, slot: step!.to.slot },
   );
   for (let axis = 0; axis < 3; axis += 1) {
-    expect(Math.abs(after.at[axis] - after.world[axis]), `a refused tape goes home, axis ${axis}`).toBeLessThan(1e-3);
+    expect(
+      Math.abs(after.at[axis] - after.world[axis]),
+      `the damaged tape ended on the target slot, axis ${axis}`,
+    ).toBeLessThan(1e-3);
   }
+  expect(after.filed, 'the page counted the filing: a damaged tape files like any other').toEqual([
+    { id: step!.hit.id, row: step!.to.row, slot: step!.to.slot },
+  ]);
+  // The refusal used to leave the drag live so the player could try again. With
+  // the refusal gone the drop is over, and the tape is on the shelf.
+  expect(after.phase, 'the drag is over, not held open by a refusal').toBe('idle');
 });

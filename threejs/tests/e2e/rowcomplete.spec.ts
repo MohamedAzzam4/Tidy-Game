@@ -33,7 +33,9 @@ type Shell = {
       rows: Array<{ index: number; group: number; slots: Array<number | null> }>;
       tapes: Array<{ id: number; group: number; state: string; defect: string | null }>;
     };
-    tape: (id: number) => { state: string; row: number | null; slot: number | null } | null;
+    tape: (
+      id: number,
+    ) => { state: string; row: number | null; slot: number | null; defect: string | null; repaired: boolean } | null;
     milestones: () => { rows: number; combos: number; cabinets: number; jobComplete: boolean };
     unfile: (id: number) => { ok: boolean };
     file: (id: number, row: number, slot: number) => { ok: boolean; milestones: string[] };
@@ -58,12 +60,19 @@ test('T-ROWCOMPLETE: completing a row ripples it once and shows the row banner',
     const board = shell.model.board();
     const cameras = ['02_pile', '01_room', '04_shelf', '06_backright', '05_macro'];
     const onScreen = (q: number[]) => Math.abs(q[0]) <= 0.85 && Math.abs(q[1]) <= 0.85;
-    // One free slot and nothing damaged seated in it: `complete` needs all
-    // eight correct and sound, so a row with a defective tape in place can never
-    // be completed by one filing.
+    // One free slot and every seated tape sound: `complete` needs eight correct
+    // tapes and none of them awaiting repair, so a row holding a damaged tape
+    // cannot be completed by one filing however full it is (T3.1a, the user's
+    // 06:15 rule). Before that rule the row only had to be full and correct.
+    const sound = (id: number | null): boolean => {
+      if (id === null) return true;
+      const tape = shell.model.tape(id);
+      return tape !== null && (tape.defect === null || tape.repaired);
+    };
     const short = board.rows
       .map((row) => ({ row, free: row.slots.filter((slot) => slot === null).length }))
       .filter((entry) => entry.free === 1 && shell.model.rowState(entry.row.index).correct === 7)
+      .filter((entry) => entry.row.slots.every(sound))
       .map((entry) => entry.row);
     for (const row of short) {
       const slot = row.slots.indexOf(null);

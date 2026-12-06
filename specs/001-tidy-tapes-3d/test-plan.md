@@ -69,26 +69,26 @@ contact penetration; 0.005 m for support contact distance.
 | T-LIGHT | unit/lighting.spec.ts + visual/probe.spec.ts | rig constants after G1 lock; one shadowed sun (blur 3.0, max distance 9 m, bias 0.04/2.5) with no SSAO pass; sampled shell saturation DeltaE <= 6 vs approved render sample; ACES exposure 0.80 |
 | T-INST | unit/cassettes.spec.ts | shell 1 + label 1 + defects 3 pools; 512 ids 1:1; state change does not change draw calls; geometry within 1 mm of the OQ-1 tape, 0.092 x 0.01575 x 0.060 m (the approved build's 0.1255 x 0.0798 was superseded by OQ-1 on 2026-12-05) |
 | T-DEBUG | e2e/debug.spec.ts | boxes() match rendered instance centres within 0.1 mm; moving an instance changes its box (proves mesh-read); six presets distinct |
-| T-FEEL | unit/feel.spec.ts | hover +0.015 m / 1.05x / 0.08 s; settle 0.12 s then +0.006 m in 0.05 s and 0 in 0.07 s; snap gate 0.12 m and 0.30 m; desk yaw snap 15°; ripple 0.045 s / 0.022 m; camera glide 0.7 s; eye 1.62 / walk 2.6 / look 0.0022 / pitch ±1.2; repair 3.0 rad / 0.35 m / 3 strokes |
+| T-FEEL | unit/feel.spec.ts | hover +0.015 m / 1.05x / 0.08 s; settle 0.12 s then +0.006 m in 0.05 s and 0 in 0.07 s; snap gate 0.12 m and 0.30 m; desk yaw snap 15°; ripple 0.045 s / 0.022 m; bench close-up 60 -> 34 deg over 0.35 s with the camera position unchanged, and no glide anywhere else; eye 1.62 / walk 2.6 / acceleration 12 / look 0.0022 / pitch ±1.2; repair 3.0 rad / 0.35 m / 3 strokes |
 | T-SPATIAL-STATIC | unit/spatial.spec.ts | SP-1/SP-2/SP-3 over room + props before population |
 | T-SPATIAL-ALL | unit/spatial.spec.ts | SP-1..SP-6 over the populated 512-tape board |
-| T-MODEL | unit/model.test.ts | filing invariants; silent misfiles; progress = correct filings only (misfiles and unrepaired tapes never count); milestone de-duplication incl. remove+refile; completion requires 512 correct + zero misfiles |
+| T-MODEL | unit/model.test.ts | filing invariants; silent misfiles; progress = correct filings only (misfiles never count, a damaged tape does when it is in a matching row); a damaged tape files and does not complete its row; milestone de-duplication incl. remove+refile; completion requires every row complete (512 filled, every tape in a matching row, none awaiting repair) |
 | T-HOVER / T-PICK | e2e/hover.spec.ts | hover changes no state; topmost-only picking; supporting tape unpickable while loaded |
 | T-DRAG / T-SNAP | e2e/drag.spec.ts | drop in channel seats nearest free slot; drop outside returns exact prior pose (<= 0.5 mm); resize mid-drag accurate |
 | T-SPINE / T-INPUT | e2e/input.spec.ts | every row of the input matrix (plan §7) has a passing case; spine-pull unfiles any tape; TAB mid-drag drops nothing |
 | T-TRAY | e2e/tray.spec.ts | 5 slots; full-tray hint + invalid sound; drag out; batch files tray-order until full, rest stay; drop elsewhere cancels |
 | T-ROWCOMPLETE / T-MILESTONE | e2e/rowcomplete.spec.ts | Row/Combo/Cabinet/Job Complete fire once with distinct audio id and visual class; reload grants nothing |
-| T-DEFECT | unit/defects.test.ts + e2e/defects.spec.ts | all three types block with a gentle bounce-back until repaired (OQ-3, Godot rule); repaired tape files and counts; counts/types over 200 seeds; visuals only on damaged tapes |
-| T-BENCH | e2e/bench.spec.ts | entry/exit restores camera and mode; correct tools in slots; picking paused |
+| T-DEFECT | unit/defects.test.ts + e2e/defects.spec.ts | all three types file and count like any other tape and leave their row incomplete until repaired (OQ-3 as amended 2026-12-06); a repaired tape behaves like a clean one; counts/types over 200 seeds; visuals only on damaged tapes |
+| T-BENCH | e2e/bench.spec.ts | `mode` becomes bench on arrival in reach and walk past the hysteresis; the fov eases 60 -> 34 and back with the camera position unchanged; the right tool starts the phase the tape's defect needs; R with nothing on the mat does nothing; a held tape is not dropped |
 | T-REWIND | unit/repairModel.test.ts + e2e/rewind.spec.ts | ovals/triangles progress; scrubbing/centre jitter do not; angular threshold gates completion; ratchet at steps |
 | T-STICKER | e2e/sticker.spec.ts | phase gating; wrong-symbol refused; completion clears defect |
-| T-PAINT | e2e/paint.spec.ts | coverage completes; a paint-damaged tape cannot file or count until repaired |
-| T-REPAIRED | e2e/repaired.spec.ts | landing inside return-spot outline; state loose; files afterwards |
+| T-PAINT | e2e/paint.spec.ts | coverage completes; a paint-damaged tape files and counts like any other and does not complete its row until repaired |
+| T-REPAIRED | e2e/repaired.spec.ts | set down on the bench's right-hand side; rule-identical to a clean tape afterwards; its row completes |
 | T-SKILLS | unit/skills.test.ts | thresholds 10/20/35/40/120/200 unlock once; panel state |
 | T-POWERS | e2e/powers.spec.ts | independent timers; gather only free tray slots; expiry mid-drag keeps drag |
 | T-MARQUEE | e2e/marquee.spec.ts | pre-unlock pans; post-unlock selects <= 5; topmost-only |
 | T-SAVE | unit/save.test.ts + e2e/save.spec.ts | roundtrip; corrupted/unknown-version/duplicate-slot saves rejected with notice; 2D key ignored |
-| E2E-COMPLETE | e2e/complete.spec.ts | debug-driven filing to 512/512 zero misfiles; Job Complete |
+| E2E-COMPLETE | e2e/complete.spec.ts | debug-driven filing until every row is complete; Job Complete fires once |
 | E2E-FIRST-RUN | e2e/firstrun.spec.ts | the 12-step protocol of §8 passes |
 | T-AUDIO | unit/sfx.spec.ts | each sound: duration and peak within stated tolerance (envelope constants in `sfx.ts`); by-ear checklist in `docs/audio-audit.md` |
 | T-PERF | e2e/perf.spec.ts | draw calls <= 400; triangles <= 900k; tape draw calls <= 5; boot < 5 s; FPS numbers recorded only |

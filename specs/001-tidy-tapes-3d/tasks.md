@@ -249,19 +249,21 @@ overall count moves from 28 to 29.
   then +0.006 m / 0.05 s / 0.07 s (`interaction.gd:342-347`); desk drops snap
   yaw to 15° (`interaction.gd:286`); glide back on cancel; tuck and invalid
   sounds; gesture thresholds 90/110/140 ms.
-- **Refusals have their own kind**: `DropResult.kind` is
-  `slot | desk | return | blocked-defect`. The build finds the slot and refuses
-  at release (`interaction.gd:271-277`, bounce home + thud + repair hint), so a
-  refusal must not look like a bad aim; the page plays `invalid` for it
-  (`tidy-tapes:src/game/audio.ts`, "a refused drop (tray full / needs repair)").
+- **The drop has no refusal of its own**: `DropResult.kind` is
+  `slot | desk | return`. The build refused at release for one reason, a defect
+  (`interaction.gd:271-277`), and T3.1a deleted that rule (the user, 06:15: a
+  damaged tape files like any other), so a free slot is the whole of the drop's
+  condition and `return` is only the release that found nothing. The page still
+  plays `invalid` for a release that lands on nothing (`tidy-tapes:src/game/audio.ts`,
+  "a refused drop (tray full / needs repair)").
 - **Probe wiring, stated rather than discovered**: `/?probe=1` wires
   `canFile`, `onFile`, `onUnload` and `filed()` so the journeys can be counted
   on the page; it is not the model. The defect rule itself is T3's.
 - **Journeys** (`threejs/tests/e2e/journey.spec.ts`), the tests that were
   absent rather than wrong: J-a a tape goes back in the same slot; J-c a tape
   files into another slot of the row and `filed()` names the tape, row and
-  slot; J-defect a defective tape reaches a free slot and is refused with
-  `blocked-defect`, files nowhere and goes home.
+  slot; J-damaged a damaged tape seats in a free slot like any other and the page
+  counts it (T3.1a).
 - **Verify**: T-DRAG, T-SNAP: drop inside channel seats exactly one slot; drop
   outside returns to the exact prior pose; resize mid-drag keeps accuracy;
   T-AUDIO-SMOKE: tuck envelope rendered offline has the stated duration and
@@ -284,8 +286,10 @@ overall count moves from 28 to 29.
 - **Depends**: T2.4.
 - **Work**: 5 slots; double-click load; full-tray hint + invalid sound; drag
   out; header batch drop (files what fits, rest stay, drop elsewhere cancels).
-- **Verify**: T-TRAY: all four behaviours; a blocked-defect tape may enter but
-  cannot file; batch order is tray order.
+- **Verify**: T-TRAY: all four behaviours; a tape the page's veto refuses enters
+  the tray and does not file, without stopping the tapes behind it; batch order
+  is tray order. (The probe's `setBlocked` is a synthetic lever: a damaged tape
+  in the game files from the tray like any other since T3.1a.)
 - **Blocked and may-not-be-carried are different rules, and only one is
   wired**: a defective tape may be picked up and carried - the build refuses it
   at the shelf, never at the pick (`interaction.gd:192-198` only sends a

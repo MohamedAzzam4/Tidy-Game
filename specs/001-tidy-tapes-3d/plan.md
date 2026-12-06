@@ -309,7 +309,7 @@ not implemented.
 | `config.ts` board geometry (WORLD_W/H, UNIT_*, `unitPos`, `rowRect`, `slotPos`, TRAY rect, CENTER, BENCH, RETURN_SPOT, TABLE_LIGHT) | dropped; replaced by `layout.ts` |
 | `rng.ts` | copied verbatim |
 | `worldgen.ts` (2D pile/cluster/stray placement) | adapted: same counts/defects/seed semantics, new 3D scatter + stacks |
-| `model.ts` (states, rows, milestones) | adapted to 512 rule + 4 milestone kinds; progress counts correct filings only and every defect blocks filing (user's OQ-3 answer, Godot rule) |
+| `model.ts` (states, rows, milestones) | adapted to 512 rule + 4 milestone kinds; progress counts correct filings only, and a damaged tape files like any other but does not complete its row (OQ-3, amended by the user 2026-12-06 06:15) |
 | `skills.ts` | copied, thresholds unchanged |
 | `save.ts` | adapted: new key, 3D pose fields, structural validation, no 2D migration |
 | `validation.ts` (center density, not-inside-unit) | dropped (2D-only); 3D equivalents in SP suites |

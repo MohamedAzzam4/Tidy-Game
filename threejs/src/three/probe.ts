@@ -318,9 +318,11 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
     onUnfile: (_id, row, slot) => unfiled.push({ row, slot }),
     onTrayChange: (state) => hud.tray(state, (id) => String(id)),
     onTrayHint: (text) => hud.hint(text),
-    // The defect rule, wired where the drag consults it. OQ-3: a defective tape
-    // files nowhere until it is repaired, and the drop says so with its own
-    // kind rather than looking like a miss.
+    // A synthetic page veto, not the game's rule. The drop no longer consults
+    // `canFile` at all: a damaged tape files like any other since T3.1a (the
+    // user's 06:15 rule). What is left is the tray batch, which asks
+    // `trayCanFile` and skips a tape it refuses, so `setBlocked` is how a test
+    // exercises that skip without a model.
     canFile: (id) => !blocked.has(id),
     onFile: (id, row, slot) => {
       // The drag's own settle puts the instance at the slot; the page only has

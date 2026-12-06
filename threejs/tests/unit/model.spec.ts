@@ -145,19 +145,81 @@ describe('filing and unfiling invariants', () => {
     expect(model.file(123456, row.index, stillEmpty)).toMatchObject({ ok: false, reason: 'unknown-tape' });
   });
 
-  it('a defect blocks filing: the tape bounces and the row does not change', () => {
+  it('a damaged tape files like any other: it seats, and counts', () => {
     const b = board();
     const model = createModel(b);
-    const defective = b.tapes.find((entry) => entry.defect !== null && entry.state === 'loose')!;
-    expect(defective, 'the seed leaves at least one defective loose tape').toBeDefined();
-    const row = b.rows.find((entry) => entry.slots.includes(null))!;
+    const damaged = b.tapes.find((entry) => entry.defect !== null && entry.state === 'loose')!;
+    expect(damaged, 'the seed leaves at least one damaged loose tape').toBeDefined();
+    const row = b.rows.find((entry) => entry.group === damaged.group && entry.slots.includes(null))!;
     const slot = row.slots.indexOf(null);
     const before = model.progress();
 
-    expect(model.file(defective.id, row.index, slot)).toMatchObject({ ok: false, reason: 'blocked-defect' });
-    expect(model.tape(defective.id)!.state).toBe('loose');
-    expect(b.rows[row.index].slots[slot]).toBeNull();
-    expect(model.progress()).toEqual(before);
+    // T3.1a (the user, 06:15): a damaged tape is like any other tape in
+    // everything. What it does not do is earn its group's completion, which is
+    // the next test's business.
+    expect(model.file(damaged.id, row.index, slot)).toMatchObject({ ok: true, misfile: false });
+    expect(model.tape(damaged.id)).toMatchObject({ state: 'shelved', row: row.index, slot, correct: true });
+    expect(b.rows[row.index].slots[slot]).toBe(damaged.id);
+    const after = model.progress();
+    expect(after.filed).toBe(before.filed + 1);
+    expect(after.correct).toBe(before.correct + 1);
+    expect(after.misfiles).toBe(before.misfiles);
+  });
+
+  it('a damaged tape misfiles silently, like any other', () => {
+    const b = board();
+    const model = createModel(b);
+    let row = b.rows.find((entry) => entry.slots.includes(null))!;
+    let damaged = b.tapes.find(
+      (entry) => entry.defect !== null && entry.state === 'loose' && entry.group !== row.group,
+    );
+    if (!damaged) {
+      // The seed's damaged tapes may all belong to the group of the first row
+      // with a free slot: take any free row of another group instead.
+      for (const candidate of b.rows.filter((entry) => entry.slots.includes(null))) {
+        const found = b.tapes.find(
+          (entry) => entry.defect !== null && entry.state === 'loose' && entry.group !== candidate.group,
+        );
+        if (found) {
+          row = candidate;
+          damaged = found;
+          break;
+        }
+      }
+    }
+    expect(damaged, 'a damaged loose tape of another group').toBeDefined();
+    const slot = row.slots.indexOf(null);
+    const before = model.progress();
+
+    expect(model.file(damaged!.id, row.index, slot)).toMatchObject({ ok: true, misfile: true });
+    expect(model.tape(damaged!.id)).toMatchObject({ state: 'shelved', correct: false });
+    expect(model.progress()).toEqual({ ...before, filed: before.filed + 1, misfiles: before.misfiles + 1 });
+  });
+
+  it('a repaired tape completes its row like a sound one', () => {
+    const b = board();
+    const model = createModel(b);
+    const damaged = b.tapes.find((entry) => entry.defect !== null)!;
+    const group = damaged.group;
+    // Every damaged tape of the group is repaired, so the row this test fills
+    // is short of nothing but the repair under test.
+    for (const tape of groupTapes(b, group)) {
+      if (tape.state === 'shelved') model.unfile(tape.id);
+      if (tape.defect !== null) model.markRepaired(tape.id);
+    }
+    const row = b.rows.find((entry) => entry.group === group && entry.slots.every((id) => id === null))!;
+    expect(row, 'a row of the group is free').toBeDefined();
+    const before = model.milestones();
+
+    expect(model.markRepaired(damaged.id)).toBe(false); // already repaired, not a second one
+    expect(model.file(damaged.id, row.index, 0)).toMatchObject({ ok: true, misfile: false });
+    const rest = groupTapes(b, group).filter((tape) => tape.id !== damaged.id && tape.state === 'loose');
+    for (let slot = 1; slot < SLOTS_PER_ROW; slot += 1) {
+      expect(model.file(rest[slot - 1].id, row.index, slot).ok).toBe(true);
+    }
+
+    expect(model.rowState(row.index)).toMatchObject({ filled: SLOTS_PER_ROW, correct: SLOTS_PER_ROW, complete: true });
+    expect(model.milestones().rows).toBe(before.rows + 1);
   });
 
   it('a repaired tape files like a sound one', () => {
@@ -201,7 +263,7 @@ describe('progress counts correct filings only, and only the model counts', () =
     expect(progress.correct + progress.misfiles).toBe(progress.filed);
   });
 
-  it('a misfile never increments progress, and a repaired tape does', () => {
+  it('a misfile never increments progress, and a correctly placed damaged tape does', () => {
     const b = board();
     const model = createModel(b);
     const row = b.rows.find((entry) => entry.slots.includes(null))!;
@@ -212,14 +274,87 @@ describe('progress counts correct filings only, and only the model counts', () =
     model.file(foreign.id, row.index, row.slots.indexOf(null));
     expect(model.progress().correct).toBe(start);
 
-    const defective = b.tapes.find((entry) => entry.defect !== null && entry.state === 'loose')!;
-    const ownRow = b.rows.find((entry) => entry.group === defective.group && entry.slots.includes(null))!;
+    // T3.1a: a damaged tape is correctly placed the moment it seats, so the
+    // count rises. It is the row's completion, not the count, that waits for
+    // the repair (the next test).
+    const damaged = b.tapes.find((entry) => entry.defect !== null && entry.state === 'loose')!;
+    const ownRow = b.rows.find((entry) => entry.group === damaged.group && entry.slots.includes(null))!;
     const slot = ownRow.slots.indexOf(null);
-    expect(model.file(defective.id, ownRow.index, slot).ok).toBe(false);
-    expect(model.progress().correct).toBe(start);
-    model.markRepaired(defective.id);
-    expect(model.file(defective.id, ownRow.index, slot).ok).toBe(true);
+    expect(model.file(damaged.id, ownRow.index, slot)).toMatchObject({ ok: true, misfile: false });
     expect(model.progress().correct).toBe(start + 1);
+  });
+
+  it('a row holding a damaged tape counts 8/8 and does not complete', () => {
+    const b = board();
+    const model = createModel(b);
+    const damaged = b.tapes.find((entry) => entry.defect !== null)!;
+    const group = damaged.group;
+    // The group's tapes are all loose, and `damaged` is the one tape of the
+    // group left unrepaired: this is about what a damaged tape does, not about
+    // repairing it.
+    for (const tape of groupTapes(b, group)) {
+      if (tape.state === 'shelved') model.unfile(tape.id);
+      if (tape.id !== damaged.id && tape.defect !== null) model.markRepaired(tape.id);
+    }
+    const row = b.rows.find((entry) => entry.group === group && entry.slots.every((id) => id === null))!;
+    expect(row, 'a row of the group is free').toBeDefined();
+    const before = model.milestones();
+
+    expect(model.file(damaged.id, row.index, 0)).toMatchObject({ ok: true, misfile: false });
+    const rest = groupTapes(b, group).filter((tape) => tape.id !== damaged.id && tape.state === 'loose');
+    for (let slot = 1; slot < SLOTS_PER_ROW; slot += 1) {
+      expect(model.file(rest[slot - 1].id, row.index, slot).ok).toBe(true);
+    }
+
+    // The tally is 8/8 and every tape is in the right place: a damaged tape is
+    // correctly placed. The row still is not complete, and nothing announced it
+    // - not the row, not the combo, not the cabinet, and not the job.
+    expect(model.rowState(row.index)).toMatchObject({
+      filled: SLOTS_PER_ROW,
+      correct: SLOTS_PER_ROW,
+      misfiled: 0,
+      complete: false,
+    });
+    expect(model.milestones()).toEqual(before);
+  });
+
+  it('a full board with a damaged tape seated is not complete, and repairing it completes the board', () => {
+    const b = board();
+    const model = createModel(b);
+    const damaged = b.tapes.find((entry) => entry.defect !== null)!;
+    const group = damaged.group;
+    // Fill every row correctly, but leave the damaged tape's group unrepaired.
+    for (const entry of new Set(b.rows.map((row) => row.group))) {
+      if (entry === group) {
+        for (const tape of groupTapes(b, entry)) {
+          if (tape.state === 'shelved') model.unfile(tape.id);
+          if (tape.id !== damaged.id && tape.defect !== null) model.markRepaired(tape.id);
+        }
+      } else {
+        resetGroup(model, b, entry);
+      }
+      for (const row of b.rows.filter((candidate) => candidate.group === entry)) seatRow(model, b, row.index);
+    }
+
+    const seated = model.tape(damaged.id)!;
+    expect(seated.state, 'the damaged tape is seated').toBe('shelved');
+    expect(model.progress()).toMatchObject({ filed: TAPES_TOTAL, correct: TAPES_TOTAL, misfiles: 0 });
+    // Every number says finished and the job has not ended: the row that holds
+    // the damaged tape never completes, so the board never does, so the job
+    // milestone cannot fire. This is the assertion that pins the leak at the
+    // job level rather than at the row.
+    expect(model.rowState(seated.row!).complete).toBe(false);
+    expect(model.isComplete()).toBe(false);
+    expect(model.milestones().jobComplete).toBe(false);
+
+    // The repair completes the row, and with it the board. It does not announce
+    // anything: a tape cannot be repaired without leaving its row (picking it up
+    // unfiles it), so the recording happens on the re-file, and `markRepaired`
+    // deliberately records nothing - recording here and again on the re-file
+    // would be a double record on the one event the milestone is named after.
+    expect(model.markRepaired(damaged.id)).toBe(true);
+    expect(model.rowState(seated.row!).complete).toBe(true);
+    expect(model.isComplete()).toBe(true);
   });
 
   it('a full board with two misfiles is not complete', () => {
@@ -349,7 +484,7 @@ describe('milestones record once, and are never re-granted', () => {
 });
 
 describe('restore seats a tape back where it came from, without the filing rule', () => {
-  it('puts a defective tape back into its own slot, which file() would refuse', () => {
+  it('puts a damaged tape back into its own slot, which file() no longer refuses', () => {
     const b = board();
     const model = createModel(b);
     // A defective tape that is already seated: the seed-1 board has 41 of them.
@@ -360,11 +495,14 @@ describe('restore seats a tape back where it came from, without the filing rule'
 
     expect(model.unfile(defective!.id).ok).toBe(true);
     expect(model.board().rows[row].slots[slot]).toBeNull();
-    // The filing rule refuses it, which is what left the model and the matrix
-    // disagreeing on a cancel (verifier, 2026-12-05).
-    expect(model.file(defective!.id, row, slot)).toMatchObject({ ok: false, reason: 'blocked-defect' });
-    expect(model.board().rows[row].slots[slot]).toBeNull();
+    // T3.1a: the filing rule no longer refuses a damaged tape - that refusal is
+    // what left the model and the matrix disagreeing on a cancel
+    // (verifier, 2026-12-05) - so its own slot is open to it like any other.
+    expect(model.file(defective!.id, row, slot)).toMatchObject({ ok: true, misfile: false });
+    expect(model.board().rows[row].slots[slot]).toBe(defective!.id);
 
+    // And `restore` still puts it back without going through filing at all.
+    expect(model.unfile(defective!.id).ok).toBe(true);
     expect(model.restore(defective!.id, row, slot)).toBe(true);
     expect(model.board().rows[row].slots[slot]).toBe(defective!.id);
     expect(model.tape(defective!.id)).toMatchObject({ state: 'shelved', row, slot });

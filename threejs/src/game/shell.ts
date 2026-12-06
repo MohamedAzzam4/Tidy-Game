@@ -235,9 +235,11 @@ export function bootGame(options: ShellOptions): Shell {
 
   const canFile = (id: number): boolean => {
     const tape = model.tape(id);
-    // OQ-3: every defect blocks filing until it is repaired. The drag asks;
-    // the model owns the rule.
-    return tape !== null && (tape.defect === null || tape.repaired);
+    // T3.1a (the user's rule, 06:15): a damaged tape files like any other, so
+    // the defect test that used to live here is gone. What is left is the
+    // tape's own state - only a loose tape files - and the slot half of the
+    // rule is `isSlotFree`, which the drop asks separately.
+    return tape !== null && tape.state === 'loose';
   };
 
   const interaction = installInteraction({
