@@ -31,14 +31,29 @@ export const LIGHTING = {
   /** `room.gd:233-234`: ACES at exposure 0.80. */
   toneMapping: 'ACESFilmic' as const,
   exposure: 0.8,
-  /** `room.gd:247-255`: sun #ffeecb, shadowed, rotation (-38, 168, 0). */
+  /**
+   * `room.gd:247-255`: sun #ffeecb, shadowed, rotation (-38, 168, 0).
+   *
+   * The rotation was the approved build's, and it stood the sun outside the
+   * room's left flank, so nothing about the window was in the light's path.
+   * The sun now stands outside the back wall on the window's own line, aimed at
+   * the window's centre (x -1.05, y 1.80, z -3.5), at 30 degrees of elevation -
+   * direction (0, -0.5, 0.866) - so the light rakes through the opening and the
+   * mullion cross lands in the patch on the floor and the desk.
+   */
   sun: {
     colour: '#ffeecb',
     energy: 1.75,
-    position: [1.64, 6.16, -7.71] as const,
+    position: [-1.05, 7.8, -13.89] as const,
+    target: [-1.05, 1.8, -3.5] as const,
     shadowMapSize: 2048,
-    /** Ortho half-extent: the room projected along the light, plus margin. */
-    frustum: 8,
+    /**
+     * Ortho half-extent: the shaft's own footprint. The room projected along a
+     * 30-degree light is about 7.7 m across, so 4.5 covers it with margin and
+     * leaves ~4.4 mm per texel at 2048 - enough for a 60 mm mullion to read as
+     * a bar rather than a smear.
+     */
+    frustum: 4.5,
     near: 0.5,
     far: 30,
     /** Godot `shadow_bias` 0.04 and `shadow_normal_bias` 2.5, in metres. */
@@ -105,8 +120,10 @@ export function createLightingRig(scene: THREE.Scene): LightingRig {
   sun.shadow.camera.far = LIGHTING.sun.far;
   sun.shadow.bias = LIGHTING.sun.bias;
   sun.shadow.normalBias = LIGHTING.sun.normalBias;
+  sun.target.position.set(...LIGHTING.sun.target);
   sun.name = 'sun';
   scene.add(sun);
+  scene.add(sun.target);
 
   const directional = (name: string, spec: LightSpec): THREE.DirectionalLight => {
     const light = new THREE.DirectionalLight(spec.colour, spec.energy);

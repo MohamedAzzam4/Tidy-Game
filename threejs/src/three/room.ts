@@ -577,6 +577,17 @@ export function buildRoom(options: RoomOptions = {}): THREE.Group {
   b.box('window-mullion-h', [w.width, w.mullion, frameDepth * 0.6], [w.centreX, w.sillY + w.height / 2, frameZ], frameMaterial);
   b.box('window-sill', [w.width + 0.26, 0.07, 0.22], [w.centreX, w.sillY - f, -halfZ + 0.11], frameMaterial);
 
+  // The sun stands outside the back wall now, so the shell has to stop it: the
+  // wall pieces and the window frame are what turn the sun into a patch with a
+  // mullion cross in it. Without this the light falls on the room from behind
+  // the wall as if the wall were not there.
+  for (const built of b.built) {
+    if (built.mesh.name.startsWith('wall-') || built.mesh.name.startsWith('window-frame')) {
+      built.mesh.castShadow = true;
+    }
+    if (built.mesh.name.startsWith('window-mullion')) built.mesh.castShadow = true;
+  }
+
   b.group.name = 'room-shell';
   return b.group;
 }

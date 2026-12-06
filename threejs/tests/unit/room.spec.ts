@@ -188,11 +188,14 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
     expect(offsets.count).toBe(ROWS.length);
   });
 
-  it('keeps the locked lighting: the plants are the only shadow casters', () => {
+  it('keeps the locked lighting: the plants and the shell cast, and nothing else', () => {
     // The room shipped with no shadow casters, because the lighting is locked.
     // The user asked for plants as real geometry that sit on a surface and cast
-    // a shadow, so the plant parts are the one exception. Anything else
-    // appearing here means something new started casting.
+    // a shadow. The shell joined them on 2026-12-06, when the sun moved onto the
+    // window's line: a sun outside the back wall that the wall does not stop
+    // falls on the room as if the wall were not there, and the window's opening
+    // and its mullions are what make the patch. Anything else appearing here
+    // means something new started casting.
     const casters: string[] = [];
     scene.group.traverse((node) => {
       const mesh = node as THREE.Mesh;
@@ -203,7 +206,28 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
       id.includes('snake') ? [`${id}-leaves`, `${id}-pot`] : [`${id}-leaves`, `${id}-pot`, `${id}-stems`],
     );
     expect(plantIds).toHaveLength(6);
-    expect(casters.sort()).toEqual(expected.sort());
+    // The shell: the four walls and the back wall's four pieces around the
+    // opening, the window's frame, and the two mullion bars.
+    const shell = casters.filter((name) => name.startsWith('wall-') || name.startsWith('window-'));
+    expect(shell.sort()).toEqual(
+      [
+        'wall-back-head',
+        'wall-back-left',
+        'wall-back-right',
+        'wall-back-sill',
+        'wall-front',
+        'wall-left',
+        'wall-right',
+        'window-frame-bottom',
+        'window-frame-left',
+        'window-frame-right',
+        'window-frame-top',
+        'window-mullion-h',
+        'window-mullion-v',
+      ].sort(),
+    );
+    const rest = casters.filter((name) => !name.startsWith('wall-') && !name.startsWith('window-'));
+    expect(rest.sort()).toEqual(expected.sort());
   });
 
   it('adds no lights', () => {

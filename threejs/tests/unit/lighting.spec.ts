@@ -40,9 +40,14 @@ describe('T-LIGHT rig', () => {
     expect(rig.sun.color.getHexString()).toBe('ffeecb');
     expect(rig.sun.intensity).toBeCloseTo(1.75, 5);
     expect(rig.sun.shadow.mapSize.x).toBe(2048);
-    expect(rig.sun.shadow.camera.left).toBe(-8);
-    expect(rig.sun.shadow.camera.right).toBe(8);
+    // The shaft's footprint, not the whole room: 4.5 m half-extent since the
+    // sun moved onto the window's line, which is ~4.4 mm per texel at 2048.
+    expect(rig.sun.shadow.camera.left).toBe(-4.5);
+    expect(rig.sun.shadow.camera.right).toBe(4.5);
     expect(rig.sun.shadow.camera.far).toBe(30);
+    // The sun's axis passes through the window's centre, so the light goes
+    // through the opening rather than past it.
+    expect(rig.sun.target.position.toArray()).toEqual([-1.05, 1.8, -3.5]);
     expect(rig.sun.shadow.bias).toBeCloseTo(-0.0004, 6);
     expect(rig.sun.shadow.normalBias).toBeCloseTo(0.02, 6);
   });
