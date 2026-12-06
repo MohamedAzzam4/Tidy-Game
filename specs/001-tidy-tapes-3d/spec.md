@@ -9,8 +9,12 @@ progress and Milestone 2 closed on 2026-12-06. FR-15 to FR-24 are new or
 rewritten on 2026-12-06 and are **not yet built**, except FR-15's pose fix,
 which shipped at e005472.
 **Input**: The user's directive (2026-12-05), the finished 2D game's rules, and
-the approved Godot first-person look. This document stands alone: every rule a
-reader needs is stated here, with its source cited.
+the approved Godot first-person look. This document is **normative for rules
+and requirements** and cites a source for every one. The numbers it uses live in
+named files - `threejs/src/three/layout.ts` for geometry and surfaces,
+`threejs/src/game/constants.ts` for game constants, `tasks.md` for what is built
+- and the tables here repeat the ones a requirement depends on, so a reader
+never has to open a file to understand a rule, only to change one.
 
 ## Problem Statement
 
@@ -91,7 +95,13 @@ look in Three.js.
   the **thickness**. A pile's layer pitch is **TAPE_H**, never TAPE_D. Any
   sentence that gives TAPE_H as 0.060 m is naming the depth wrongly and is
   wrong: it is the defect that made every loose tape stand 60 mm tall on its
-  edge (fixed at e005472).
+  edge (fixed at e005472). **The 2D names, resolved**: `TAPE_W 92` and
+  `TAPE_H 60` still exist in the 2D reference material
+  (`docs/references/README-tidy-tapes-2d.md`, `docs/references/config-2d.ts`)
+  and are **not imported by the 3D build**. The 2D `TAPE_H` (screen-vertical)
+  became the 3D **depth**, `TAPE_D = 0.060 m`; the 3D `TAPE_H` is the thickness,
+  0.01575 m, and nothing else. A grep for `TAPE_H` in `threejs/src` must return
+  the thickness and only the thickness.
 - **Surface**: a thing tapes rest on, defined by a rectangle (centre plus
   half-extents on x and z) and a **top plane** y. Six of them: the desk, two
   side tables, three floor patches. A surface's rectangle is what FR-18's
@@ -351,7 +361,15 @@ synthetic input, roundtrip saves.
   (`none | rewind | sticker | paint`), `repaired`, `state`
   (`loose | shelved | tray | held | repair | falling | on-the-floor`), and,
   while a tape is loose, a `surfaceId` naming the surface it rests on and a
-  `supportId` naming what it rests on. **`supportId` is transient after the
+  `supportId` naming what it rests on. **Which face carries what**: the printed
+  symbol and the two reels are on the tape's **face** (the 0.092 x 0.060 m
+  side), so they read in the hand, on a pile and in the tray. A tape seated in a
+  row shows its **spine**, 15.75 mm wide at a 17.5 mm pitch, which carries the
+  shell colour and the spine label, not the symbol. FR-2's "readable from the
+  shelf station" therefore applies to the **row label** on the shelf (the chip
+  0.016 m before the first slot, symbol at the 14 px legibility budget), and to
+  a tape's symbol only when the tape is not seated. A spine is not wide enough
+  for a legible symbol and this document does not pretend it is. **`supportId` is transient after the
   first interaction**: it describes the current resting contact of the
   simulation, not a declared parent, and it is null for a tape on the floor. Symbols print `#2C1B15` on cream `#f6ecd8` labels with visible
   dual reels, readable from the shelf station.
@@ -437,7 +455,11 @@ synthetic input, roundtrip saves.
   beyond documented keys in this experiment), and the fallback when pointer
   lock is refused or released by the browser.
 - **FR-14 Picking**: raycast against per-tape box proxies resolved to the tape
-  under the cursor in depth order. ~~A supporting tape under a loaded one
+  under the cursor in depth order. **The ray resolves to the first tape it
+  hits**, so what the player can select is exactly what the player can see: a
+  tape fully occluded by others cannot be selected, and a tape with a visible
+  edge can. That is what FR-19's "any tape they can see" means, and it is why
+  the hover mark (FR-22) exists. ~~A supporting tape under a loaded one
   cannot be picked (topmost-only rule).~~ **Superseded 2026-12-06 by FR-19**:
   a tape under a pile can be selected and pulled, and the pull moves what is on
   top of it, because the pull is limited by weight rather than by stacking
@@ -514,13 +536,28 @@ synthetic input, roundtrip saves.
   they can see and pull it out from under however many tapes are on top.
   **State**: to build. This closes OQ-4 and **supersedes FR-14's
   topmost-only rule**: a supporting tape is no longer refused, because the
-  refusal was never a design, it was a shortcut. **Rule**: the pull is
-  physical. **PULL_LIMIT_KG = 10** is the most the player can move (his
+  refusal was never a design, it was a shortcut. **Rule**: the pull **is the
+  ordinary drag** - load-dependent, one gesture, no separate mode and no
+  modifier key: press on a visible tape, drag, release. Only the speed changes
+  with load. The pull is physical. **PULL_LIMIT_KG = 10** is the most the player can move (his
   proposal, 2026-12-06); the pull slows in proportion to the load being moved;
   a tape weighs **TAPE_MASS_KG**, small enough that his own arithmetic holds:
   20 tapes weigh under 1 kg, well inside the limit. So pulling a tape from
   under a pile moves the pile with the tape, and the tapes above the pulled one
-  lose their support. **Removal case, stated**: when a tape is pulled from the
+  lose their support. **Reach rule**: a tape is selectable when the eye
+  (1.62 m) is within `REACH_M = 2.0 m` of the nearest point of its box **and**
+  the crosshair can be pointed at it from some standing position. The pitch
+  clamp is ±1.2 rad, so the nearest floor point the crosshair can hit is about
+  0.63 m in front of the player's feet; a tape nearer than that is reachable by
+  stepping back, not unreachable. FR-21's floor case is checked against this
+  rule: every surface a tape can rest on must have a standing position within
+  REACH_M from which the crosshair hits it.
+  **Over the limit, stated**: if the load exceeds `PULL_LIMIT_KG` the pull does
+  not start. The tape stays where it is, the hand does not move, and the player
+  sees a short hint that it is too heavy. No half-pull, no slipping: untested
+  behaviour is worse than a stated refusal, even though no pile of tapes comes
+  near the limit.
+  **Removal case, stated**: when a tape is pulled from the
   middle, the tapes above it fall under gravity, land on the surface or on what
   remains of the pile, and stay loose where they land; a tape that lands on the
   floor is loose on the floor (FR-21). **Acceptance**: (a) a page test selects
@@ -621,6 +658,51 @@ synthetic input, roundtrip saves.
   dropped at each unreachable volume is either rejected by the collider or
   comes to rest where it can be picked, tested once per volume; (c) the
   progress count never advances from a tape that was not filed.
+
+#### Surfaces, with their rectangles (normative)
+
+A tape can rest on any of these, and FR-18's bounds are measured against the
+rectangle of the surface it rests on. Centre and half-extents in metres, top
+plane y in metres; the values are the ones in `src/three/layout.ts` `SURFACES`.
+
+| Surface id | Kind | Centre (x, z) | Half (x, z) | Top plane y |
+| --- | --- | --- | --- | --- |
+| `desk` | desk | -1.70, -1.50 | 1.35, 0.60 | 0.82 |
+| `side-left` | table | -3.10, 1.20 | 0.35, 0.30 | 0.74 |
+| `side-right` | table | 1.05, 2.30 | 0.35, 0.30 | 0.74 |
+| `floor-back` | floor | 0.20, -2.60 | 1.40, 0.60 | 0.00 |
+| `floor-left` | floor | -2.60, -0.40 | 0.70, 0.90 | 0.00 |
+| `floor-right` | floor | 2.40, 1.90 | 0.80, 0.70 | 0.00 |
+| `floor-room` | floor | 0.00, 0.00 | the room's half extents | 0.00 |
+
+**Ownership rule**: the three floor patches are scatter preferences, not three
+separate floors. A tape that lands outside every rectangle above belongs to
+**`floor-room`**, the whole room floor, whose top plane is the same 0.00 m. That
+is what makes FR-21 checkable: there is no such thing as a tape outside all
+surfaces, only a tape on the room floor.
+
+#### Simulation constants (normative; Rapier's values unless stated)
+
+| Name | Value | Note |
+| --- | --- | --- |
+| `SIM_GRAVITY` | (0, -9.81, 0) m/s^2 | world gravity |
+| `SIM_TIMESTEP` | 1/60 s | fixed step; a log replayed at another rate is another simulation |
+| `SIM_ITERATIONS` | 4 | solver iterations; measured on first implementation, then frozen |
+| `SIM_FRICTION` | 0.6 | tape on tape and tape on wood; this is what makes a pull bring the pile with it |
+| `SIM_RESTITUTION` | 0.0 | a cassette does not bounce |
+| `SIM_LINEAR_DAMPING` | 0.05 | |
+| `SIM_ANGULAR_DAMPING` | 0.30 | |
+| `SIM_SLEEP_LINEAR` | 0.02 m/s | below this a body may sleep; measured on first implementation, then frozen |
+| `SIM_SLEEP_ANGULAR` | 0.05 rad/s | as above |
+| `SIM_SLEEP_DELAY` | 0.5 s | how long a body stays below the thresholds before it sleeps |
+| `REACH_M` | 2.0 | FR-19's reach rule, eye to the nearest point of the tape's box |
+
+Every one of these decides whether a tape lands beside a pile or slides off the
+desk, which is why they are in this document and not only in the code: FR-20's
+replay is reproducible only if the timestep and the iteration count are part of
+the spec. The four marked "measured on first implementation, then frozen" are
+the ones where a guess would be worse than a measurement; they are frozen by
+being written here before any test asserts a landing position.
 
 #### Declared constants for this group (one value each, used everywhere)
 
