@@ -175,9 +175,8 @@ test('T-WALK: the player owns the camera, walks to the shelves, files at arm\'s 
         shell.cancelDrag();
         continue;
       }
-      shell.updateDrag(to[0] * 0.5 + 0.5, 0);
-      // `updateDrag` takes pixels; recompute from NDC for the same point.
-      shell.updateDrag((to[0] * 0.5 + 0.5) * window.innerWidth, (-to[1] * 0.5 + 0.5) * window.innerHeight);
+      // `updateDrag` takes NDC, the same space `project` returns.
+      shell.updateDrag(to[0], to[1]);
       const drop = shell.endDrag();
       if (drop && drop.kind === 'slot') return { row: view.row, slot: target, kind: drop.kind, why };
       why.push(`drop ${JSON.stringify(drop)}`);
