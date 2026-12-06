@@ -49,3 +49,16 @@ export function rippleDuration(orderCount: number, spec: RippleSpec = ROW_RIPPLE
   if (orderCount <= 0) return 0;
   return (orderCount - 1) * spec.staggerMs + spec.upMs + spec.downMs;
 }
+
+/**
+ * The combo and cabinet ripples (T2.6).
+ *
+ * The approved build has one curve, the row's (`tape_manager.gd:242-245`), so
+ * these are not ported numbers: they take the same smoothstep curve at a
+ * different scale so the three celebrations are told apart by eye, with the
+ * row the lightest, the combo faster and wider, the cabinet the heaviest. A
+ * combo sweeps the completed row's group row by row, a cabinet sweeps its
+ * block bay by bay; both are built from the tapes seated in those rows.
+ */
+export const COMBO_RIPPLE: RippleSpec = { staggerMs: 18, liftM: 0.03, upMs: 80, downMs: 110 };
+export const CABINET_RIPPLE: RippleSpec = { staggerMs: 30, liftM: 0.04, upMs: 110, downMs: 150 };

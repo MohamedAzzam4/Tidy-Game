@@ -74,6 +74,10 @@ export const SCATTER_KEEP_OUT: readonly { on: 'desk' | 'floor'; x: number; z: nu
   { on: 'desk', x: -2.765, z: -1.9, hx: 0.22, hz: 0.2 }, // desk lamp
   { on: 'desk', x: -0.77, z: -1.84, hx: 0.3, hz: 0.26 }, // books
   { on: 'desk', x: -2.595, z: -1.12, hx: 0.34, hz: 0.3 }, // mug
+  // The desk's far left stays clear (decided 2026-12-06): a loose tape on that
+  // rim is what the `05_macro` frame cut at its left edge, and the approved
+  // camera and its measurements do not move for a stray tape.
+  { on: 'desk', x: -2.95, z: -1.5, hx: 0.12, hz: 0.7 }, // desk far-left rim
   { on: 'floor', x: -1.7, z: -1.5, hx: 1.42, hz: 0.67 }, // under the desk
   { on: 'floor', x: 2.75, z: 1.75, hx: 1.02, hz: 0.5 }, // under the bench
   { on: 'floor', x: 0.2, z: -3.14, hx: 0.42, hz: 0.42 }, // plant-fiddle-back
@@ -84,6 +88,17 @@ export const SCATTER_KEEP_OUT: readonly { on: 'desk' | 'floor'; x: number; z: nu
   { on: 'floor', x: 1.9, z: 3.05, hx: 0.45, hz: 0.45 }, // plant-fiddle-bench
 ];
 
+/**
+ * The desk is the sorting desk and the pile belongs on it (decided
+ * 2026-12-06): its stacks are the tall ones, and it takes every other stack
+ * before any other surface is offered a cell.
+ *
+ * 6 to 8, not the 6 to 10 asked for: `STACK_LIMITS.maxHeight` is 8 in the
+ * approved layout, and raising it is a change to the source's stack rule, not
+ * a scatter tweak. Two more tapes per desk stack is one constant away.
+ */
+export const DESK_STACK_MIN = 6;
+export const DESK_STACK_MAX = STACK_LIMITS.maxHeight;
 /** Every other stack goes to the desk first: it is the sorting desk, and the pile should be on it. */
 export const DESK_FIRST_EVERY = 2;
 

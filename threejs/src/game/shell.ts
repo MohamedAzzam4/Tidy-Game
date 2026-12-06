@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createModel, type Model } from './model';
+import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
 import { buildRoomScene, loadPosterArt } from '../three/room';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
@@ -12,7 +12,7 @@ import { installHud } from '../three/hud';
 import { applyPreset } from '../three/cameras';
 import { installDebug } from '../three/debug';
 import { ROWS, SLOTS_PER_ROW, slotWorld } from '../three/layout';
-import { rippleDuration, rippleOffset } from './ripple';
+import { CABINET_RIPPLE, COMBO_RIPPLE, ROW_RIPPLE, rippleDuration, rippleOffset, type RippleSpec } from './ripple';
 import { createSfx } from '../audio/sfx';
 
 /**
@@ -59,7 +59,7 @@ export interface Shell {
   /** Start a drag on a tape sitting in the tray. */
   trayDragOut(slot: number, x: number, y: number): boolean;
   /** The row ripple's state, for a test that must see it start and stop. */
-  ripple(): { active: boolean; row: number | null };
+  ripple(): { active: boolean; row: number | null; kind: MilestoneKind | null };
   /**
    * The input layer's state. Exposed because a keyboard path (Escape during a
    * drag) is otherwise invisible to a page test: without it a test can see that
@@ -158,29 +158,46 @@ export function bootGame(options: ShellOptions): Shell {
    * has not asked for reduced motion. The model owns "this row completed"; this
    * is only how the page shows it.
    */
-  let ripple: { row: number; startMs: number } | null = null;
+  let ripple: { ids: number[]; startMs: number; spec: RippleSpec; kind: MilestoneKind; row: number } | null =
+    null;
   const reducedMotion = (): boolean =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /** The tapes seated in these rows, in row then slot order: the ripple's order. */
+  const seatedIn = (rows: readonly number[]): number[] => {
+    const ids: number[] = [];
+    for (const index of rows) {
+      const view = model.board().rows[index];
+      if (!view) continue;
+      for (const id of view.slots) if (id !== null && id !== undefined) ids.push(id);
+    }
+    return ids;
+  };
+
+  /** Where a seated tape sits, read back from the model so the ripple lifts the frame the player sees. */
+  const seatOf = (id: number): { x: number; y: number; z: number } | null => {
+    const tape = model.tape(id);
+    if (!tape || tape.row === null || tape.slot === null) return null;
+    const row = ROWS[tape.row];
+    return row ? slotWorld(row, tape.slot) : null;
+  };
+
   const advanceRipple = (nowMs: number): void => {
     if (ripple === null) return;
-    const view = model.board().rows[ripple.row];
-    const row = ROWS[ripple.row];
     const elapsed = nowMs - ripple.startMs;
-    if (view && row) {
-      for (let slot = 0; slot < SLOTS_PER_ROW; slot += 1) {
-        const id = view.slots[slot];
-        if (id === null || id === undefined) continue;
-        const world = slotWorld(row, slot);
-        const lift = rippleOffset(elapsed, slot);
-        pools.writeMatrix(id, poseFor('seated', { x: world.x, y: world.y + lift, z: world.z }));
-      }
+    for (let order = 0; order < ripple.ids.length; order += 1) {
+      const id = ripple.ids[order];
+      const world = seatOf(id);
+      if (world === null) continue;
+      const lift = rippleOffset(elapsed, order, ripple.spec);
+      pools.writeMatrix(id, poseFor('seated', { x: world.x, y: world.y + lift, z: world.z }));
     }
-    if (elapsed >= rippleDuration(SLOTS_PER_ROW)) {
+    if (elapsed >= rippleDuration(ripple.ids.length, ripple.spec)) {
+      const done = ripple.ids;
       ripple = null;
-      for (const id of view?.slots ?? []) if (id !== null) syncInstance(id);
+      for (const id of done) syncInstance(id);
     }
   };
 
@@ -228,7 +245,20 @@ export function bootGame(options: ShellOptions): Shell {
       for (const kind of outcome.milestones) {
         hud.milestone(kind);
         sfx.play(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : 'cabinet');
-        if (kind === 'row' && !reducedMotion()) ripple = { row, startMs: performance.now() };
+        if (reducedMotion() || kind === 'job') continue;
+        // The row sweeps its own slots, the combo its group's rows, the cabinet
+        // its block's bays. All three are the same curve at a different scale.
+        const startMs = performance.now();
+        if (kind === 'row') {
+          ripple = { ids: seatedIn([row]), startMs, spec: ROW_RIPPLE, kind, row };
+        } else if (kind === 'combo') {
+          const group = ROWS[row]?.group;
+          const rows = ROWS.filter((entry) => entry.group === group).map((entry) => entry.index);
+          ripple = { ids: seatedIn(rows), startMs, spec: COMBO_RIPPLE, kind, row };
+        } else {
+          const block = CABINET_BLOCKS.find((entry) => entry.rows.includes(row));
+          ripple = { ids: seatedIn(block?.rows ?? [row]), startMs, spec: CABINET_RIPPLE, kind, row };
+        }
       }
       return outcome.ok;
     },
@@ -312,7 +342,7 @@ export function bootGame(options: ShellOptions): Shell {
     tray: () => interaction.trayState(),
     trayLoad: (id) => interaction.trayLoad(id),
     trayDragOut: (slot, x, y) => interaction.trayDragOut(slot, x, y),
-    ripple: () => ({ active: ripple !== null, row: ripple?.row ?? null }),
+    ripple: () => ({ active: ripple !== null, row: ripple?.row ?? null, kind: ripple?.kind ?? null }),
     input: () => input.state(),
     freeSlots: (row) => {
       const view = model.board().rows[row];

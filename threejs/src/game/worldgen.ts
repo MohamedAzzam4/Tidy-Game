@@ -38,6 +38,8 @@ import {
   STACK_MAX_HEIGHT,
   STACK_MAX_OFFSET,
   STACK_MAX_YAW,
+  DESK_STACK_MAX,
+  DESK_STACK_MIN,
   STACK_MIN_HEIGHT,
   TAPES_PER_GROUP,
   TAPES_TOTAL,
@@ -292,11 +294,29 @@ export function generateBoard(seed: number): Board {
   const boardStacks: BoardStack[] = [];
   let surfaceTurn = layout.int(SCATTER_SURFACES.length);
   let at = 0;
+  // A desk stack is taken from the few nearest free cells to the desk centre
+  // rather than the first cell offered: the pile has to read in the middle of
+  // the desk in `02_pile`, not trail round its rim (decided 2026-12-06). The
+  // rest of the candidates go back, so no cell is lost.
+  const takeNear = (
+    list: { x: number; z: number }[],
+    centre: { x: number; z: number },
+    count = 5,
+  ): { x: number; z: number } | null => {
+    const picked: { x: number; z: number }[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const next = list.pop();
+      if (!next) break;
+      picked.push(next);
+    }
+    if (picked.length === 0) return null;
+    const dist = (cell: { x: number; z: number }): number => (cell.x - centre.x) ** 2 + (cell.z - centre.z) ** 2;
+    picked.sort((a, b) => dist(a) - dist(b));
+    const chosen = picked.shift()!;
+    for (const rest of picked) list.push(rest);
+    return chosen;
+  };
   while (at < looseIds.length) {
-    const height = Math.min(
-      STACK_MIN_HEIGHT + stacksRng.int(STACK_MAX_HEIGHT - STACK_MIN_HEIGHT + 1),
-      looseIds.length - at,
-    );
     let surface: (typeof SCATTER_SURFACES)[number] | null = null;
     let cell: { x: number; z: number } | null = null;
     // The desk goes first every DESK_FIRST_EVERY stacks; otherwise, and when the
@@ -308,7 +328,8 @@ export function generateBoard(seed: number): Board {
     for (let k = 0; k < SCATTER_SURFACES.length; k += 1) order.push((surfaceTurn + k) % SCATTER_SURFACES.length);
     for (const index of order) {
       const candidate = SCATTER_SURFACES[index];
-      const next = cellsOf(candidate.id, candidate).pop();
+      const list = cellsOf(candidate.id, candidate);
+      const next = candidate.kind === 'desk' ? takeNear(list, candidate.centre) : (list.pop() ?? null);
       if (next) {
         surface = candidate;
         cell = next;
@@ -319,6 +340,9 @@ export function generateBoard(seed: number): Board {
     if (!surface || !cell) {
       throw new Error(`no free scatter cell for ${looseIds.length - at} loose tapes`);
     }
+    const low = surface.kind === 'desk' ? DESK_STACK_MIN : STACK_MIN_HEIGHT;
+    const high = surface.kind === 'desk' ? DESK_STACK_MAX : STACK_MAX_HEIGHT;
+    const height = Math.min(low + stacksRng.int(high - low + 1), looseIds.length - at);
     const layerIds = looseIds.slice(at, at + height);
     at += height;
     boardStacks.push({ surfaceId: surface.id, layers: layerIds.map((id) => [id]) });
