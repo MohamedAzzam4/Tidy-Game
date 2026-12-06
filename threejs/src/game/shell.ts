@@ -499,7 +499,17 @@ export function bootGame(options: ShellOptions): Shell {
       colliders: walker.colliders().length,
       fov: camera.fov,
     }),
-    setPlayerCamera: () => cameraMode.set('player'),
+    // The switch applies on the switch, not on the next frame: a player who
+    // commits to walking must not see the preset's 62 deg for a frame. The
+    // bench ease starts from here, so a walker who spawns at the bench still
+    // gets its close-up.
+    setPlayerCamera: () => {
+      cameraMode.set('player');
+      fov = PLAYER_FOV;
+      fovFrom = PLAYER_FOV;
+      fovT0 = performance.now();
+      walker.applyTo(camera, fov);
+    },
     look: (dx, dy) => walker.look(dx, dy),
     drag: () => interaction.dragState(),
     resync: () => {
