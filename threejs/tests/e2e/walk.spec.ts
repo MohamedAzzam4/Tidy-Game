@@ -130,6 +130,11 @@ test('T-WALK: the player owns the camera, walks to the shelves, files at arm\'s 
   expect(start.colliders, 'the collider set is built from the room and is not empty').toBeGreaterThan(10);
 
   await page.evaluate(() => (window as unknown as { __shell: Shell }).__shell.setPlayerCamera());
+  // The camera is the render loop's to apply, so the switch lands on the next
+  // frame. Wait for one instead of reading the preset's fov (62) as the
+  // player's: the page shows the preset fov for one frame after the switch, and
+  // that frame is a defect to report, not a number to assert.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   const walking = await player(page);
   expect(walking.camera).toBe('player');
   expect(walking.fov).toBeCloseTo(60, 0);
