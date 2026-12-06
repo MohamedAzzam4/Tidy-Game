@@ -5,6 +5,8 @@
  *   shell  1 InstancedMesh, `instanceColor` carries the shell colour
  *   label  1 InstancedMesh sharing the body matrices, one plane on each tape's
  *          face carrying the label card the user picked (sticker B)
+ *   outline 1 InstancedMesh, a back-face shell a hair larger than the body, lit
+ *          per tape when a completion flash runs (zero scale when idle)
  *   defect 3 small pools (rewind ribbon, torn sticker, scuff decal)
  *   held   one regular Mesh that reads a tape's matrix
  *
@@ -55,6 +57,9 @@ const FLAT = new THREE.Matrix4().set(0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0
 const HELD_TILT = new THREE.Matrix4().makeRotationX(-0.21);
 const REPAIR_TURN = new THREE.Matrix4().makeRotationY(Math.PI / 2);
 
+/** Rest: an instance that is in the pool but draws nothing. */
+const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+
 const BASIS: Record<TapePose, THREE.Matrix4> = {
   seated: new THREE.Matrix4(),
   loose: FLAT,
@@ -92,6 +97,13 @@ export class CassettePools {
   readonly group = new THREE.Group();
   readonly shell: THREE.InstancedMesh;
   readonly label: THREE.InstancedMesh;
+  /**
+   * The per-tape outline the completion flash lights. The room's ink is a
+   * screen-space depth-edge pass, so it cannot colour one edge of one tape;
+   * this pool is a back-face shell 2 mm proud of the body, which reads as an
+   * edge all the way round the silhouette and can be lit a tape at a time.
+   */
+  readonly outline: THREE.InstancedMesh;
   /** rewind, sticker, paint — in `DEFECT_TYPES` order. */
   readonly defectPools: THREE.InstancedMesh[];
   readonly held: THREE.Mesh;
@@ -124,6 +136,29 @@ export class CassettePools {
     this.label.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.label.name = 'cassette-label';
 
+    // The outline shell. BackSide, so the body's own faces never show through
+    // it and only the 2 mm that stands proud of the body draws; `depthWrite`
+    // off and `renderOrder` 1 put it over the body without hiding the tape
+    // behind it. `allowOverride` false follows the hover outline's flag
+    // (`shell.ts`), so a pass that honours it will leave this pool's colour
+    // alone: the whole point is a colour the room's ink does not own. Nothing
+    // in this port reads the flag yet.
+    const outlineMaterial = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      side: THREE.BackSide,
+      depthWrite: false,
+      toneMapped: false,
+    }) as THREE.MeshBasicMaterial & { allowOverride?: boolean };
+    outlineMaterial.allowOverride = false;
+    this.outline = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(TAPE_D + 0.004, TAPE_W + 0.004, TAPE_H + 0.0035),
+      outlineMaterial,
+      capacity,
+    );
+    this.outline.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.outline.renderOrder = 1;
+    this.outline.name = 'cassette-outline';
+
     this.defectPools = DEFECT_TYPES.map((type) => {
       const pool = new THREE.InstancedMesh(
         new THREE.BoxGeometry(TAPE_D * 0.4, TAPE_W * 0.2, TAPE_H * 1.4),
@@ -142,27 +177,28 @@ export class CassettePools {
     this.held.name = 'cassette-held';
     this.held.visible = false;
 
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < capacity; i += 1) {
       this.instances.set(i, i);
       this.tapeIds[i] = i;
       this.poses[i] = 'loose';
-      this.shell.setMatrixAt(i, zero);
-      this.label.setMatrixAt(i, zero);
+      this.shell.setMatrixAt(i, HIDDEN);
+      this.label.setMatrixAt(i, HIDDEN);
+      this.outline.setMatrixAt(i, HIDDEN);
     }
     for (const pool of this.defectPools) {
-      for (let i = 0; i < defectCapacity; i += 1) pool.setMatrixAt(i, zero);
+      for (let i = 0; i < defectCapacity; i += 1) pool.setMatrixAt(i, HIDDEN);
     }
     this.shell.instanceMatrix.needsUpdate = true;
     this.label.instanceMatrix.needsUpdate = true;
+    this.outline.instanceMatrix.needsUpdate = true;
     for (const pool of this.defectPools) pool.instanceMatrix.needsUpdate = true;
 
-    this.group.add(this.shell, this.label, ...this.defectPools, this.held);
+    this.group.add(this.shell, this.label, this.outline, ...this.defectPools, this.held);
   }
 
-  /** Pool meshes that draw at full board: shell + label + three defect pools. */
+  /** Pool meshes that draw at full board: shell + label + outline + three defect pools. */
   get drawCalls(): number {
-    return 2 + this.defectPools.length;
+    return 3 + this.defectPools.length;
   }
 
   /** Instance index for a tape id. Identity today, and asserted to stay 1:1. */
@@ -222,6 +258,26 @@ export class CassettePools {
     material.transparent = false;
     material.alphaTest = 0.5;
     material.needsUpdate = true;
+  }
+
+  /**
+   * Light one tape's outline, or put it out.
+   *
+   * `null` (or no matrix) returns the instance to zero scale, which is where it
+   * sits whenever no flash is running - so the pool costs one draw call and
+   * draws nothing. A colour is written only alongside a matrix, because a
+   * colour on a zero-scale instance would be a colour the next flash inherits
+   * without meaning to.
+   */
+  writeOutline(instance: number, matrix: THREE.Matrix4 | null, color?: THREE.Color): void {
+    if (matrix === null) {
+      this.outline.setMatrixAt(instance, HIDDEN);
+    } else {
+      this.outline.setMatrixAt(instance, matrix);
+      if (color) this.outline.setColorAt(instance, color);
+    }
+    this.outline.instanceMatrix.needsUpdate = true;
+    if (this.outline.instanceColor) this.outline.instanceColor.needsUpdate = true;
   }
 
   /** Shell colour for an instance (`instanceColor`). */

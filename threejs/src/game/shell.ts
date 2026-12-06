@@ -6,7 +6,7 @@ import { buildRoomScene, loadClockArt, loadPosterArt } from '../three/room';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
 import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
-import { buildAtlas, shellColor } from '../three/materials';
+import { buildAtlas, INK, shellColor } from '../three/materials';
 import { installInteraction, type DragState, type DropResult } from '../three/interaction';
 import { installInput, type InputState } from '../three/input';
 import { installHud } from '../three/hud';
@@ -29,8 +29,18 @@ import {
   type Box,
 } from '../three/layout';
 import { BENCH_FOV, MAX_STEP_MS, REACH_HYSTERESIS_M, ZOOM_MS } from './constants';
-import { CABINET_RIPPLE, COMBO_RIPPLE, ROW_RIPPLE, rippleDuration, rippleOffset, type RippleSpec } from './ripple';
-import { createSfx } from '../audio/sfx';
+import {
+  CABINET_RIPPLE,
+  GROUP_FLASH,
+  ROW_RIPPLE,
+  flashDuration,
+  flashLevel,
+  rippleDuration,
+  rippleOffset,
+  type FlashSpec,
+  type RippleSpec,
+} from './ripple';
+import { createAchievementQueue, createSfx, type AchievementTier } from '../audio/sfx';
 import { installGameTuning, installLeftHand } from '../three/game-tuning';
 import { Rng } from './rng';
 import { TRAY_SLOTS } from '../three/tray';
@@ -262,6 +272,27 @@ export function bootGame(options: ShellOptions): Shell {
   canvas.addEventListener('pointerdown', sfx.unlock, { once: true });
 
   /**
+   * The milestone sounds, queued (2026-12-06). One filing can complete a row,
+   * its colour group and the whole job at once; played together those figures
+   * are noise, so the queue sounds them one after another, each after the
+   * previous one has finished plus 0.32 s.
+   */
+  const achievements = createAchievementQueue({ play: (tier: AchievementTier) => sfx.play(tier) });
+
+  /**
+   * The flash's two ends. Warm is `#ffd9a0`, the desk lamp's own colour
+   * (`lighting.ts`, the spot named 'lamp'), so a lit tape reads as catching the
+   * light rather than being repainted; ink is the room's own line colour
+   * (`materials.ts` INK.line), which is where the outline settles as the lift
+   * comes down. Between them the colour is a lerp by the flash level, so the
+   * tape starts warm and ends as an ordinary edge.
+   */
+  const OUTLINE_WARM = new THREE.Color('#ffd9a0');
+  const OUTLINE_INK = new THREE.Color(INK.line);
+  /** One colour, reused every frame: the flash runs at 60 fps and allocates nothing. */
+  const outlineColor = new THREE.Color();
+
+  /**
    * T3.1b. The camera has an owner: `'preset'` is a diagnostic camera (it frames
    * a shot, it is not a body, and the page boots into it so the approved frames
    * are unaffected), and `'player'` is the walker's eye. `setCamera` is what
@@ -387,9 +418,21 @@ export function bootGame(options: ShellOptions): Shell {
    * T2.6: the row ripple. One at a time, slot order, and only when the player
    * has not asked for reduced motion. The model owns "this row completed"; this
    * is only how the page shows it.
+   *
+   * A group's completion carries `flash` as well: the same walk with each
+   * tape's outline lit as its turn comes (`ripple.ts` `GROUP_FLASH`). `scale`
+   * stretches the whole sequence in time - 1 is real time, and the debug replay
+   * runs it slower so a software-rendered frame can land inside it.
    */
-  let ripple: { ids: number[]; startMs: number; spec: RippleSpec; kind: MilestoneKind; row: number } | null =
-    null;
+  let ripple: {
+    ids: number[];
+    startMs: number;
+    spec: RippleSpec;
+    flash: FlashSpec | null;
+    kind: MilestoneKind;
+    row: number;
+    scale: number;
+  } | null = null;
   const reducedMotion = (): boolean =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
@@ -414,20 +457,84 @@ export function bootGame(options: ShellOptions): Shell {
     return row ? slotWorld(row, tape.slot) : null;
   };
 
+  /**
+   * Start a milestone's celebration. One at a time, in the order the milestone
+   * covers: the row sweeps its own slots, the combo its group's rows, the
+   * cabinet its block's bays. All three are the same curve at a different
+   * scale; only the combo carries the outline flash as well.
+   *
+   * `skip` is the tape the player is holding, which is not in a slot yet. That
+   * is the only thing the model's order and the visible board disagree about,
+   * and dropping it keeps every tape's order equal to its slot order.
+   */
+  const startRipple = (
+    kind: MilestoneKind,
+    row: number,
+    nowMs: number,
+    skip: number | null,
+    scale = 1,
+  ): void => {
+    if (kind === 'row') {
+      ripple = { ids: seatedIn([row], skip), startMs: nowMs, spec: ROW_RIPPLE, flash: null, kind, row, scale };
+    } else if (kind === 'combo') {
+      const group = ROWS[row]?.group;
+      const rows = ROWS.filter((entry) => entry.group === group).map((entry) => entry.index);
+      ripple = {
+        ids: seatedIn(rows, skip),
+        startMs: nowMs,
+        spec: GROUP_FLASH,
+        flash: GROUP_FLASH,
+        kind,
+        row,
+        scale,
+      };
+    } else {
+      const block = CABINET_BLOCKS.find((entry) => entry.rows.includes(row));
+      ripple = {
+        ids: seatedIn(block?.rows ?? [row], skip),
+        startMs: nowMs,
+        spec: CABINET_RIPPLE,
+        flash: null,
+        kind,
+        row,
+        scale,
+      };
+    }
+  };
+
   const advanceRipple = (nowMs: number): void => {
     if (ripple === null) return;
-    const elapsed = nowMs - ripple.startMs;
+    const elapsed = (nowMs - ripple.startMs) / ripple.scale;
     for (let order = 0; order < ripple.ids.length; order += 1) {
       const id = ripple.ids[order];
       const world = seatOf(id);
       if (world === null) continue;
       const lift = rippleOffset(elapsed, order, ripple.spec);
-      pools.writeMatrix(id, poseFor('seated', { x: world.x, y: world.y + lift, z: world.z }));
+      const matrix = poseFor('seated', { x: world.x, y: world.y + lift, z: world.z });
+      pools.writeMatrix(id, matrix);
+      if (ripple.flash === null) continue;
+      // The outline rides the body it outlines, so it cannot drift off its tape.
+      const level = flashLevel(elapsed, order, ripple.flash);
+      if (level <= 0) {
+        pools.writeOutline(pools.instanceOf(id), null);
+      } else {
+        outlineColor.copy(OUTLINE_WARM).lerp(OUTLINE_INK, level);
+        pools.writeOutline(pools.instanceOf(id), matrix, outlineColor);
+      }
     }
-    if (elapsed >= rippleDuration(ripple.ids.length, ripple.spec)) {
+    // A combo runs until both the lift and the flash are done; the flash is the
+    // longer of the two, which is why the group's celebration is 1,140 ms.
+    const length = ripple.flash === null
+      ? rippleDuration(ripple.ids.length, ripple.spec)
+      : Math.max(rippleDuration(ripple.ids.length, ripple.spec), flashDuration(ripple.ids.length, ripple.flash));
+    if (elapsed >= length) {
       const done = ripple.ids;
+      const flashed = ripple.flash !== null;
       ripple = null;
-      for (const id of done) syncInstance(id);
+      for (const id of done) {
+        syncInstance(id);
+        if (flashed) pools.writeOutline(pools.instanceOf(id), null);
+      }
     }
   };
 
@@ -526,21 +633,9 @@ export function bootGame(options: ShellOptions): Shell {
       const skip = playerControls ? id : null;
       for (const kind of outcome.milestones) {
         hud.milestone(kind);
-        sfx.play(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : 'cabinet');
+        achievements.push(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : kind === 'job' ? 'job' : 'cabinet');
         if (reducedMotion() || kind === 'job') continue;
-        // The row sweeps its own slots, the combo its group's rows, the cabinet
-        // its block's bays. All three are the same curve at a different scale.
-        const startMs = performance.now();
-        if (kind === 'row') {
-          ripple = { ids: seatedIn([row], skip), startMs, spec: ROW_RIPPLE, kind, row };
-        } else if (kind === 'combo') {
-          const group = ROWS[row]?.group;
-          const rows = ROWS.filter((entry) => entry.group === group).map((entry) => entry.index);
-          ripple = { ids: seatedIn(rows, skip), startMs, spec: COMBO_RIPPLE, kind, row };
-        } else {
-          const block = CABINET_BLOCKS.find((entry) => entry.rows.includes(row));
-          ripple = { ids: seatedIn(block?.rows ?? [row], skip), startMs, spec: CABINET_RIPPLE, kind, row };
-        }
+        startRipple(kind, row, performance.now(), skip);
       }
       return outcome.ok;
     },
@@ -804,6 +899,7 @@ export function bootGame(options: ShellOptions): Shell {
       slotMarker.dataset.matching = String(model.tape(preview.tape)?.group === ROWS[preview.row]?.group);
     }
     advanceRipple(now);
+    achievements.tick(now);
     ink.render(scene, camera, tapeScene);
   });
 
@@ -950,6 +1046,15 @@ export function bootGame(options: ShellOptions): Shell {
         mode: atBench ? 'bench' : 'walk',
         repair: { phase: 'idle', tapeId: null, progress: 0 },
       }),
+      // The celebration at a slower speed, so a frame can be taken inside it:
+      // the sandbox renders this room in software at well under one frame a
+      // second, and a 1,140 ms sequence starts and finishes between two frames.
+      // Same curves, same colours, same lift - only the clock is stretched.
+      replayCelebration: (row, speed = 1) => {
+        if (!ROWS[row]) return false;
+        startRipple('combo', row, performance.now(), null, Math.max(1, speed));
+        return true;
+      },
     },
   });
 

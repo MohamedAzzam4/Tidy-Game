@@ -62,3 +62,53 @@ export function rippleDuration(orderCount: number, spec: RippleSpec = ROW_RIPPLE
  */
 export const COMBO_RIPPLE: RippleSpec = { staggerMs: 18, liftM: 0.03, upMs: 80, downMs: 110 };
 export const CABINET_RIPPLE: RippleSpec = { staggerMs: 30, liftM: 0.04, upMs: 110, downMs: 150 };
+
+/**
+ * The flash that goes with a group's lift (user, 2026-12-06).
+ *
+ * The lift alone says "something happened"; it does not say *which* tapes. The
+ * flash is the same walk in the same order - one tape after another, in the
+ * group's row then slot order - with each tape's outline lighting up as its
+ * turn comes and settling back to the room's ink line as the lift comes down.
+ * The stagger is slower than the combo ripple's 18 ms because at 18 ms sixteen
+ * tapes light faster than the eye can follow the walk.
+ */
+export interface FlashSpec extends RippleSpec {
+  /** How long one tape's outline stays lit, ms. */
+  flashMs: number;
+}
+
+/**
+ * The group flash: the combo's lift, walked 60 ms apart, each tape lit for
+ * 240 ms. The lift itself is unchanged (0.03 m, 80 ms up, 110 ms down).
+ */
+export const GROUP_FLASH: FlashSpec = { ...COMBO_RIPPLE, staggerMs: 60, flashMs: 240 };
+
+/** The share of `flashMs` spent rising; the rest is the fade back to ink. */
+const FLASH_RISE = 0.2;
+
+/**
+ * How lit the tape in position `order` is at `elapsedMs` after the flash
+ * started: 0 before its turn and after its `flashMs`, a smoothstep rise over
+ * the first 20% of `flashMs`, a smoothstep fall back, and a peak of exactly 1.
+ */
+export function flashLevel(elapsedMs: number, order: number, spec: FlashSpec = GROUP_FLASH): number {
+  const local = elapsedMs - order * spec.staggerMs;
+  if (local <= 0 || local >= spec.flashMs) return 0;
+  const rise = spec.flashMs * FLASH_RISE;
+  if (local < rise) {
+    const t = local / rise;
+    return t * t * (3 - 2 * t);
+  }
+  const t = (local - rise) / (spec.flashMs - rise);
+  return 1 - t * t * (3 - 2 * t);
+}
+
+/**
+ * How long a whole group's flash lasts, ms: the last tape's stagger plus
+ * whichever of the flash and the lift runs longer. Sixteen tapes is 1,140 ms.
+ */
+export function flashDuration(orderCount: number, spec: FlashSpec = GROUP_FLASH): number {
+  if (orderCount <= 0) return 0;
+  return (orderCount - 1) * spec.staggerMs + Math.max(spec.flashMs, spec.upMs + spec.downMs);
+}

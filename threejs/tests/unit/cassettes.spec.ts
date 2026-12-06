@@ -23,9 +23,9 @@ const box = (geometry: THREE.BufferGeometry) => {
 describe('T-INST: cassette pools', () => {
   it('matches the plan §5 pool counts', () => {
     const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    // shell + label + three defect pools; the held tape is a separate Mesh.
-    expect(pools.drawCalls).toBe(5);
-    expect(pools.group.children.filter((child) => child instanceof THREE.InstancedMesh)).toHaveLength(5);
+    // shell + label + outline + three defect pools; the held tape is a separate Mesh.
+    expect(pools.drawCalls).toBe(6);
+    expect(pools.group.children.filter((child) => child instanceof THREE.InstancedMesh)).toHaveLength(6);
     expect(pools.group.children.filter((child) => child === pools.held)).toHaveLength(1);
     expect(pools.defectPools).toHaveLength(3);
     expect(pools.shell.count).toBe(TAPES_TOTAL);
@@ -123,7 +123,7 @@ describe('T-INST: cassette pools', () => {
     expect(pools.held.visible).toBe(true);
     expect(pools.held.matrix.equals(tapeMatrix)).toBe(true);
     expect(pools.instanceOf(11)).toBe(instance);
-    expect(pools.drawCalls).toBe(5);
+    expect(pools.drawCalls).toBe(6);
 
     pools.setHeld(null);
     expect(pools.held.visible).toBe(false);
@@ -143,7 +143,46 @@ describe('T-INST: cassette pools', () => {
     pools.setDefect(3, null);
     expect(pools.defectCount('sticker')).toBe(0);
     expect(pools.defectPools.map((pool) => pool.count)).toEqual(counts);
-    expect(pools.drawCalls).toBe(5);
+    expect(pools.drawCalls).toBe(6);
+  });
+
+  it('keeps an outline pool that draws nothing until a flash lights it', () => {
+    const pools = new CassettePools({ capacity: TAPES_TOTAL });
+    expect(pools.outline.name).toBe('cassette-outline');
+    expect(pools.outline.renderOrder).toBe(1);
+    const material = pools.outline.material as THREE.MeshBasicMaterial & { allowOverride?: boolean };
+    // BackSide, so only the shell standing proud of the body draws; the ink pass
+    // must not take it over, which is what `allowOverride` false is for.
+    expect(material.side).toBe(THREE.BackSide);
+    expect(material.depthWrite).toBe(false);
+    expect(material.toneMapped).toBe(false);
+    expect(material.allowOverride).toBe(false);
+    const size = box(pools.outline.geometry);
+    expect(size.x).toBeCloseTo(TAPE_D + 0.004, 6);
+    expect(size.y).toBeCloseTo(TAPE_W + 0.004, 6);
+    expect(size.z).toBeCloseTo(TAPE_H + 0.0035, 6);
+
+    // Every instance at zero scale at construction: the pool costs a draw call
+    // and draws nothing until a flash writes a matrix.
+    const matrix = new THREE.Matrix4();
+    const scaleOf = (index: number): number => {
+      pools.outline.getMatrixAt(index, matrix);
+      return new THREE.Vector3().setFromMatrixScale(matrix).length();
+    };
+    let visible = 0;
+    for (let i = 0; i < pools.outline.count; i += 1) if (scaleOf(i) > 0) visible += 1;
+    expect(visible).toBe(0);
+
+    // Light one tape, then put it out: the matrix is the tape's own, so the
+    // outline cannot drift off the body it outlines.
+    const instance = pools.instanceOf(4);
+    const lit = poseFor('seated', { x: 1, y: 0.5, z: -2 });
+    pools.writeOutline(instance, lit, new THREE.Color('#ffd9a0'));
+    pools.outline.getMatrixAt(instance, matrix);
+    expect(matrix.equals(lit)).toBe(true);
+    expect(pools.outline.instanceColor).not.toBeNull();
+    pools.writeOutline(instance, null);
+    expect(scaleOf(instance)).toBe(0);
   });
 });
 

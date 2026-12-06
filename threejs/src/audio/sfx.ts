@@ -24,19 +24,19 @@ export const SFX = {
     second: { atMs: 60, durationMs: 180, hz: 987.77, gain: 0.04 },
   },
   /**
-   * Combo completion, T2.6. The 2D build has no separate combo sound: its one
-   * melodic figure is the cabinet arpeggio (case 'cabinet', C4 E4 G4 C5 at
-   * 0.1 s spacing, 0.42 s triangle notes, gain 0.085). The combo gets that
-   * figure without the 130.81 Hz sine body, which is the only division the 2D
-   * constants support; the cabinet keeps the body and is therefore the fuller
-   * of the two. Recorded in the T2.6 row rather than invented a third time.
+   * Combo completion, T2.6 revised (user, 2026-12-06). This used to be the
+   * cabinet's four notes at a shorter length, which is why a combo and a
+   * cabinet were told apart by fullness alone and not by ear. It is now its
+   * own figure: three notes an octave up (C5 E5 G5), 0.11 s apart, 0.3 s each,
+   * in the same triangle mallet voice. Shorter and brighter than the cabinet,
+   * which is the point - a group finishing is a smaller thing than a bay.
    */
   arpeggio: {
-    durationMs: 460,
-    stepMs: 100,
-    noteMs: 420,
-    notes: [261.63, 329.63, 392, 523.25],
-    gain: 0.085,
+    durationMs: 410,
+    stepMs: 110,
+    noteMs: 300,
+    notes: [523.25, 659.25, 783.99],
+    gain: 0.075,
   },
   /** Cabinet completion, T2.6: the same four notes plus the 130.81 Hz body. */
   cabinet: {
@@ -46,6 +46,22 @@ export const SFX = {
     notes: [261.63, 329.63, 392, 523.25],
     gain: 0.085,
     body: { durationMs: 500, hz: 130.81, gain: 0.05 },
+  },
+  /**
+   * Job completion, 2026-12-06. The finished board used to fall through to the
+   * cabinet branch, so finishing 512 tapes sounded exactly like finishing one
+   * bay of them. It now has the longest figure in the game: the cabinet's rise
+   * continued up to the sixth (C4 E4 G4 C5 E5 G5), a low body under the whole
+   * thing, and a shimmer on top once the run has landed. Same mallet voice.
+   */
+  job: {
+    durationMs: 900,
+    stepMs: 110,
+    noteMs: 360,
+    notes: [261.63, 329.63, 392, 523.25, 659.25, 783.99],
+    gain: 0.075,
+    body: { durationMs: 820, hz: 130.81, gain: 0.045 },
+    shimmer: { atMs: 600, durationMs: 300, hz: 1046.5, gain: 0.03 },
   },
   /** Pencil ratchet, T2.6: a 0.03 s noise tick, 2600 -> 1400 Hz, gain 0.05. */
   ratchet: { durationMs: 30, fromHz: 2600, toHz: 1400, gain: 0.05 },
@@ -161,6 +177,21 @@ const measure = (name: SoundName, samples: Float32Array, sampleRate: number): Re
   };
 };
 
+/**
+ * A mallet figure: notes on a step grid, and the layers that make the longer
+ * tiers fuller rather than merely louder. The cabinet has a body, the job has a
+ * body and a shimmer, the combo has neither.
+ */
+interface MelodicFigure {
+  durationMs: number;
+  stepMs: number;
+  noteMs: number;
+  notes: readonly number[];
+  gain: number;
+  body?: { durationMs: number; hz: number; gain: number };
+  shimmer?: { atMs: number; durationMs: number; hz: number; gain: number };
+}
+
 /** Render a sound offline. Deterministic: same name and rate, same samples. */
 export function renderSound(name: keyof typeof SFX, sampleRate = 48000): RenderedSound {
   const totalMs = SFX[name].durationMs;
@@ -170,13 +201,24 @@ export function renderSound(name: keyof typeof SFX, sampleRate = 48000): Rendere
     sweepTone(samples, sampleRate, SFX.chime.second.durationMs, SFX.chime.second.hz, SFX.chime.second.hz, SFX.chime.second.gain, SFX.chime.second.atMs);
     return measure(name, samples, sampleRate);
   }
-  if (name === 'arpeggio' || name === 'cabinet') {
-    const figure = name === 'arpeggio' ? SFX.arpeggio : SFX.cabinet;
+  if (name === 'arpeggio' || name === 'cabinet' || name === 'job') {
+    const figure: MelodicFigure = SFX[name];
     figure.notes.forEach((hz, index) => {
       sweepTone(samples, sampleRate, figure.noteMs, hz, hz, figure.gain, index * figure.stepMs, 'triangle');
     });
-    if (name === 'cabinet') {
-      sweepTone(samples, sampleRate, SFX.cabinet.body.durationMs, SFX.cabinet.body.hz, SFX.cabinet.body.hz, SFX.cabinet.body.gain);
+    if (figure.body) {
+      sweepTone(samples, sampleRate, figure.body.durationMs, figure.body.hz, figure.body.hz, figure.body.gain);
+    }
+    if (figure.shimmer) {
+      sweepTone(
+        samples,
+        sampleRate,
+        figure.shimmer.durationMs,
+        figure.shimmer.hz,
+        figure.shimmer.hz,
+        figure.shimmer.gain,
+        figure.shimmer.atMs,
+      );
     }
     return measure(name, samples, sampleRate);
   }
@@ -307,5 +349,69 @@ export function createSfx(context?: AudioContext, readGain: (sound: SoundName) =
       void ctx?.close();
       ctx = null;
     },
+  };
+}
+
+/**
+ * The four milestone tiers, in the order a player hears them grow.
+ *
+ * A row, a colour group, a cabinet bay and the finished job are four different
+ * events, so they are four different figures rather than one figure at four
+ * volumes. `SFX[tier].durationMs` is how long each one rings.
+ */
+export type AchievementTier = 'chime' | 'arpeggio' | 'cabinet' | 'job';
+
+export interface AchievementQueueOptions {
+  /** How a tier is actually sounded. The page passes `sfx.play`. */
+  play: (tier: AchievementTier) => void;
+  /** Silence kept between one tier ending and the next starting, ms. */
+  gapMs?: number;
+  /** How long a tier rings for, ms. Defaults to its rendered length. */
+  durationOf?: (tier: AchievementTier) => number;
+}
+
+export interface AchievementQueue {
+  /** Ask for a tier. Never plays here: `tick` does, on the clock it is given. */
+  push(tier: AchievementTier): void;
+  /** Play the next tier if its turn has come. At most one tier per call. */
+  tick(nowMs: number): void;
+  /** The tiers still waiting, oldest first. */
+  pending(): AchievementTier[];
+  /** When the tier now ringing has finished and its gap has passed. */
+  busyUntil(): number;
+}
+
+/**
+ * The milestone sounds, one at a time.
+ *
+ * One filing can complete a row, its colour group and the job in the same
+ * model update, and three figures played on top of each other are noise. This
+ * queue sounds them in order instead, each one after the one before it has
+ * finished plus `gapMs`. Nothing is dropped: a tier pushed during another
+ * tier's turn waits its turn.
+ *
+ * It owns no timer. `tick` takes the clock as an argument, so a test can walk
+ * it a millisecond at a time without waiting for a frame.
+ */
+export function createAchievementQueue({
+  play,
+  gapMs = 320,
+  durationOf = (tier) => SFX[tier].durationMs,
+}: AchievementQueueOptions): AchievementQueue {
+  const waiting: AchievementTier[] = [];
+  let busyUntilMs = 0;
+  return {
+    push: (tier) => {
+      waiting.push(tier);
+    },
+    tick: (nowMs) => {
+      if (nowMs < busyUntilMs) return;
+      const next = waiting.shift();
+      if (next === undefined) return;
+      play(next);
+      busyUntilMs = nowMs + durationOf(next) + gapMs;
+    },
+    pending: () => waiting.slice(),
+    busyUntil: () => busyUntilMs,
   };
 }

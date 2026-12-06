@@ -58,6 +58,11 @@ export interface GameHooks {
   unfileTape(id: number): boolean;
   loadTray(ids: number[]): boolean;
   state(): Partial<DebugState>;
+  /**
+   * Run a group's completion celebration again, at `speed` times slower than
+   * real time. Optional: only a page that has the celebration can honour it.
+   */
+  replayCelebration?(row: number, speed?: number): boolean;
 }
 
 export interface DebugHost {
@@ -100,6 +105,8 @@ export interface TidyDebug {
   setPointerMode(locked: boolean): void;
   unlockAllSkills(): void;
   grantMilestones(rows: number, combos: number, cabinets: number): void;
+  /** Replay a group's flash and lift, `speed` times slower. False if no page. */
+  replayCelebration(row: number, speed?: number): boolean;
   on(event: TidyEvent, cb: (payload: unknown) => void): () => void;
   waitFor(predicate: string, timeoutMs?: number): Promise<void>;
 }
@@ -301,6 +308,7 @@ export function installDebug(host: DebugHost): TidyDebug {
       milestones = { rows, combos, cabinets, jobComplete: cabinets > 0 && rows > 0 };
       emit('milestone', milestones);
     },
+    replayCelebration: (row, speed) => host.game?.replayCelebration?.(row, speed) ?? false,
     on: (event, cb) => {
       const set = listeners.get(event) ?? new Set();
       set.add(cb);

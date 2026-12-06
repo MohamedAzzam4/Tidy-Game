@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SFX, renderSound } from '../../src/audio/sfx';
+import { SFX, createAchievementQueue, renderSound, type AchievementTier } from '../../src/audio/sfx';
 
 /**
  * T-AUDIO-SMOKE (T2.3): the envelope, not the name.
@@ -89,25 +89,42 @@ describe('T2.6 milestone sounds', () => {
     expect(chime.peak).toBeLessThan(0.13);
   });
 
-  it('the arpeggio is four triangle notes and the cabinet is the same figure with a body under it', () => {
+  it('gives every tier its own figure: the combo is not the cabinet at a smaller size', () => {
+    const chime = renderSound('chime');
     const arpeggio = renderSound('arpeggio');
     const cabinet = renderSound('cabinet');
+    const job = renderSound('job');
     expect(arpeggio.durationMs).toBeCloseTo(SFX.arpeggio.durationMs, 6);
     expect(cabinet.durationMs).toBeCloseTo(SFX.cabinet.durationMs, 6);
-    // Same notes, same gain: the body is what makes the cabinet fuller. Peak is
-    // the wrong measure for that - the body sums into the notes and can cancel a
-    // fraction of one peak sample - so fullness is compared as energy.
-    expect(SFX.cabinet.notes).toEqual(SFX.arpeggio.notes);
+    expect(job.durationMs).toBeCloseTo(SFX.job.durationMs, 6);
+
+    // The combo used to be the cabinet's four notes at a shorter length, which
+    // is why the two tiers were indistinguishable by ear. Different notes now,
+    // not the same notes at a different volume.
+    expect(SFX.arpeggio.notes).not.toEqual(SFX.cabinet.notes);
+    expect(SFX.cabinet.notes).toHaveLength(4);
+    expect(SFX.job.notes).toHaveLength(6);
+
+    // The job used to fall through to the cabinet branch, so finishing the
+    // board sounded like finishing one bay of it.
+    expect(SFX.job.durationMs).toBeGreaterThanOrEqual(SFX.cabinet.durationMs + 300);
+
+    // The four tiers grow: a row, a group, a bay, the job.
+    expect(SFX.chime.durationMs).toBeLessThan(SFX.arpeggio.durationMs);
+    expect(SFX.arpeggio.durationMs).toBeLessThan(SFX.cabinet.durationMs);
+    expect(SFX.cabinet.durationMs).toBeLessThan(SFX.job.durationMs);
+
+    // The cabinet is fuller than the combo, measured as energy rather than peak:
+    // the body sums into the notes and can cancel a fraction of one peak sample.
     const rms = (samples: Float32Array): number => {
       let sum = 0;
       for (const value of samples) sum += value * value;
       return Math.sqrt(sum / samples.length);
     };
     expect(rms(cabinet.samples)).toBeGreaterThan(rms(arpeggio.samples));
-    // Both are louder than the row chime, which is the quietest milestone.
-    expect(arpeggio.peak).toBeGreaterThan(renderSound('chime').peak);
-    expect(arpeggio.onsetMs).toBeLessThan(5);
-    expect(cabinet.onsetMs).toBeLessThan(5);
+
+    for (const sound of [chime, arpeggio, cabinet, job]) expect(sound.onsetMs).toBeLessThan(5);
+    expect(arpeggio.peak).toBeGreaterThan(chime.peak);
   });
 
   it('the ratchet is a short noise tick, distinct from every melodic milestone', () => {
@@ -119,7 +136,7 @@ describe('T2.6 milestone sounds', () => {
   });
 
   it('every sound is deterministic and every name renders a different buffer length', () => {
-    const names = ['tuck', 'invalid', 'chime', 'arpeggio', 'cabinet', 'ratchet'] as const;
+    const names = ['tuck', 'invalid', 'chime', 'arpeggio', 'cabinet', 'job', 'ratchet'] as const;
     const lengths = new Set<number>();
     for (const name of names) {
       const first = renderSound(name);
@@ -128,5 +145,68 @@ describe('T2.6 milestone sounds', () => {
       lengths.add(first.samples.length);
     }
     expect(lengths.size).toBe(names.length);
+  });
+});
+
+/**
+ * T-AUDIO-QUEUE: one milestone sound at a time.
+ *
+ * A single filing can complete a row, its colour group and the job in the same
+ * model update. Played together the three figures are noise, so the page queues
+ * them. The queue takes its clock as an argument, which is what lets these
+ * tests walk it a millisecond at a time instead of waiting on a frame.
+ */
+describe('T-AUDIO-QUEUE: the achievement queue', () => {
+  const tierNames: AchievementTier[] = ['chime', 'arpeggio', 'cabinet', 'job'];
+
+  it('holds the next tier until the one playing has finished, plus the 0.32 s gap', () => {
+    const played: AchievementTier[] = [];
+    const queue = createAchievementQueue({ play: (tier) => played.push(tier) });
+    queue.push('chime');
+    queue.tick(1000);
+    expect(played).toEqual(['chime']);
+    expect(queue.busyUntil()).toBe(1000 + SFX.chime.durationMs + 320);
+
+    queue.push('arpeggio');
+    // Still ringing, and the gap has not passed yet.
+    queue.tick(1000 + SFX.chime.durationMs + 319);
+    expect(played).toEqual(['chime']);
+    expect(queue.pending()).toEqual(['arpeggio']);
+
+    queue.tick(1000 + SFX.chime.durationMs + 320);
+    expect(played).toEqual(['chime', 'arpeggio']);
+    expect(queue.pending()).toEqual([]);
+  });
+
+  it('never drops a tier: four pushed on one frame all play, in order, one per tick', () => {
+    const played: AchievementTier[] = [];
+    const queue = createAchievementQueue({ play: (tier) => played.push(tier) });
+    for (const tier of tierNames) queue.push(tier);
+    queue.tick(0);
+    expect(played).toEqual(['chime']);
+    // One tier per call, however many are waiting on the same frame.
+    queue.tick(0);
+    expect(played).toEqual(['chime']);
+
+    for (let now = 0; now <= 10000; now += 10) queue.tick(now);
+    expect(played).toEqual(tierNames);
+    expect(queue.pending()).toEqual([]);
+  });
+
+  it('a row and its group finishing together sound 320 ms apart, not on top of each other', () => {
+    const played: AchievementTier[] = [];
+    const queue = createAchievementQueue({ play: (tier) => played.push(tier) });
+    queue.push('chime');
+    queue.push('arpeggio');
+    queue.tick(500);
+    expect(played).toEqual(['chime']);
+
+    // The second starts a chime's length plus the gap after the first began.
+    const secondAt = 500 + SFX.chime.durationMs + 320;
+    queue.tick(secondAt - 1);
+    expect(played).toEqual(['chime']);
+    queue.tick(secondAt);
+    expect(played).toEqual(['chime', 'arpeggio']);
+    expect(secondAt - 500).toBe(SFX.chime.durationMs + 320);
   });
 });
