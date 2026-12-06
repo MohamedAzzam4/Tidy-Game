@@ -163,11 +163,36 @@ export function installDebug(host: DebugHost): TidyDebug {
     for (const cb of listeners.get(event) ?? []) cb(payload);
   };
 
+  /**
+   * The scene's own cost, counted by walking it.
+   *
+   * `renderer.info.render` is not usable here: the ink pass renders the scene
+   * into targets and then draws a full-screen quad, so the renderer's last
+   * numbers describe that quad - measured 2026-12-06, a full room reported as
+   * 1 draw call and 2 triangles. A budget certified by the wrong pass is worse
+   * than no budget, so the counts come from the scene graph: one draw call per
+   * visible mesh, triangles per instance times instances.
+   */
   const counts = (): DebugCounts => {
-    const info = host.renderer.info;
+    let drawCalls = 0;
+    let triangles = 0;
+    host.scene.traverseVisible((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!(mesh as unknown as { isMesh?: boolean }).isMesh) return;
+      const geometry = mesh.geometry;
+      if (!geometry) return;
+      drawCalls += 1;
+      const index = geometry.getIndex();
+      const position = geometry.getAttribute('position');
+      const perInstance = index ? index.count / 3 : position ? position.count / 3 : 0;
+      const instances = (mesh as unknown as { isInstancedMesh?: boolean }).isInstancedMesh
+        ? (mesh as unknown as THREE.InstancedMesh).count
+        : 1;
+      triangles += perInstance * instances;
+    });
     return {
-      drawCalls: info.render.calls,
-      triangles: info.render.triangles,
+      drawCalls,
+      triangles: Math.round(triangles),
       instances: host.tapes.count,
       fps: host.fps?.() ?? 0,
     };

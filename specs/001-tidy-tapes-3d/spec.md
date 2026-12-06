@@ -797,13 +797,18 @@ one.
 
 ### Non-Functional Requirements
 
-- **Frame time gate**: 60 FPS at 1080p on the named reference hardware,
-  measured as **frame-time p95 <= 20 ms over a 60 s window, with the first 5 s
-  dropped** so shader compilation does not land in the sample, under the same
-  six-preset capture conditions and on the same machine as the capture harness.
-  The machine and the scene are recorded next to this number when it is
-  measured, and the number is a **gate, not an aspiration**: the user set it on
-  2026-12-06 and can move it. Draw calls <= 400 and triangles <= 900k with the
+- **Frame time gate**: **frame-time p95 <= 20 ms over a 60 s window, with the
+  first 5 s dropped** so shader compilation does not land in the sample,
+  measured at the six preset conditions **on real hardware with a GPU**. The
+  machine is recorded next to the number when the user's run happens; until
+  then the gate names the measurement conditions and records no machine.
+  The number is a **gate, not an aspiration**: the user set it on 2026-12-06 and
+  can move it.
+  **The capture harness is not a performance instrument.** It renders headless
+  Chrome on a software rasteriser (SwiftShader) and its frame times describe
+  that rasteriser, not the game: measured 2026-12-06, `01_room` reported p50
+  1483 ms over a 60 s window. The harness produces frames; it does not measure
+  performance, and no gate number may be read off it. Draw calls <= 400 and triangles <= 900k with the
   full board; tapes instanced.
 - Boot to first interactive frame with zero console/shader/WebGL errors.
 - Strict GPU resource disposal; no per-frame allocations in the loop.
