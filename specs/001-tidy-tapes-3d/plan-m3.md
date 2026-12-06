@@ -1,143 +1,487 @@
 # Milestone 3 — Repair: implementation plan
 
-State: **draft for review, 2026-12-06**. Nothing in this milestone is built yet.
-This plan covers tasks **T3.1 to T3.6** of `tasks.md`, which is Milestone 3 of
-`plan.md` §12. It answers to `spec.md` US3 (lines 257-291) and **FR-5**, and to
-the approved Godot build's `repair_bench.gd`.
+State: **revision 3, 2026-12-06**. Nothing in this milestone is built.
+Covers tasks **T3.1 to T3.6** of `tasks.md`; it is Milestone 3 of `plan.md` §12.
 
-## 1. What the milestone is, in one paragraph
+Revision 2 folded in the user's design correction of 06:05 (no automatic camera,
+no forced transition; the player carries the tape or leaves it on the floor;
+repair only at the bench, entered by walking there; several tapes at once).
+Revision 3 applies the 25 merged findings of the three-persona review and, in
+the same pass, adopts the surfaces `plan.md` §6 and `debug.ts` already declare
+instead of inventing parallel ones.
+
+Every line number below was checked against the tree at `5820350`.
+
+## 1. The milestone, in one paragraph
 
 A tape can be damaged in one of three ways. A damaged tape cannot be filed and
-does not count. The player presses **R** while pointing at it, the camera glides
-to the bench, and they repair it with one of three tools: wind the ribbon back
-with the pencil, peel and replace the sticker with the tweezers, or rub the
-marker over the scuff. The repaired tape flies back to the return spot and is
-afterwards identical to a clean one in every rule. This milestone is the whole
-loop: the rule that a defect blocks filing (already in the model), the bench,
-the three tools, the flight back, and the marks that show a tape is damaged.
+does not count. The player decides what happens to it: carry it, or leave it on
+the floor. Repair happens only at the bench and only because the player walked
+there: they put the tape on the mat themselves and press **R**. Several tapes
+can be on the bench at once. A repaired tape is afterwards identical to a clean
+one in every rule. The milestone is the whole loop: the rule that a defect
+blocks filing (already in the model), carrying a damaged tape, a floor that
+keeps what is dropped on it, the bench, the three tools, the way back, and the
+marks that show a tape is damaged.
 
-## 2. What already exists
+## 2. Inventory: what ships, what is declared, what does not exist
 
-- **The rule.** `model.ts` already refuses a filing when the tape has an
-  unrepaired defect (`file()` returns `blocked-defect`), `markRepaired(id)`
-  exists, and `rowState().correct` already counts only sound or repaired tapes.
-  T3.1 is therefore mostly the *visible* half plus a `canFile` helper on the
-  model so the view stops re-deriving the rule.
-- **The board.** `worldgen.ts` already assigns `defect` per tape (three types)
-  and a `repaired` flag, seeded and reproducible.
-- **The room.** The bench exists as a surface and as the `03_bench` camera
-  preset (`layout.ts:196`, `:203`). T3.2 needs a *repair* transform that is not
-  the preset: `repair_bench.gd:16-17` gives position `2.86, 1.55, 1.78` looking
-  at `2.86, 0.87, 1.75`, with the mat centre at `2.75, 0.885, 1.75`.
-- **Plumbing.** `interaction.ts` owns pointer gestures for drag and drop,
-  `tray.ts` owns the carry tray, `hud.ts` owns the tray strip. The bench tools
-  and the repair gestures hang off the same plumbing rather than a second
-  input system.
+Three lists, because the previous revision's prose "what exists" section is what
+let five findings through. Only the third list is new work.
 
-## 3. Design decisions
+**2a. Ships today, with its line.**
 
-### 3.1 The three machines are pure functions (`repairModel.ts`, new)
+- The rule: `defectBlocksFiling` (`constants.ts:45-47`); `tapeIsSound`
+  (`model.ts:196`); `file()` returns `blocked-defect` (`model.ts:289-291`);
+  `markRepaired`, idempotent (`model.ts:333-337`); `rowState().correct` uses it
+  (`model.ts:207`). Proven by `model.spec.ts:148-172`.
+- The board: 56 defects, three types, seeded (`worldgen.ts:360-366`; types are
+  round robin, `typeOrder[index % 3]` at `:361-365`, so 19/19/18). Swept over
+  200 seeds by `worldgen.test.ts:203-216`.
+- Three defect pools: `readonly defectPools: THREE.InstancedMesh[]`
+  (`cassettes.ts:95`), built one per type at `:128-139` with capacity
+  `DEFECT_TOTAL` = 56; `setDefect(tapeId, defect | null)` allocates and
+  zero-scales on release (`:279-299`); `writeMatrix` keeps a mark on its tape's
+  body matrix (`:200-209`). `get drawCalls()` returns 5 (`:164-166`), asserted
+  at `cassettes.spec.ts:27` and `:126`, with three pools at `:30`. **Nothing in
+  `src/` calls `setDefect` yet**; only the spec does.
+- A `'repair'` tape pose already exists in the pool vocabulary
+  (`cassettes.ts:36`, `REPAIR_TURN` at `:57-60`).
+- The bench, mat and return spot are built (`room.ts:901-944`), with `matTop`
+  0.885 and `matCentre` y 0.879 (`room.ts:907-909`); `buildBench()` returns a
+  `surfaces` map holding exactly one entry, `bench-mat` (`room.ts:946-952`).
+  Nothing consumes that map today; the debug surface map registers only `floor`
+  and `desk` (`game/shell.ts:403-406`), and the return spot is in no map at
+  all. The return spot's geometry is built at `room.ts:936-943`.
+- The bench camera station `STATIONS.bench` (`layout.ts:196`) and the
+  `03_bench` preset (`layout.ts:203`), beside `DIAGNOSTIC_CAMERAS`
+  (`layout.ts:192-207`).
+- The read-distance instrument: `readingDistance()` (`probe.ts:777`),
+  `readingSurface()` (`:848`), 55 px floor per mark (`layout.ts:210-215`).
+- Six sounds including `ratchet` from T2.6 (`sfx.ts:51-52`), and `invalid`
+  (`sfx.ts:16`).
+- `canFile` is already a callback into the interaction layer
+  (`interaction.ts:161,182,423`), which never inspects a defect. The shell's own
+  copy of the rule sits at `game/shell.ts:236-241`.
+- A loose tape's pose **is** in the model: `x`, `y`, `z`, `yaw`, `surfaceId`
+  and `supportId` on `BoardTape` (`worldgen.ts:54-78`), read back by
+  `syncInstance` (`game/shell.ts:151-161`) and by `resync()`
+  (`game/shell.ts:345-347`).
 
-One file, no `three` import, three exported machines with the same shape:
+**2b. Declared but not built.**
 
-```ts
-interface Machine<S, I, E> { step(state: S, input: I, dtMs: number): { state: S; events: E[] } }
+- `DebugState.mode: 'walk' | 'bench'` and
+  `repair.phase: 'idle' | 'entering' | 'rewind' | 'sticker' | 'paint' |
+  'finishing'` (`debug.ts:30-38`) - typed, never set: `__TIDY_DEBUG__.state()`
+  returns the constants at `debug.ts:200-216` (`mode: 'walk'`,
+  `repair.phase: 'idle'`), because `game/shell.ts` does not implement
+  `GameHooks.state()` (`debug.ts:52-58`).
+- The `'repairDone'` event in `TidyEvent` (`debug.ts:21`); nothing emits it.
+- The tape pool's ink mask (`game/shell.ts:170-173`) clones the shell pool
+  only; the defect pools are not in it.
+- The two bench input rows, `bench.r` and `bench.escape`, both
+  `status: 'later', task: 'T3.2'` (`input.ts:90-91`). The reducer's `Mode` is
+  `'walk-free' | 'walk-locked' | 'drag'` (`input.ts:14`) and has no `bench`.
+- `plan.md` §8.1's repair thresholds: wind 3.0 rad, peel 0.35 m, 3 marker
+  strokes (`repair_bench.gd:19-21`). The 0.7 s camera glide that used to sit
+  beside them is **dead**: the user removed it on 06:05, and `plan.md` §8.1 now
+  records it as not carried.
+- `test-plan.md:81-86` already defines T-DEFECT through T-REPAIRED with their
+  files and assertions.
+
+**2c. Does not exist.**
+
+- Any owner for the tape between the pile and the mat, and any model state for
+  a tape in repair (`TapeView.state` is `'shelved' | 'loose'`, `model.ts:91`).
+- Any pause or per-tape pickable flag on the interaction layer
+  (`interaction.ts:245-276`).
+- **A player controller.** There is no walking: the camera is only ever set by
+  `applyPreset` (`game/shell.ts:179`), `main.ts:28` places it once, and the
+  input reducer's `walk` effect has no consumer (the shell consumes
+  `cancelDrag` and nothing else, `game/shell.ts:306`). The input matrix marks
+  `walk-locked.wasd` as `live` with "collision keeps player in room"
+  (`input.ts:84`), which nothing implements. See Q4 in §6: the user's 06:05
+  design says the player walks to the bench, and walking is not built.
+- A camera read on the normative surface: `setCamera` takes the six presets only
+  (`layout.ts:200-207`), so a test cannot assert "the camera was restored".
+- A repair transform with an fov and an up vector.
+- Any consumer of the machine results: `markRepaired`, `setDefect(id, null)`,
+  the completion sound and `repair.phase` have no owner.
+- Any defect-mark look gate, any debug accessor for the marks (`boxes()` skips
+  the pools deliberately, `debug.ts:225-230`), any repair audio, and any
+  progress or completion feedback on the tape.
+- **A writer for a loose tape's pose.** The field exists and the view reads it,
+  but nothing outside `worldgen` ever writes it: no `setLoosePose`, and the
+  drag moves the instance matrix only. So a tape the player has moved is put
+  back at its generated scatter position by the next `resync()`
+  (`game/shell.ts:345-347`). This is a latent defect that M3 inherits, not one
+  M3 introduces, and §3.3 fixes it before anything else is built on it.
+- A declared return spot, and any surface a mat tape can rest on other than
+  `bench-mat` (`room.ts:946-952`).
+
+## 3. Design
+
+### 3.1 Adopt the declared surface, do not invent one
+
+The game has `mode: 'walk' | 'bench'` and the six `repair.phase` values already
+declared. This milestone sets them; it does not add a parallel `'play' |
+'repair'` vocabulary. Concretely:
+
+- `game/shell.ts` implements `GameHooks.state()` so `__TIDY_DEBUG__.state()` reports
+  the truth instead of `debug.ts:200-216`'s constants.
+- `game/shell.ts` emits `'repairDone'` on the event stream (`debug.ts:21`) at the
+  moment a tape's defect clears.
+- A page test reads the game's state through `__TIDY_DEBUG__.state()` and the
+  reducer's through `__shell.input()`. There is no `__shell.mode`.
+
+### 3.2 The bench is a place, not a screen
+
+Nothing moves the camera on its own, and no tape pulls the camera. `mode`
+becomes `'bench'` when the player is standing in the bench station's reach
+**and** a tape is on the mat.
+
+**Two things this depends on, stated rather than assumed.** (1) `STATIONS.bench`
+(`layout.ts:196`) is the approved wide shot `03_bench` at `1.55, 1.45, 0.55`
+looking at `2.6, 0.95, 1.6`, fov 62: it photographs the bench from across the
+room and is **not** the repair view. The repair view in the approved build is
+`2.86, 1.55, 1.78` looking at `2.86, 0.87, 1.75`, fov 60
+(`repair_bench.gd:16-17`, `probe_repair.gd:42`); with the glide gone nothing
+applies it, and the view a player has at the bench is their own eye.
+(2) "Standing in reach" needs a player position, and **there is no player
+controller** (§2c, Q4). Until it exists the reach test is written against a
+`playerPosition()` accessor, and the shell satisfies it with the camera; when
+the controller lands, the accessor returns the walker's position and the reach
+test does not change. A `REPAIR_VIEW` constant carrying the approved repair
+transform and fov 60 lives in `layout.ts` for the look gate and the tests; it is
+**not** applied to the camera at runtime. `Esc` leaves
+the bench: it puts the tool down, discards the gesture in progress, and returns
+`mode` to `'walk'`. It never moves the player or the camera.
+
+**Entry conditions, each with its T-BENCH row** (finding 13):
+
+| Situation | R does | Test row |
+| --- | --- | --- |
+| Standing at the bench, tape on the mat, free cursor | starts the phase the tape's defect needs | T-BENCH a |
+| Standing at the bench, nothing on the mat | nothing, silently | T-BENCH b |
+| Standing elsewhere | nothing; `mode` stays `'walk'` | T-BENCH c |
+| Pointer locked | the crosshair tape is the target; lock does not block R | T-BENCH d |
+| A tape is held in the hand | nothing: no input drops a held tape (US2 AC4) | T-BENCH e |
+| A tape in the carry tray | nothing; it must be put on the mat first | T-BENCH f |
+
+### 3.3 The tape on the mat: one owner, one mechanism
+
+**Owner: the shell.** A `RepairSession` in `game/shell.ts` holds the bench queue
+(tape ids in the order they were placed), the current phase, the current
+progress, and a pose override for each tape on the mat.
+
+- **Transit**: a placed tape moves to the repair pose over 0.25 s,
+  `TRANS_QUAD`/`EASE_OUT` (`repair_bench.gd:52-58`), resting at
+  `matTop + TAPE_H/2` with a 0.15 rad yaw about up (`repair_bench.gd:54`). The
+  rest height is `matTop` (0.885), never "mat centre" - the centre's y is 0.879.
+- **Model state**: a tape on the mat stays `'loose'` in the model, and its pose
+  is written through one named writer, `model.setLoosePose(id, {x, y, z, yaw,
+  surfaceId, supportId})`, which sets the `BoardTape` fields the view already
+  reads (`worldgen.ts:54-78`). Two callers only: the drag's drop, and the
+  session. This is the fix for the latent defect in §2c - today nothing writes
+  those fields after `worldgen`, so any `resync()` puts a moved tape back where
+  it was generated (`game/shell.ts:345-347`). T3.3 adds the writer, the drag's
+  drop calls it, and T-BENCH asserts `resync()` leaves a dropped tape and a mat
+  tape where they are.
+- **Transit and the repair pose**: the session holds the transit and the repair
+  pose as an **override** read by `syncInstance` before the model pose, so the
+  0.25 s glide and the mat pose are not written into the board as if they were
+  scatter positions. When the tape leaves the mat the override is dropped and
+  the board pose is authoritative again.
+- **Pickability**: add `setPickable(id, boolean)` to `Interaction` (there is no
+  pause and no per-tape flag today, `interaction.ts:245-276`). A tape on the mat
+  is not pickable; the mat is a drop target, not a hand.
+- **If the tape came out of a row**: it was unfiled when picked up, so the row
+  shows a hole and `rowState().correct` drops. Nothing is frozen.
+- **Esc mid-gesture**: progress is discarded and the tape stays on the mat. The
+  queue is unchanged.
+
+### 3.4 The completion seam: five lines, one owner, one direction
+
+When a machine reports completion, the shell runs, in this order:
+
+1. `model.markRepaired(id)` - keeps `repaired = true` as history.
+2. `model.clearDefect(id)` - sets `defect = null` (new; see 3.8).
+3. `pools.setDefect(id, null)` - releases the mark.
+4. the completion sound, then the `'repairDone'` event.
+5. the way back (see 3.5), then `repair.phase = 'idle'`.
+
+`markRepaired` fires at completion, not at landing. The machines' `events`
+carry `{ kind: 'progress', value }`, `{ kind: 'step' }` (for the ratchet),
+`{ kind: 'refused', reason }` and `{ kind: 'complete' }`; the shell consumes
+them and nothing else does.
+
+### 3.5 Where a loose tape lives, and the return spot as a declared surface
+
+The return spot becomes a **declared surface**: an entry in `layout.ts` beside
+the other anchors, with its `Box3`, and an entry in the debug surface map beside
+`floor` and `desk` (`game/shell.ts:403-406`). A tape that lands there gets
+`supportId = RETURN_SPOT` and its pose is written with `setLoosePose`, so the
+model, the view and `resync()` agree without a second mechanism. The flight is 0.7 s eased (chosen here, reusing the timing
+the removed camera glide used); its destination is Q3 below and the plan does
+not assume it.
+
+### 3.6 Defect marks: replace the placeholder, do not add a pool
+
+Three pools already ship and the draw-call count is 5. **No new pool, no
+change to the count.** T3.1 is:
+
+- Replace the placeholder geometry and material (`cassettes.ts:128-134`: a
+  `BoxGeometry(TAPE_D*0.4, TAPE_W*0.2, TAPE_H*1.4)` in flat `#7a6a5a`, a colour
+  in no approved set) with the three approved marks drawn on the tape face in
+  the label area: a brown ribbon spiral, a cream torn sticker, dark scuff
+  streaks, per `docs/references/godot-look/rep_defects.png` and the three
+  approved `rep_*` renders listed at `AGENTS.md:47-73`.
+- Wire `setDefect` from the generated board in the population path - one call;
+  nothing calls it today.
+- The marks join the **ink mask scene** (`ink.ts:301-315`; today `game/shell.ts:170-173`
+  clones only the tape pool into it). Without that the ink pass draws a depth
+  edge round every mark - the perturbation T1.4 measured at 843 px of a
+  `05_macro` frame.
+- **Look gate**: a side-by-side frame at the repair transform and at 0.9 m
+  against `rep_defects.png`, with a measured px floor per mark using
+  `readingSurface()` and the 55 px floor at `layout.ts:210-215`. The placeholder
+  does not pass.
+- A `defectMarks()` accessor on the debug surface (tape id, type, instance
+  index, visible) so a page test can see them; `boxes()` keeps its one-box-per-
+  tape rule untouched (`debug.ts:225-230`).
+
+### 3.7 The three machines: functions, not an interface
+
+Drop the `Machine` interface (finding 24). Three exported functions in a new
+`repairModel.ts`, each with its own state type and named constants, no `dtMs`,
+no `three` import - the shape `ripple.ts` already uses.
+
+**Rewind (T3.4)** - the rule, defined exactly, because the obvious reading
+rejects a triangle (finding 9):
+
+```
+d = wrapToPi(angle(pointer about hub, now) - angle(pointer about hub, last))
+if |d| < JITTER (0.02 rad): ignore
+winding += d                      // net signed, so a scrub takes back
+progress = clamp(winding / WIND_NEEDED, 0, 1)
 ```
 
-- `rewindMachine`: hub snap, winding angle accumulated from pointer circles,
-  progress gated at **3.0 rad** (`repair_bench.gd:19`), scrub (backwards
-  motion) rejected, pause on release, ratchet events at declared progress
-  steps, completion when the angle is reached.
-- `stickerMachine`: four phases - peel, wipe residue, drag a fresh sticker of
-  the **same symbol**, press to accept. A wrong-symbol sticker is refused with
-  no state change.
-- `paintMachine`: coverage accumulated from marker passes over the patch,
-  completion at a declared coverage threshold.
+Net signed winding is what makes an oval, a triangle and a sharp corner all
+progress and a scrub take progress back; the reference does the opposite
+(`repair_bench.gd:89` accumulates `absf(d)`), so the reference supplies the
+number only and the spec's rule wins. T-REWIND states a triangle as concrete
+sample points with expected progress.
 
-**Why pure:** the same reason `ripple.ts` is pure. A gesture that needs a mouse
-to test is a gesture whose thresholds are never asserted; as a function of
-(elapsed, input) every gate can be tested at exact values in a unit test, and
-the page test only has to prove the wiring.
+**Sticker (T3.5)** - supply and comparison, none of which the reference has
+(finding 10):
 
-### 3.2 Mode, not a second loop
+- Supply: a stack of fresh stickers on the mat beside the bench, its symbol
+  order taken from the board's own RNG stream so it is seeded and reproducible,
+  one consumed per accepted repair, and a refill when it empties.
+- Comparison: the fresh sticker's `symbolId` must equal the damaged tape's
+  `symbolId` (0-3). A wrong symbol is refused with no state change, the
+  `invalid` sound (`sfx.ts:16`), and the sticker returned to the stack.
+- Phases: peel (drag distance, `PEEL_NEEDED` 0.35 m, `repair_bench.gd:20`),
+  wipe residue (a second drag pass over the same area - new, the reference has
+  no wipe), place (drop the fresh sticker within the label area), press
+  (click, `repair_bench.gd:97-104`).
 
-`shell.ts` gains a mode: `'play' | 'repair'`. In `'repair'` the picking layer is
-paused, the camera glides to the repair transform over 0.7 s, the HUD shows the
-three tool slots, and `Esc` restores the previous camera and mode. There is one
-render loop, one input layer, one clock. The mode is exposed on `__shell` so a
-page test can read it instead of inferring it from a camera position.
+**Paint (T3.6)** - one rule, not a third variant (finding 11): **three marker
+strokes**, `plan.md` §8.1 and `repair_bench.gd:21`, unchanged. A stroke is a
+drag that crosses the scuff's rectangle, counted once per entry. The marker must
+**match the tape's colour** (US3: "the matching marker"), and a mismatched
+marker is refused like a wrong sticker.
 
-### 3.3 Defect visuals are a second instanced pool
+**Progress and completion feedback (finding 18)**: the ribbon shortens as wind
+accumulates (`repair_bench.gd:126-131`), the scuffs fade per stroke
+(`:141-148`), and completion fires the existing sparkle plus a chime
+(`:169-170`, `sfx.chime`).
 
-Tapes are one instanced mesh with one material; a per-tape decal cannot be a
-child of an instance. The three marks (curled ribbon, torn sticker, scuff) go
-into **one extra instanced pool** drawn from an atlas of the three marks, with
-one instance per damaged tape and hidden instances for sound tapes. One extra
-draw call, no per-frame allocation, and the count stays inside the budget in
-`plan.md` §11. A damaged tape's mark is released when the tape is repaired
-(T3.6), so the pool never grows past the number of damaged tapes.
+### 3.8 "Repaired" has one end state
 
-### 3.4 The rule lives in one place
+`markRepaired` sets `repaired = true` and leaves `defect` set (`model.ts:333-337`);
+`test-plan.md` says completion clears the defect. Both now hold, with distinct
+meanings: **`defect` is the current state and becomes `null`; `repaired` is
+history and stays `true`.** `clearDefect(id)` is added to the model. T-REPAIRED
+asserts `defect === null && repaired === true` and that `canFile` agrees.
 
-`model.ts` gains `canFile(id)`; `shell.ts` and `interaction.ts` call it instead
-of testing `defect === null || repaired` themselves. The bounce-back on a
-blocked drop is a view behaviour keyed on the model's `blocked-defect` result,
-not a second copy of the rule.
+On "the rule lives in one place": `game/shell.ts:236-241` re-composes
+`defect === null || repaired` locally instead of calling `tapeIsSound`. The new
+`model.canFile(id)` deletes that copy; `interaction.ts` already takes `canFile`
+as a callback and is not part of the problem. The assertion that catches drift
+is a unit test that asks the model and the view the same question for all 56
+damaged and 56 repaired tapes and requires one answer.
 
-## 4. Task order and what each one ships
+### 3.9 Tools are objects the player holds, with one gate
 
-| Task | Ships | Acceptance |
+The tools are three objects on the bench (a pencil for rewind, a scraper and a
+fresh sticker for the sticker defect, a marker for paint), picked up and put
+down like anything else. They are not a menu and they are not modal keys.
+
+- **Gating rule, in one place:** a gesture is accepted only when the held tool
+  is the one the current phase needs (`repair_bench.gd:62-72`). A wrong tool
+  does nothing to the tape, plays `SFX.invalid`, and is never silent.
+- **One tool at a time.** Picking up a second tool puts the first down.
+- **Esc** puts the held tool down and clears the gesture; the tape stays.
+- The held tool is the only thing that decides which phase may advance, so the
+  three machines never inspect the input layer.
+
+### 3.10 Audio belongs to this milestone
+
+FR-6 is unconditional and names the tool sounds; `plan.md` §12's M3 line is
+corrected to say so (finding 17). Assignment, one line per event: rewind ratchet
+reuses `SFX.ratchet` (`sfx.ts:51-52`, shipped at T2.6); peel, wipe, place and
+press get one short foley each; a marker stroke gets a tick; a wrong tool or
+sticker plays `SFX.invalid`; completion plays `SFX.chime`. Constants live in
+`sfx.ts` beside the existing six.
+
+## 4. Tasks, their files and what each ships
+
+The `Files` column is the write allowlist; `tasks.md` carries the same lists and
+is edited in this commit (finding 1). "Ships" is the delta only (finding 21).
+
+| Task | Files | Ships |
 | --- | --- | --- |
-| T3.1 | `canFile` on the model, the three defect marks in their pool, bounce-back on a blocked filing | T-DEFECT: each type bounces and does not file; repaired files and counts; visuals only on damaged tapes; defect counts across 200 seeds |
-| T3.2 | Repair mode: `R` on the hovered damaged tape, 0.7 s camera glide, mat, 3-slot tool tray, `Esc` restores | T-BENCH: entry and exit restore camera and mode; tool slots hold the right tools; picking is paused |
-| T3.3 | `rewindMachine` + pencil gestures | T-REWIND: ovals, triangles and sharp corners progress; scrubbing and centre jitter do not; 3.0 rad required; ratchet at the declared steps |
-| T3.4 | `stickerMachine` + peel/wipe/place/press | T-STICKER: each phase gated; wrong symbol refused; completion clears the defect |
-| T3.5 | `paintMachine` + marker coverage | T-PAINT: coverage completes; a paint-damaged tape cannot file or count until repaired, asserted in the model and in the page test |
-| T3.6 | Return flight to the return spot, `loose` on landing, mark released | T-REPAIRED: landing pose inside the outline; state `loose`; filing then succeeds; the tape is rule-identical to a clean one |
+| T3.1 | `cassettes.ts`, `game/shell.ts` (wiring, mask), `debug.ts`, `tests/unit/cassettes.spec.ts`, `tests/e2e/defects.spec.ts` | real marks replacing the placeholder, `setDefect` wired, marks in the ink mask, `defectMarks()`, the look gate |
+| T3.2 | `game/shell.ts`, `input.ts`, `layout.ts`, `debug.ts`, `tests/unit/input.spec.ts`, `tests/e2e/bench.spec.ts` | `mode`/`repair.phase` set and read, `GameHooks.state()` implemented, the bench transform in `layout.ts` with fov 60 and an explicit up, `bench.r`/`bench.escape` flipped to live, the return spot declared, the bench frame |
+| T3.3 | `game/shell.ts`, `model.ts`, `interaction.ts`, `repairModel.ts` (create: `carryMachine`, session types), `tests/unit/repairModel.test.ts`, `tests/unit/model.spec.ts`, `tests/e2e/carry.spec.ts` | `setLoosePose` and the drag's drop calling it, pick up, carry, drop on the floor, place on the mat, the bench queue, `setPickable`, the pose override |
+| T3.4 | `repairModel.ts`, `interaction.ts`, `game/shell.ts`, `sfx.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/rewind.spec.ts` | `rewindMachine`, the pencil gesture, ratchet sound |
+| T3.5 | `repairModel.ts`, `interaction.ts`, `game/shell.ts`, `sfx.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/sticker.spec.ts` | `stickerMachine`, the sticker stack, foley |
+| T3.6 | `repairModel.ts`, `interaction.ts`, `game/shell.ts`, `model.ts`, `sfx.ts`, `layout.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/paint.spec.ts`, `tests/e2e/repaired.spec.ts` | `paintMachine`, the completion seam, the way back, the repaired end state |
 
-Each task ends with its own commit and its own test run. No task starts before
-the one it depends on is pushed.
+**The serial chain is not required.** T3.3 creates `repairModel.ts` with the
+shared types and three stubs; T3.4 and T3.5 touch no common behaviour and may
+run in either order or together (finding 23). T3.6 depends on the completion
+seam, not on which tool was built first.
 
-## 5. Tests
+## 5. Gate constants
 
-- **Unit:** `tests/unit/repairModel.test.ts` - the three machines at exact
-  times and angles, the gates, the rejections. `tests/unit/defects.test.ts` -
-  the rule across 200 seeds: every defect blocks, every repaired tape counts,
-  and the three types appear in the proportions the generator declares.
-- **Page:** `tests/e2e/defects.spec.ts`, `bench.spec.ts`, `rewind.spec.ts`,
-  `sticker.spec.ts`, `paint.spec.ts`, `repaired.spec.ts` - each drives the real
-  page through `__shell` and reads model state, never a flag the page set for
-  itself.
-- **Regression:** the full suite runs before every push. The M1 look frames are
-  the reference for anything the bench camera or the marks could disturb.
+Every number the machines use, in one place (finding 8). Existing values are
+cited, not restated; new ones are marked.
 
-## 6. Out of scope
+| Constant | Value | Unit | Source | Lives in |
+| --- | --- | --- | --- | --- |
+| `WIND_NEEDED` | 3.0 | rad | `repair_bench.gd:19` | `constants.ts` |
+| `PEEL_NEEDED` | 0.35 | m | `repair_bench.gd:20` | `constants.ts` |
+| `STROKES_NEEDED` | 3 | strokes | `repair_bench.gd:21` | `constants.ts` |
+| `JITTER` | 0.02 | rad | chosen here | `constants.ts` |
+| `RATCHET_STEPS` | 6 | steps | chosen here | `constants.ts` |
+| `WIPE_PASSES` | 2 | passes | chosen here | `constants.ts` |
+| `TRANSIT_MS` | 250 | ms | `repair_bench.gd:52-58` | `constants.ts` |
+| `REPAIR_YAW` | 0.15 | rad | `repair_bench.gd:54` | `constants.ts` |
+| repair camera | pos `2.86, 1.55, 1.78`, look `2.86, 0.87, 1.75`, fov 60, up `(0,1,0)` | m, deg | `repair_bench.gd:16-17`, `probe_repair.gd:42` | `layout.ts` |
+| mat rest height | `matTop + TAPE_H/2` = 0.8929 | m | `room.ts:907-909` | derived |
 
-Skills, powers, marquee and save/load are M4. The pile physics of FR-17 and the
-loose-tape rules of FR-15/FR-16 are not this milestone; where a repaired tape's
-return flight touches the pile, it uses whatever the pile does at that time and
-does not change it.
+## 6. Open questions - not filled by inference
 
-## 7. The one decision that is not mine
+- **Q1 (asked, answer pending): the floor.** Anywhere in the room, or the
+  return spot only? The drop target is written as a predicate so either answer
+  is a value, not a rewrite.
+- **Q2 (asked, answer pending): batch.** One **R** repairs every tape on the
+  bench, or one at a time from the queue? The queue exists either way.
+- **Q3 (new, needed before T3.6): where does a repaired tape go back to?** The
+  return spot, the place it was picked up, or the floor at the player's feet.
+- **Q4 (blocker, found while applying the findings): walking does not exist.**
+  The user's design puts repair at a bench the player walks to, and no player
+  controller is in the tree (§2c). Two ways forward, and the choice is the
+  user's: (a) M3 builds a minimal first-person player (eye 1.62 m, walk 2.6 m/s,
+  look 0.0022 rad/px, pitch +-1.2 rad, room collision - all already in
+  `plan.md` §8.1) as its own task before T3.2, which grows M3 by one task; or
+  (b) M3 ships the bench reachable from the station preset - the camera stands
+  where the approved `03_bench` shot stands and "in reach" is measured from
+  there - and the controller arrives in a later milestone, with the reach test
+  unchanged because it goes through `playerPosition()`. The plan does not pick
+  one.
 
-The **cabinet celebration** (the ripple on a completed block) is M2 work that is
-already shipped. The three options under discussion - a larger lift, a small
-camera pull, or a warm flash on the block - change nothing in M3: none of them
-touches the bench, the machines, the marks or the return flight. So the choice
-does not block this milestone at any point, and it can land as its own change
-whenever the user picks one. If a decision is wanted *inside* M3, the earliest
-point it could matter is T3.6's return flight, because a celebration flash and a
-return flight could share a timing helper; even there the two are independent.
+**Decided, with the spec as authority** (not open):
 
-## 8. Risks
+- **Buried damaged tapes are acceptable.** FR-19 lets a player pull any tape
+  they can see, including one under a pile, so a damaged tape under a pile is
+  reachable and needs no reachability rule. T-DEFECT adds a board-level
+  assertion instead: how many of the 56 are reachable at hover on the initial
+  board, and that at least one tape of each type is.
+- **Audio is in this milestone** (§3.10).
+- **The cabinet celebration** is shipped M2 work. None of its three options
+  touches the bench, the carry state, the machines, the marks or the way back,
+  so it does not block M3 and can land as its own change whenever the user
+  picks one.
 
-- **R1 Gesture thresholds feel wrong.** Mitigated by keeping the machines pure
-  and the thresholds named constants, so a number can be changed and re-tested
-  without touching the renderer.
-- **R2 The bench camera hides the mat or the tool tray.** Mitigated by taking a
-  frame at the repair transform before the tools are wired (end of T3.2), so a
-  framing problem is caught before three machines are built on top of it.
-- **R3 One extra draw call for the marks.** Mitigated by the budget check in the
-  T1.8 counts instrument, which now reads the scene rather than the last pass.
-- **R4 A repaired tape drifting from a clean one in the rules.** Mitigated by
-  T-REPAIRED asserting the model view, not the visuals.
+## 7. Acceptance and tests
+
+The acceptance tests are `test-plan.md:81-86` (T-DEFECT, T-BENCH, T-REWIND,
+T-STICKER, T-PAINT, T-REPAIRED); this milestone adds no parallel set. What is
+**new** and not covered there:
+
+- mark presence per type, and the 55 px look floor per mark;
+- the `blocked-defect` bounce seen through the page, and `resync()` not moving a
+  mat tape;
+- the six entry-condition rows of §3.2;
+- the machine gates at exact angles, distances and stroke counts;
+- `defect === null && repaired === true` after a repair, and one answer from the
+  model and the view for all damaged and repaired tapes;
+- the ink check: a frame diff at `05_macro` against a tape-only frame, with the
+  regression threshold stated before the change.
+
+The 200-seed sweep is `worldgen.test.ts:203-216`; it is not rebuilt. Its defect
+mix is 19/19/18 (round robin, `worldgen.ts:361-365`), so the assertion is "all
+three types present, counts within one of each other", or a `DEFECT_MIX`
+constant if an exact mix is wanted later.
+
+## 8. Departures from the approved build
+
+`repair_bench.gd` is look-and-feel only. Each departure, with its authority
+(finding 25):
+
+| Departure | Authority |
+| --- | --- |
+| Repair is entered by walking to the bench and pressing **R** on a tape on the mat, not by dropping a tape on the mat and being flown there | user, 06:05; FR-5 |
+| A wipe-residue phase exists | FR-5 and US3's sticker flow |
+| A fresh sticker must match the tape's symbol | US3 ("the same symbol") |
+| Scrubbing takes winding back; the reference accumulates `absf(d)` (`:89`) | US3 and FR-5 |
+| The tape leaves the bench; the reference leaves it on the mat (`:171-175`) | user, 06:05; FR-5 |
+| Several tapes may be on the bench at once | user, 06:05 |
+
+## 9. Risks
+
+- **R1 Gesture thresholds feel wrong.** Pure functions and named constants.
+- **R2 The bench is hard to stand at.** A frame at the repair transform, with
+  its fov and up vector, before the tools are wired.
+- **R3 The ink pass outlines the marks.** Stated, measured, and given a
+  threshold: a `05_macro` diff against a tape-only frame; fallback is the marks
+  joining the mask scene as a separate pass.
+- **R4 A repaired tape drifting from a clean one.** T-REPAIRED asserts the model
+  view, and the model-and-view agreement test catches drift.
+- **R5 The floor filling with dropped tapes.** A dropped tape is an ordinary
+  loose tape, which the pile rules already handle; the counts instrument watches
+  the draw calls and instances.
+
+## Appendix: reconciliation of the 25 findings
+
+| # | Outcome |
+| --- | --- |
+| 1 | §4 Files column rewritten; `tasks.md` M3 lists edited in this commit; `GameHooks.state()` named |
+| 2 | §3.6: pools already ship, count stays 5, placeholder replaced, wiring is one call |
+| 3 | §3.1: declared `mode`/`repair.phase`/`repairDone` adopted; no `__shell.mode` |
+| 4 | §3.3: owner, transit, `setLoosePose` as the one writer, the pose override, `setPickable`, the Esc rule, the `resync` assertion |
+| 5 | §3.4: five-step seam with one owner and an order |
+| 6 | §3.5: return spot declared as a surface; `supportId`; pose through `setLoosePose` |
+| 7 | §3.6: look gate with the approved render, the asset, the 55 px floor |
+| 8 | §5: one constants table with values, sources and destinations |
+| 9 | §3.7: exact accumulation formula, jitter floor, net signed winding |
+| 10 | §3.7: sticker stack, seeded symbol order, comparison rule, refusal, thresholds |
+| 11 | §3.7: three strokes per `plan.md` §8.1; marker must match the tape colour |
+| 12 | §3.2: `REPAIR_VIEW` in `layout.ts` with fov 60 and an explicit up, for the look gate and the tests, not applied at runtime (the glide is gone); `STATIONS.bench` named as the wide approved shot it is; mat top not centre |
+| 13 | §3.2: six entry-condition rows |
+| 14 | §3.9: tools are objects on the bench, one gate, wrong tool refused audibly |
+| 15 | §3.8: `defect` null, `repaired` history, `clearDefect`, drift assertion |
+| 16 | §3.6: marks join the ink mask; measured risk and threshold |
+| 17 | §3.10: audio assigned per event; `plan.md` §12 M3 line corrected |
+| 18 | §3.7: progress feedback and completion beat |
+| 19 | §3.6: `defectMarks()` accessor |
+| 20 | §6: buried defects accepted via FR-19, with a board-level assertion |
+| 21 | §2 rewritten as three file:line lists; every path and line re-checked at `5820350`, which corrected the `game/shell.ts` path to `game/shell.ts` and five line ranges |
+| 22 | §7: acceptance stays in `test-plan.md`; only the new items listed |
+| 23 | §4: chain broken; T3.4 and T3.5 in either order |
+| 24 | §3.7: functions, not an interface; no `dtMs` |
+| 25 | §8: departures table with authorities; the celebration cut to one line in §6 |
+| B1 | **Blocker found while applying the 25:** no player controller exists (§2c, §3.2, Q4). Walking is a precondition of the user's 06:05 design. Listed, not decided. |

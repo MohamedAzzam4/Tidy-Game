@@ -332,3 +332,22 @@ repeat.
     out every object and points at the buffers.
     Same family as #23: the render completed, the frame looked plausible at a
     glance, and nothing raised an error.
+
+27. **A counter that only goes up cannot report a released mark.**
+    (2026-12-06, found by the M3 plan review, not by a failing test)
+    `Cassettes.setDefect(id, defect | null)` allocates an instance from the
+    type's pool when a defect is set and zero-scales one when it is released,
+    but its free-list counter is only incremented. Nothing calls `setDefect`
+    today, so the leak is invisible; the first caller - M3's repair completion,
+    which must clear the defect - would push the count past the pool's capacity
+    on the first repair and either overrun the instance buffer or start
+    rejecting allocations silently.
+    Guards: (a) a release path decrements what the allocation path increments,
+    and a test repairs every one of the 56 defects and asserts the counter
+    returns to zero; (b) when a pool has a capacity and a live count, assert
+    `live <= capacity` on every mutation rather than only at construction;
+    (c) a wiring task whose whole job is to make a dormant API live has to
+    check that API's invariants first - the code was reviewed as "ships and is
+    tested" while the only test drove it from outside the game.
+    Same family as #22: the spec passed because it exercised the function, not
+    the counter.

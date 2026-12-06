@@ -364,71 +364,131 @@ overall count moves from 28 to 29.
 
 ## Phase 3 — Milestone 3: repair
 
+The full design, the file:line inventory, the constants table and the departures
+table are in `plan-m3.md` (revision 3). This file names the work and the write
+allowlist; it does not restate the design.
+
 ### T3.1 Defect rules and visuals
-- **Files**: `threejs/src/game/model.ts` (add `canFile`), `threejs/src/three/
-  cassettes.ts` (defect pools wiring), `threejs/tests/e2e/defects.spec.ts`,
-  `threejs/tests/unit/defects.test.ts`.
+- **Files**: `threejs/src/three/cassettes.ts` (placeholder geometry and
+  material replaced; `setDefect` wired), `threejs/src/game/shell.ts`
+  (population wiring; defect pools joined to the ink mask),
+  `threejs/src/three/debug.ts` (`defectMarks()`),
+  `threejs/tests/unit/cassettes.spec.ts`,
+  `threejs/tests/e2e/defects.spec.ts`.
 - **Depends**: T2.3, T2.1.
-- **Work**: all three defect types block filing with a gentle bounce-back
-  until repaired at the bench (user's OQ-3 answer: the Godot rule, overriding
-  the 2D README's cosmetic `paint`); defect visuals on the tape (ribbon, torn
-  sticker, scuff decal).
-- **Verify**: T-DEFECT: a blocked tape of each of the three types bounces back
-  and is not filed; a repaired tape files and counts; defect count/types across
-  200 seeds; visuals present only on damaged tapes.
+- **Work**: the three defect pools and `setDefect` already ship
+  (`cassettes.ts:95,128-139,279-299`) and `drawCalls` stays 5; what does not
+  exist is the look. Replace the placeholder mark with the three approved marks
+  (ribbon spiral, torn sticker, scuff streaks) drawn on the tape face, add the
+  pools to the ink mask scene, call `setDefect` from the generated board, and
+  add `defectMarks()` so a page test can see a mark. The filing rule itself
+  already ships (`constants.ts:45-47`, `model.ts:196,289-291`).
+- **Verify**: T-DEFECT, plus the look gate: a frame at the repair transform and
+  at 0.9 m beside `docs/references/godot-look/rep_defects.png`, each mark at or
+  above the 55 px floor (`layout.ts:210-215`); a `05_macro` ink diff against a
+  tape-only frame at a threshold stated before the change. Board-level
+  reachability (finding 20): how many of the 56 defects are hover-reachable on
+  the initial board, and at least one of each type.
 
-### T3.2 Bench entry, camera, tool tray
-- **Files**: `threejs/src/three/room.ts` (bench mat + return spot),
-  `threejs/src/three/cameras.ts` (bench mode), `threejs/src/three/hud.ts`
-  (tool tray), `threejs/tests/e2e/bench.spec.ts`.
+### T3.2 Bench as a place, and the bench frame
+- **Files**: `threejs/src/three/layout.ts` (repair transform with fov 60 and an
+  explicit up vector; return spot declared as a surface),
+  `threejs/src/three/input.ts` (`bench` added to `Mode`; `bench.r` and
+  `bench.escape` flipped to live), `threejs/src/game/shell.ts`
+  (`GameHooks.state()` implemented; `mode`/`repair.phase` set; `repairDone`
+  emitted), `threejs/src/three/debug.ts` (only if a field is missing),
+  `threejs/tests/unit/input.spec.ts`, `threejs/tests/e2e/bench.spec.ts`.
 - **Depends**: T3.1.
-- **Work**: R enters repair mode with the hovered damaged tape; camera glides
-  0.7 s to the bench transform `2.86, 1.55, 1.78` looking at `2.86, 0.87,
-  1.75` (`repair_bench.gd:16-17`); mat centre `2.75, 0.885, 1.75`; 3-slot
-  tray (pencil, tweezers, marker); Esc exits.
-- **Verify**: T-BENCH: entry/exit restores prior camera and mode; tool slots
-  hold the right tools; repair mode pauses picking.
+- **Work**: the bench is a place, not a screen. Nothing moves the camera on its
+  own. `mode` becomes `bench` when the player stands in the bench station's
+  reach **and** a tape is on the mat; Esc puts the tool down and returns to
+  `walk` without moving the player. The two bench input rows go live. The
+  camera read at the bench is the six-preset `setCamera` (`layout.ts:200-207`),
+  so no restore test can pass by accident. `STATIONS.bench` is the wide
+  approved shot and is not the repair view: `REPAIR_VIEW` (2.86, 1.55, 1.78 ->
+  2.86, 0.87, 1.75, fov 60, up (0,1,0)) is added for the look gate and the
+  tests only and is never applied to the camera. Reach is measured through a
+  `playerPosition()` accessor because there is no player controller yet
+  (`plan-m3.md` Q4); until Q4 is answered the accessor returns the camera
+  position and the reach test does not change when the controller lands.
+- **Verify**: T-BENCH: the six entry-condition rows of `plan-m3.md` §3.2; the
+  state read through `__TIDY_DEBUG__.state()`; the bench frame looked at before
+  the tools are wired. **Blocked on Q4** for the walking half of the entry
+  condition; the bench, the rows, the state and the frame are not blocked.
 
-### T3.3 Pencil rewind
-- **Files**: `threejs/src/game/repairModel.ts` (Create: `rewindMachine`),
-  `threejs/src/three/interaction.ts` (add rewind gestures),
-  `threejs/tests/unit/repairModel.test.ts`, `threejs/tests/e2e/rewind.spec.ts`.
+### T3.3 Carry, floor and the bench queue
+- **Files**: `threejs/src/game/repairModel.ts` (Create: shared types,
+  `carryMachine`, `RepairSession` shape, three stubs),
+  `threejs/src/three/interaction.ts` (`setPickable`, the drop calling
+  `setLoosePose`), `threejs/src/game/model.ts` (`setLoosePose`),
+  `threejs/src/game/shell.ts` (the session, the pose override read by
+  `syncInstance` and `resync`), `threejs/tests/unit/repairModel.test.ts`,
+  `threejs/tests/unit/model.spec.ts`, `threejs/tests/e2e/carry.spec.ts`.
 - **Depends**: T3.2.
-- **Work**: hub snap, circular progress gated at 3.0 rad of winding
-  (`repair_bench.gd:19`), scrub rejection, pause on release, ratchet,
-  double-click pencil out to finish.
-- **Verify**: T-REWIND: ovals/triangles/sharp corners progress; scrubbing and
-  centre jitter do not; completion requires the declared angular threshold;
-  ratchet plays at progress steps.
+- **Work**: first the writer the model is missing: `setLoosePose(id, pose)`,
+  because nothing outside `worldgen` writes a loose tape's `x/y/z/yaw` and the
+  drag moves only the instance matrix, so today any `resync()` puts a moved
+  tape back at its generated scatter position (`game/shell.ts:345-347`). Then:
+  pick up a damaged tape from the pile or from a row (which unfiles it), carry
+  it, drop it on the floor or put it on the mat. The floor keeps what
+  is dropped on it. A tape on the mat transits 0.25 s to the repair pose and is
+  not pickable while it sits there. The session owns the pose override, so
+  `resync()` does not pull a mat tape back into its pile. The bench queue is the
+  order the tapes were placed. This task creates `repairModel.ts` with the three
+  machine stubs so T3.4 and T3.5 are independent.
+- **Verify**: T-BENCH rows e and f; a dropped tape stays where it was dropped
+  after `resync()`; a mat tape's matrix is unchanged by `resync()`.
 
-### T3.4 Tweezers sticker
-- **Files**: `threejs/src/game/repairModel.ts` (add `stickerMachine`),
-  `threejs/src/three/interaction.ts` (add peel/wipe/place/press),
+### T3.4 Pencil rewind
+- **Files**: `threejs/src/game/repairModel.ts` (`rewindMachine`),
+  `threejs/src/three/interaction.ts` (hub drag, tool gating),
+  `threejs/src/game/shell.ts` (wiring), `threejs/src/audio/sfx.ts` (foley),
+  `threejs/tests/unit/repairModel.test.ts`,
+  `threejs/tests/e2e/rewind.spec.ts`.
+- **Depends**: T3.3.
+- **Work**: net signed winding about the hub, `JITTER` 0.02 rad, gate at 3.0 rad
+  (`repair_bench.gd:19`); a scrub takes progress back; the ratchet ticks per
+  step; the ribbon shortens with progress. A wrong tool is refused audibly. No
+  `dtMs`.
+- **Verify**: T-REWIND: ovals, triangles (concrete sample points) and sharp
+  corners progress; a scrub and centre jitter do not; the gate is exact; the
+  ratchet fires at the declared steps.
+
+### T3.5 Sticker: peel, wipe, place, press
+- **Files**: `threejs/src/game/repairModel.ts` (`stickerMachine`),
+  `threejs/src/three/interaction.ts` (the four gestures, tool gating),
+  `threejs/src/game/shell.ts` (wiring), `threejs/src/audio/sfx.ts` (foley),
+  `threejs/tests/unit/repairModel.test.ts`,
   `threejs/tests/e2e/sticker.spec.ts`.
 - **Depends**: T3.3.
-- **Work**: peel torn sticker, wipe residue, drag fresh same-symbol sticker,
-  press to accept.
-- **Verify**: T-STICKER: each phase gated; wrong-symbol sticker refused;
-  completion clears the defect.
+- **Work**: peel at `PEEL_NEEDED` 0.35 m (`repair_bench.gd:20`), a wipe pass
+  (new, not in the reference), a fresh sticker dragged from the mat's stack and
+  placed in the label area, pressed to accept. The fresh sticker's `symbolId`
+  must match the damaged tape's; a wrong symbol is refused, plays `invalid` and
+  returns to the stack. The stack order comes from the board's own seeded RNG
+  stream.
+- **Verify**: T-STICKER: each phase gated; a wrong symbol refused with no state
+  change; completion clears the defect.
 
-### T3.5 Marker touch-up
-- **Files**: `threejs/src/game/repairModel.ts` (add `paintMachine`),
-  `threejs/tests/e2e/paint.spec.ts`.
-- **Depends**: T3.4.
-- **Work**: rub marker over the patch until the coverage threshold; this is a
-  required repair, not polish (OQ-3).
-- **Verify**: T-PAINT: coverage completes; a paint-damaged tape cannot file or
-  count until repaired (asserted in model and E2E).
-
-### T3.6 Return flight and repaired identity
-- **Files**: `threejs/src/three/interaction.ts` (add `returnFlight`),
-  `threejs/src/three/cassettes.ts` (defect pool release),
-  `threejs/tests/e2e/repaired.spec.ts`.
-- **Depends**: T3.5.
-- **Work**: ~0.7 s eased flight to the return spot, land `loose`, defect pools
-  released, tape rule-identical to clean.
-- **Verify**: T-REPAIRED: landing pose inside the return-spot outline; state
-  `loose`; filing then succeeds; repaired tape indistinguishable in model.
+### T3.6 Marker touch-up, the way back, repaired identity
+- **Files**: `threejs/src/game/repairModel.ts` (`paintMachine`),
+  `threejs/src/three/interaction.ts` (stroke gesture, tool gating),
+  `threejs/src/game/shell.ts` (the five-step completion seam),
+  `threejs/src/game/model.ts` (`clearDefect`, `canFile`, the local re-compose
+  at `game/shell.ts:236-241` deleted), `threejs/src/three/layout.ts` (the return
+  spot's `Box3` if T3.2 left it as an anchor only),
+  `threejs/src/audio/sfx.ts` (foley), `threejs/tests/unit/repairModel.test.ts`,
+  `threejs/tests/e2e/paint.spec.ts`, `threejs/tests/e2e/repaired.spec.ts`.
+- **Depends**: T3.4 and T3.5 (either order).
+- **Work**: three marker strokes (`repair_bench.gd:21`), the marker matching the
+  tape's colour, scuffs fading per stroke. The completion seam in one order:
+  `markRepaired`, `clearDefect`, `setDefect(id, null)`, chime then `repairDone`,
+  the way back then `repair.phase = 'idle'`. A repaired tape is afterwards
+  identical to a clean one in every rule: `defect === null`, `repaired === true`.
+- **Verify**: T-PAINT and T-REPAIRED: the stroke gate is exact; a mismatched
+  marker is refused; after a repair `defect === null && repaired === true`;
+  `canFile` agrees; one answer from the model and the view for all damaged and
+  repaired tapes; the landing point is whatever Q3 settles.
 
 ## Phase 4 — Milestone 4: skills, save, polish
 
