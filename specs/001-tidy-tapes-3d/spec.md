@@ -49,8 +49,17 @@ not repeat them while porting the look across engines.
   yet" decision).
 - No backend, accounts, cloud saves, or telemetry.
 - No 2D-save import: a 2D save in the same origin is ignored, not migrated.
-- No physics engine, no ragdoll, no soft-body ribbons: stacking is a seeded,
-  declared support graph, not simulation.
+- ~~No physics engine, no ragdoll, no soft-body ribbons: stacking is a seeded,
+  declared support graph, not simulation.~~ **AMENDED 2026-12-06 by the user's
+  decision (OQ-5).** Loose tapes are simulated: a tape can be pulled out from
+  under a pile, the tapes above lose their support and fall, and a tape that
+  lands on the floor stays loose there until it is picked up. What stays out of
+  scope is everything else a physics engine would bring: no ragdoll, no
+  soft-body ribbons, no cloth, no destructible props, no player collision with
+  furniture. The seeded support graph remains the **initial** condition of the
+  board, not its end state (FR-17, FR-20). Note the knock-on: goal 3's
+  "dependency-light package" now carries one rigid-body engine, and that is a
+  cost the user accepted with this decision.
 - No Godot changes: the Godot branch is read-only reference.
 
 ## What this is
@@ -73,6 +82,31 @@ look in Three.js.
   The 3D footprint is the user's OQ-1 answer, **92 x 60 mm** (width x depth),
   with the approved thickness 15.75 mm (`cassette.gd:6`), i.e. 0.092 x
   0.01575 x 0.060 m.
+- **Physical constants, three names for three axes, never one word for two**:
+  `TAPE_W = 0.092 m` is the **long edge** (the spine a shelved tape shows),
+  `TAPE_D = 0.060 m` is the **depth** into the shelf, `TAPE_H = 0.01575 m` is
+  the **thickness**. A pile's layer pitch is **TAPE_H**, never TAPE_D. Any
+  sentence that gives TAPE_H as 0.060 m is naming the depth wrongly and is
+  wrong: it is the defect that made every loose tape stand 60 mm tall on its
+  edge (fixed at e005472).
+- **Surface**: a thing tapes rest on, defined by a rectangle (centre plus
+  half-extents on x and z) and a **top plane** y. Six of them: the desk, two
+  side tables, three floor patches. A surface's rectangle is what FR-18's
+  bounds are measured against, and the floor patches are surfaces too, so a
+  tape that falls is inside a surface rather than outside all of them.
+- **Pile vs Stack**: a **stack** is a structural support chain of loose tapes
+  on one surface position (heights 1-8 at board start, `room.gd:360`); a
+  **pile** is whatever loose tapes are resting on one surface at any moment,
+  stacks included. "Pile" is the player-facing word, "stack" the structural
+  one; a requirement that means the structural chain says stack.
+- **Declared**: a value that lives in `src/three/layout.ts` or
+  `src/game/constants.ts` and is asserted by a test, as opposed to a number
+  written into a test or a comment.
+- **Board test, shell test, page test**: a **board test** runs in node against
+  `generateBoard` with no renderer; a **shell test** drives `window.__shell` in
+  a browser page without pointer events; a **page test** drives the real page
+  with Playwright, with clicks, drags and screenshots. A requirement that says
+  "test" without a kind means all three that apply.
 - **Group**: one (shell colour x printed symbol) combination. 32 groups.
 - **Row**: a labelled shelf channel holding 8 tapes standing spine-out. Each
   group owns exactly 2 rows, always in two different bays: 24 groups have one
@@ -378,106 +412,159 @@ synthetic input, roundtrip saves.
   policy (TAB captured with preventDefault; the game is not keyboard-navigable
   beyond documented keys in this experiment), and the fallback when pointer
   lock is refused or released by the browser.
-- **FR-14 Picking**: raycast against per-tape box proxies resolved to the
-  topmost tape in depth order; a supporting tape under a loaded one cannot be
-  picked (topmost-only rule).
+- **FR-14 Picking**: raycast against per-tape box proxies resolved to the tape
+  under the cursor in depth order. ~~A supporting tape under a loaded one
+  cannot be picked (topmost-only rule).~~ **Superseded 2026-12-06 by FR-19**:
+  a tape under a pile can be selected and pulled, and the pull moves what is on
+  top of it, because the pull is limited by weight rather than by stacking
+  order.
 
 - **FR-15 Loose tapes lie flat**: a tape that is not seated in a row lies with
-  its 0.01575 m thickness vertical and its 0.092 x 0.060 m face horizontal, and
-  a pile is a horizontal stack of such layers, one TAPE_H apart, sharing one
-  footprint. Seated tapes are unchanged: a shelved tape stands upright in its
-  row. **Why**: the user's look verdict of 2026-12-06 ("الشريط محطوط واقف ...
-  المفروض تكون نايمة على جمب") and the defect behind it: the loose pose matrix
-  mapped the 0.060 m depth axis to world up, so every loose tape stood on its
-  edge, 6 cm tall, which also made piles read as floating above and past the
-  desk. Fixed in e005472. **Acceptance**: (a) for every loose tape on every
-  surface, the world-space vertical extent of its box is within 1 mm of
-  TAPE_H; (b) a stack's layers differ in y by TAPE_H within 1 mm and share a
-  footprint within the declared jitter; (c) a seated tape's vertical extent is
-  TAPE_W within 1 mm. **Board constraints**: compatible with 512 tapes = 512
-  slots, with the seeded board and with the 18 blocks: this changes orientation
-  only, never a position.
-- **FR-16 No tape occupies another tape's space, by rule**: separation between
-  any two tapes is enforced by an explicit rejection rule and asserted, not by
-  the scatter lattice happening to be wider than a tape. **Why**: the user read
-  interpenetration in the 2026-12-06 frames, and the build has no collision
-  test of any kind: the only separation today is cell spacing (0.092+0.030 m on
-  x, 0.060+0.030 m on z) and nothing checks two boxes against each other.
-  **Acceptance**: (a) one function owns the rule and is the only place that
-  decides whether a tape may stand at a position, used by placement and by any
-  later settle; (b) a test walks every pair of tape boxes on every surface, for
-  at least 20 seeds, and fails on any intersection beyond a stated tolerance;
-  (c) the rule and its tolerance are documented next to the constant they use.
-  **Board constraints**: compatible with 512 slots (it constrains placement, it
-  never adds or removes a tape); it does change where tapes land, so the seeded
-  board's exact positions change once, which the board tests record.
-- **FR-17 A pile reacts when a tape is dropped on it**: the layers above the
-  drop shift, and one or more may slide off and land beside the pile; the
-  user's framing is that dropping a tape into a group moves the group.
-  **Why**: he asked for a pile that behaves like a pile rather than a picture
-  of one (2026-12-06), and today a drop is a snap with no reaction at all.
-  **Acceptance**: (a) dropping a tape onto a stack changes that stack's shape,
-  in a form a test can read; (b) the outcome is reproducible for a given board
-  seed and drop point; (c) every tape that slides off is loose on the same
-  surface and inside its bounds per FR-18; (d) the board still holds exactly
-  512 tapes, none destroyed and none duplicated, and the completion rules of
-  FR-1 and FR-4 are unaffected. **NEEDS CLARIFICATION**: whether this is a
-  rigid-body simulation or an authored reaction; how far a layer may travel;
-  whether a slid tape may land on a neighbouring stack; and what happens when
-  the surface has no free room for the slid tapes.
-- **FR-18 A stack stays inside its surface and reads as resting on it**: every
-  tape's footprint lies inside the bounds of the surface it stands on, with a
-  margin, and the bottom layer reads as in contact with that surface. **Why**:
-  the user saw tapes past the desk's front edge and hanging in the air.
-  **Acceptance**: (a) no tape's horizontal footprint crosses its surface rect;
-  (b) no tape's box reaches below the surface's top plane; (c) a contact
-  shadow, or an equivalent grounding mark, is drawn under each stack and is
-  visible at 01_room and 02_pile distance; (d) a test asserts (a) and (b) for
-  every surface and every seed in the board suite. **Board constraints**:
-  compatible with the 512 rule and the seeded board; the margin is a new
-  constant and must not shrink a surface below what 512 tapes need, which the
-  board test would catch as a placement failure.
-- **FR-19 A pile must be pickable, not only its top tape**: a tape with
-  another resting on it cannot be picked today (FR-14, topmost-only), so a
-  pile of 6 to 8 layers offers the player only its top tape. **Why**: this is
-  the sorting loop's core input. The loop asks for a specific tape of a
-  specific group, and the scatter now puts most loose tapes into tall piles,
-  which is why two shell tests could no longer find "a loose tape with a free
-  slot in its own row" on 2026-12-06. **Conflict, stated plainly**: FR-14's
-  topmost-only rule and FR-1's "every slot filled from loose piles" cannot both
-  hold once piles are tall. Two ways out, both open: (A) pick by the tape under
-  the cursor, resolving the ray to whichever tape's own box it hits, so a side
-  face can be grabbed; (B) cap pile height so the top layer is always a usable
-  share of the pile. **NEEDS CLARIFICATION**: which of A or B, and if A,
-  whether the tape resting on the picked one moves with it or refuses the pick.
-  **Acceptance** (once decided): a page test picks a tape that is not the top
-  of its pile and files it, and no tape is ever lost in the process.
-- **FR-20 Board constraints every requirement above must keep**: 512 tapes and
-  512 slots with every slot filled at completion; 64 playable rows in 66 bays
-  with the 2 decor bays declared; 18 cabinet blocks, one shelf level each; the
-  board layout and every loose position a pure function of the seed, so a test
-  can assert them without a renderer. FR-15, FR-16, FR-18 and FR-19 keep all
-  four. FR-17 is the one that strains them: a reacting pile is either a pure
-  function of (seed, drop point), which keeps the tests, or a simulation, whose
-  result has to be recorded and replayed instead of computed. **NEEDS
-  CLARIFICATION**: which, because it decides whether the board tests stay
-  assertions about a function or become assertions about a recording.
+  its **TAPE_H (0.01575 m) thickness vertical** and its TAPE_W x TAPE_D face
+  horizontal; a pile is a horizontal stack of such layers, each one TAPE_H
+  above the one below; a seated tape stands with TAPE_W vertical. **State**:
+  the pose is fixed in the build at e005472 (repo
+  `github.com/MohamedAzzam4/Tidy-Game`, branch `threejs-experiment`); the
+  bounds and shadow legs of this group are not built. **Gloss of the user's
+  verdict** (Arabic, 2026-12-06): "the tapes should be lying on their side,
+  right now they are scattered and random" — flat, not standing on an edge.
+  **Acceptance**: (a) every loose tape's box has a vertical extent of TAPE_H
+  within CONTACT_TOL; (b) consecutive layers of a stack differ in y by TAPE_H
+  within CONTACT_TOL; (c) a seated tape's vertical extent is TAPE_W within
+  CONTACT_TOL; (d) all of (a)-(c) hold across the BOARD_SEED_SWEEP.
+  **Board constraints**: the scatter **anchors are unchanged** — same cells,
+  same seed, same jitter, same surface for every stack; what changes is the
+  orientation and therefore each layer's y, so a stack's height above its
+  surface is recomputed from TAPE_H. An earlier draft of this requirement said
+  "never a position", which was false in y.
+- **FR-16 No tape occupies another tape's space, by rule**: two tapes may not
+  share space. **State**: to build; the build has no collision test of any kind
+  today, and the only separation is the scatter lattice's cell pitch.
+  **Rule**: `canOccupy(position, orientation, ignore)` returns false when the
+  candidate box intersects any other tape's box by more than CONTACT_TOL, with
+  one exception: a stack **child** and its **parent** touch by design, because
+  a child rests on its parent's top face, so the pair is ignored for each
+  other. Placement calls the predicate; a rejected position is discarded and
+  the next candidate cell is tried; if a surface rejects every cell the board
+  fails loudly rather than overlapping quietly. **Acceptance**: a unit test on
+  the predicate with three cases (clear, intersecting, parent and child
+  touching) and a board test over BOARD_SEED_SWEEP asserting no pair of tape
+  boxes intersects by more than CONTACT_TOL. **Board constraints**: compatible
+  with 512 tapes and 512 slots; it constrains placement and never adds or
+  removes a tape, but it does move tapes once, which the board tests record.
+- **FR-17 A pile reacts when a tape is dropped on it, and the board is
+  simulated**: the layers above a drop shift, and one or more may slide off and
+  land beside the pile; the user's framing is that dropping a tape into a group
+  moves the group. **State**: to build. This is a **simulation**, not an
+  authored animation (OQ-5 answered 2026-12-06). **Definitions**: the **drop
+  point** is the release point of a carried tape, projected onto the first
+  surface it would meet; **contact** is the moment a body's lowest point
+  reaches the top face of whatever is under it; a tape released above a pile
+  contacts the pile's **top layer's top face**, so "the layers above the drop"
+  means the layers above that contact, and a tape dropped on the top of a pile
+  has none, which is why the reaction there is the whole pile settling rather
+  than a subset moving. A tape pulled from the middle of a pile is the
+  **removal case** of FR-19. **Acceptance**: (a) dropping a tape on a pile
+  changes the pile's shape, and the change is a simulation result rather than a
+  scripted curve; (b) exactly 512 tapes before and after; (c) every body comes
+  to rest within a bounded time (speed below a stated threshold) and idle
+  bodies are slept so the frame budget holds; (d) the outcome is reproducible
+  from (seed, ordered action log) per FR-20. **Board constraints**: this is the
+  requirement that changes FR-20.
+- **FR-18 A tape stays inside its surface and reads as resting on it**: every
+  tape's footprint lies inside its Surface's rectangle with a margin of
+  **EDGE_MARGIN = 0.010 m**, no tape's box reaches below its surface's top
+  plane by more than CONTACT_TOL, and the bottom layer of every stack reads as
+  in contact with that surface through a contact shadow. **Footprint** for a
+  rotated tape is the world axis-aligned bounds of its box projected on the
+  ground plane (x and z extents), not the tape's own local extents.
+  **State**: the lattice inset exists; the margin, the no-penetration assertion
+  and the shadow do not. **Why**: the user saw tapes past the desk's front edge
+  and hanging in the air. **Acceptance**: a board test asserting the margin and
+  the no-penetration leg for every surface across BOARD_SEED_SWEEP, and a
+  rendered check that a contact shadow is visible under a pile at 01_room and
+  02_pile distance. **Board constraints**: compatible; EDGE_MARGIN must not
+  shrink a surface below what the 512 tapes need, which the board test catches
+  as a placement failure.
+- **FR-19 Pull by weight, not topmost-only**: the player can select any tape
+  they can see and pull it out from under however many tapes are on top.
+  **State**: to build. This closes OQ-4 and **supersedes FR-14's
+  topmost-only rule**: a supporting tape is no longer refused, because the
+  refusal was never a design, it was a shortcut. **Rule**: the pull is
+  physical. **PULL_LIMIT_KG = 10** is the most the player can move (his
+  proposal, 2026-12-06); the pull slows in proportion to the load being moved;
+  a tape weighs **TAPE_MASS_KG**, small enough that his own arithmetic holds:
+  20 tapes weigh under 1 kg, well inside the limit. So pulling a tape from
+  under a pile moves the pile with the tape, and the tapes above the pulled one
+  lose their support. **Removal case, stated**: when a tape is pulled from the
+  middle, the tapes above it fall under gravity, land on the surface or on what
+  remains of the pile, and stay loose where they land; a tape that lands on the
+  floor is loose on the floor (FR-21). **Acceptance**: (a) a page test selects
+  a tape that is not the top of its pile and pulls it out; (b) the tapes above
+  it are loose afterwards and their positions differ from before; (c) still 512
+  tapes, none lost; (d) a tape lying on the floor can be selected and picked up
+  again; (e) travel time for a pull rises with the load it moves, measurably.
+  **NEEDS CLARIFICATION**: TAPE_MASS_KG's value (a single number, not a design
+  question), and whether the pull speed curve is linear in load or has a
+  dead-band at the bottom.
+- **FR-20 Determinism becomes f(seed, ordered action log)**: the **initial**
+  board stays a pure function of the seed, and every state after the first
+  interaction is a pure function of (seed, ordered action log): the same seed
+  and the same ordered actions produce the same state. **State**: to build;
+  today every test asserts f(seed) alone, which stops being true the moment a
+  tape can fall. **Acceptance**: (a) replaying a recorded action log on the
+  same seed reproduces every tape's position within CONTACT_TOL and every row's
+  occupancy exactly; (b) two replays of one log agree; (c) the initial-board
+  tests keep passing unchanged, because the initial board is still f(seed);
+  (d) the log is part of the save file, so a reload resumes a state rather than
+  recomputing it. **Board constraints**: 512 tapes, 512 slots, 64 rows, 18
+  blocks, 2 decor bays and the 66-bay layout are all unchanged by this; what
+  changes is how a *later* state is proved.
+- **FR-21 A tape on the floor is a loose state**: a tape that falls to the
+  floor is loose there, stays where it landed, is selectable and can be picked
+  up and filed like any other loose tape. **State**: to build. **Acceptance**:
+  (a) such a tape is `state: loose` with `surfaceId` naming the floor patch it
+  landed on; (b) it can be picked and filed; (c) the board still counts 512.
+  **Board constraints**: compatible with 512/512: a tape on the floor is a tape
+  not in a slot, which the completion count already handles, but a floor tape
+  must never be counted as shelved and must never be lost to a surface it
+  cannot be picked from.
+
+#### Declared constants for this group (one value each, used everywhere)
+
+| Name | Value | Used by |
+| --- | --- | --- |
+| `TAPE_W` | 0.092 m | FR-15 (long edge, seated vertical extent) |
+| `TAPE_D` | 0.060 m | FR-15 (depth) |
+| `TAPE_H` | 0.01575 m | FR-15 (thickness, layer pitch) |
+| `CONTACT_TOL` | 0.001 m | FR-15, FR-16, FR-18, FR-20 (one tolerance, not three) |
+| `EDGE_MARGIN` | 0.010 m | FR-18 |
+| `BOARD_SEED_SWEEP` | 200 | FR-15, FR-16, FR-18 and SC-2 (one seed count, not 20 here and 200 there) |
+| `PULL_LIMIT_KG` | 10 | FR-19 (his proposal) |
+| `TAPE_MASS_KG` | NEEDS CLARIFICATION | FR-19 |
 
 #### Proposed knock-on edits (recorded here, NOT applied to plan.md or tasks.md)
 
-- **plan.md section 5 (tape pools and poses)**: the pose table gains the flat
-  rule as a named invariant with its own test; FR-17 adds either a fixed-step
-  solver section or an authored-reaction section.
-- **plan.md section 11 (performance)**: if FR-17 is a simulation, the frame
-  budget needs a per-step cost line, because 512 dynamic bodies at 60 Hz is a
-  different budget from 512 static instances.
-- **tasks.md**: three tasks proposed, none created: T2.8 (flat pose, bounds
-  clamp, contact shadow; suites T-FLAT and T-BOUNDS), T2.9 (the non-overlap
-  rule and T-NONOVERLAP), and one task after OQ-4 and OQ-5 are answered for the
-  pile reaction and the picking change (suites T-PILE-REACT and
-  T-PICK-FROM-PILE).
-- **test-plan.md**: the four suites above with their viewports and seeds, and
-  the picking change added to the interaction matrix in plan.md section 7.
+- **plan.md section 5**: the pose table gains the flat rule as a named
+  invariant; the tape section gains the simulation step, the body set and the
+  sleep policy, replacing the "static instances" description.
+- **plan.md section 11 (performance)**: a per-step cost line, because 512
+  bodies at 60 Hz is a different budget from 512 static instances, and the
+  NFR's 60 FPS target is now measured with the sim running.
+- **plan.md section 7 (input matrix)**: the pull becomes a load-dependent drag
+  state, not the topmost-only pick; a pull that moves a pile is one gesture.
+- **tasks.md**: five tasks proposed, none created: T2.8 (flat pose, bounds
+  margin, contact shadow; suites T-FLAT and T-BOUNDS), T2.9 (the non-overlap
+  predicate and T-NONOVERLAP), T2.10 (the simulation core: engine, bodies,
+  step, sleep, and the initial board as its initial condition), T2.11 (pull by
+  weight and the removal case; T-PULL), T2.12 (floor loose state and the
+  action-log determinism, re-basing the board tests on a recorded log).
+- **test-plan.md**: T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT and
+  T-LOG-REPLAY, each with its seeds from BOARD_SEED_SWEEP and its viewport.
+- **Engine, NEEDS CLARIFICATION**: the only rigid-body engine already in the
+  tree is Rapier (`@dimforge/rapier3d-compat`, present as a transitive peer, not
+  imported anywhere). It is the proposed engine. It adds a WASM dependency,
+  which is the cost goal 3 now carries.
 
 ### Non-Functional Requirements
 
@@ -552,10 +639,18 @@ document may claim a test ran before its run output exists.
 - **SC-1**: Every diagnostic screenshot passes the Reviewer checklist
   (test-plan §6) with **zero open checklist items**; each shot is compared to
   its `godot-look/` reference with the stated pixel samples and tolerances.
-- **SC-2**: 100% of active (non-quarantined) suites pass; the 200-seed sweep
-  holds (16 per group, 512 total, defect count/types, seed replay); one
-  full-board completion is verified end to end by scripted play. Quarantined
-  tests never count toward the gate and must be listed with reasons.
+- **SC-2**: 100% of the named suites pass, with no quarantine route: a suite
+  named in this gate cannot be skipped, quarantined or renamed out of the gate
+  to make it pass, and a red suite blocks the milestone it belongs to. The
+  named suites are T-MATH, T-LAYOUT, T-SPATIAL-STATIC, T-SPATIAL-DYNAMIC,
+  T-SNAP, T-ROWCOMPLETE, T-SAVE, T-SKILLS, E2E-JOURNEY, and the suites this
+  document adds: **T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT,
+  T-LOG-REPLAY**. `T-SPATIAL-*` is written out because a wildcard lets an
+  implementer name a new suite into or out of the gate at will. The
+  BOARD_SEED_SWEEP (200 seeds) holds for the initial board: 16 per group, 512
+  total, defect count and types, and seed replay; and one full-board completion
+  is verified end to end by scripted play. A test that cannot be made to pass
+  is reported as a finding to the user, not quarantined.
 - **SC-3**: draw calls <= 400, triangles <= 900k with the full board (CI), and
   60 FPS at 1080p on the reference hardware (user-run step, recorded with
   hardware, browser build, and p95 frame time); zero console/WebGL errors
@@ -567,7 +662,7 @@ document may claim a test ran before its run output exists.
 | SC | Suites |
 | --- | --- |
 | SC-1 | T-INK, T-LIGHT, T-PALETTE, SHOT set, Reviewer checklist |
-| SC-2 | T-MATH, T-LAYOUT, T-SPATIAL-*, T-SNAP, T-ROWCOMPLETE, T-SAVE, T-SKILLS, E2E-* |
+| SC-2 | T-MATH, T-LAYOUT, T-SPATIAL-STATIC, T-SPATIAL-DYNAMIC, T-SNAP, T-ROWCOMPLETE, T-SAVE, T-SKILLS, E2E-JOURNEY, T-FLAT, T-BOUNDS, T-NONOVERLAP, T-PULL, T-PILE-REACT, T-LOG-REPLAY (no quarantine route) |
 | SC-3 | T-PERF, SUITE-BOOT, T-LEAK |
 | SC-4 | E2E-FIRST-RUN protocol, user playtest |
 
@@ -617,19 +712,20 @@ document may claim a test ran before its run output exists.
   is his: a defective tape should not be shelf-ready and a wrong row should
   not advance the count.
 
-- **OQ-4 Picking from a pile: NEEDS CLARIFICATION (2026-12-06).** A tape with
-  another resting on it cannot be picked (FR-14), so a 6 to 8 layer pile offers
-  only its top tape, and two shell tests could no longer find a loose tape with
-  a free slot in its own row. Options: (A) pick by the tape under the cursor,
-  so a side face can be grabbed, with the open sub-question of what happens to
-  the tape resting on it; (B) cap pile height so the top layer is always a
-  usable share. Not decided here; the user decides.
-- **OQ-5 Pile reaction, engine or authored: NEEDS CLARIFICATION (2026-12-06).**
-  FR-17 asks for a pile that reacts when a tape is dropped on it. A rigid-body
-  engine (Rapier) makes the board's settled state a simulation result, so the
-  seeded determinism the board tests rely on becomes a recording; an authored
-  reaction keeps it a pure function and is cheaper, but cannot produce a new
-  pile shape. Not decided here.
+- **OQ-4 Picking from a pile: ANSWERED by the user 2026-12-06.** His answer is
+  a design, not a pick between the two options offered. The player selects any
+  tape they can see and pulls it out from under however many tapes are on top,
+  because a tape is light: he put the player's limit at 10 kg and a tape far
+  below it, so 20 tapes weigh under a kilogram and a pile comes out with the
+  tape. Written up as FR-19, with the removal case and the floor state (FR-21)
+  stated rather than implied. FR-14's topmost-only rule is superseded.
+- **OQ-5 Pile reaction, engine or authored: ANSWERED by the user 2026-12-06.**
+  Physics, not an authored reaction: the tapes are simulated bodies, which is
+  what makes a pull move a pile and makes the tapes above a pulled tape fall.
+  FR-17 becomes a simulation, FR-20's determinism becomes f(seed, ordered
+  action log), and the Non-Goals line that forbade a physics engine is amended
+  in place. The engine itself is still NEEDS CLARIFICATION (Rapier proposed);
+  that is an implementation choice, not a design one.
 
 ## Appendix A - Board math proof
 
