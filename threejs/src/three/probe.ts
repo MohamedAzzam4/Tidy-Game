@@ -176,7 +176,7 @@ export function bootProbe(container: HTMLElement): ProbeHandle {
   const room = buildRoomScene({ atlas: buildAtlas() });
   scene.add(room.group);
   const floor = room.group.getObjectByName('room-floor') as THREE.Mesh;
-  const backWall = room.group.getObjectByName('wall-back-right') as THREE.Mesh;
+  const backWall = room.group.getObjectByName('wall-back') as THREE.Mesh;
   const rightWall = room.group.getObjectByName('wall-right') as THREE.Mesh;
   const desk = room.group.getObjectByName('desk-top') as THREE.Mesh;
   const boards = room.group.getObjectByName('shelf-boards') as THREE.InstancedMesh;

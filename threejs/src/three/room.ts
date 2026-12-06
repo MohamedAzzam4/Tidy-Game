@@ -544,11 +544,45 @@ export function buildRoom(options: RoomOptions = {}): THREE.Group {
   const backZ = -halfZ - t / 2;
   const leftWidth = leftEdge + halfX;
   const rightWidth = halfX - rightEdge;
-  b.box('wall-back-left', [leftWidth, height, t], [-halfX + leftWidth / 2, height / 2, backZ], wallMaterial);
-  b.box('wall-back-right', [rightWidth, height, t], [rightEdge + rightWidth / 2, height / 2, backZ], wallMaterial);
-  b.box('wall-back-sill', [w.width, w.sillY, t], [w.centreX, w.sillY / 2, backZ], wallMaterial);
-  const headHeight = height - (w.sillY + w.height);
-  b.box('wall-back-head', [w.width, headHeight, t], [w.centreX, w.sillY + w.height + headHeight / 2, backZ], wallMaterial);
+  // One piece, not four. Four boxes abutting round the opening put two
+  // coplanar side faces on the same plane at the opening's right edge; the
+  // faces take almost no light (their normals point along the wall) and the
+  // depth buffer alternated between them, which drew as a dashed line from the
+  // window head to the ceiling. A single shape with a real hole has one front
+  // face and no abutting faces anywhere.
+  const wallShape = new THREE.Shape();
+  wallShape.moveTo(-halfX, 0);
+  wallShape.lineTo(halfX, 0);
+  wallShape.lineTo(halfX, height);
+  wallShape.lineTo(-halfX, height);
+  wallShape.closePath();
+  const opening = new THREE.Path();
+  opening.moveTo(leftEdge, w.sillY);
+  opening.lineTo(leftEdge, w.sillY + w.height);
+  opening.lineTo(rightEdge, w.sillY + w.height);
+  opening.lineTo(rightEdge, w.sillY);
+  opening.closePath();
+  wallShape.holes.push(opening);
+  const wallGeometry = new THREE.ExtrudeGeometry(wallShape, { depth: t, bevelEnabled: false, curveSegments: 1 });
+  {
+    // The plaster has to tile at the density the old pieces gave it: 0.5 m
+    // across and 2 m up, which is what a 2 m piece with a 4x repeat looked
+    // like. The map's own repeat multiplies whatever is written here, so the
+    // horizontal term carries that 4.
+    const position = wallGeometry.attributes.position;
+    const uv = wallGeometry.attributes.uv;
+    for (let i = 0; i < position.count; i += 1) {
+      uv.setXY(i, ((position.getX(i) + halfX) / (2 * halfX)) * 4, position.getY(i) / height);
+    }
+    uv.needsUpdate = true;
+  }
+  const backWall = new THREE.Mesh(wallGeometry, wallMaterial);
+  backWall.name = 'wall-back';
+  // ExtrudeGeometry runs from z 0 to depth, and the shell's back wall spans
+  // -halfZ - t to -halfZ.
+  backWall.position.z = -halfZ - t;
+  b.group.add(backWall);
+  b.built.push({ mesh: backWall, geometry: wallGeometry, material: wallMaterial });
 
   // Baseboards along every wall, skipping the window bay.
   const baseY = baseboardHeight / 2;

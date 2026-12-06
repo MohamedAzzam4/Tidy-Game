@@ -211,10 +211,7 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
     const shell = casters.filter((name) => name.startsWith('wall-') || name.startsWith('window-'));
     expect(shell.sort()).toEqual(
       [
-        'wall-back-head',
-        'wall-back-left',
-        'wall-back-right',
-        'wall-back-sill',
+        'wall-back',
         'wall-front',
         'wall-left',
         'wall-right',
@@ -228,6 +225,39 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
     );
     const rest = casters.filter((name) => !name.startsWith('wall-') && !name.startsWith('window-'));
     expect(rest.sort()).toEqual(expected.sort());
+  });
+
+  it('builds the back wall as one piece with a real hole for the window', () => {
+    // Four boxes abutting round the opening put two coplanar side faces on the
+    // same plane at the opening's right edge, and the depth buffer alternated
+    // between them: a dashed line from the window head to the ceiling.
+    const wall = scene.group.getObjectByName('wall-back') as THREE.Mesh | undefined;
+    expect(wall).toBeDefined();
+    for (const old of ['wall-back-left', 'wall-back-right', 'wall-back-sill', 'wall-back-head']) {
+      expect(scene.group.getObjectByName(old), `${old} is gone`).toBeUndefined();
+    }
+    wall!.geometry.computeBoundingBox();
+    const box = wall!.geometry.boundingBox!;
+    expect(box.min.x).toBeCloseTo(-4, 3);
+    expect(box.max.x).toBeCloseTo(4, 3);
+    expect(box.min.y).toBeCloseTo(0, 3);
+    expect(box.max.y).toBeCloseTo(3.2, 3);
+    // The hole is a hole: a ray straight through the opening's centre at the
+    // wall's own depth passes nothing, and one beside it hits the wall.
+    const raycaster = new THREE.Raycaster();
+    const through = new THREE.Vector3(-1.05, 1.8, -4);
+    raycaster.set(through, new THREE.Vector3(0, 0, 1));
+    expect(raycaster.intersectObject(wall!, false)).toHaveLength(0);
+    const beside = new THREE.Vector3(1.5, 1.8, -4);
+    raycaster.set(beside, new THREE.Vector3(0, 0, 1));
+    expect(raycaster.intersectObject(wall!, false).length).toBeGreaterThan(0);
+    // Honest triangle count for a rectangle with one rectangular hole: 8
+    // triangles per cap (front and back) and 2 per side wall, with 8 side walls
+    // - four round the outside and four round the hole. 16 + 16 = 32.
+    const triangles = wall!.geometry.index
+      ? wall!.geometry.index.count / 3
+      : wall!.geometry.attributes.position.count / 3;
+    expect(triangles).toBe(32);
   });
 
   it('adds no lights', () => {
