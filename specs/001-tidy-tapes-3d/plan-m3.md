@@ -17,9 +17,10 @@ Every line number below was checked against the tree at `5820350`.
 A tape can be damaged in one of three ways. A damaged tape cannot be filed and
 does not count. The player decides what happens to it: carry it, or leave it on
 the floor. Repair happens only at the bench and only because the player walked
-there: they put the tape on the mat themselves and press **R**. Several tapes
-can be on the bench at once. A repaired tape is afterwards identical to a clean
-one in every rule. The milestone is the whole loop: the rule that a defect
+there, and the bench works as a conveyor: tapes in from the left, one on the mat
+at a time, each finished tape placed on the right, where the repaired ones stack
+until he leaves and takes them. A repaired tape is afterwards identical to a
+clean one in every rule. The milestone is the whole loop: the rule that a defect
 blocks filing (already in the model), carrying a damaged tape, a floor that
 keeps what is dropped on it, the bench, the three tools, the way back, and the
 marks that show a tape is damaged.
@@ -139,8 +140,18 @@ declared. This milestone sets them; it does not add a parallel `'play' |
 ### 3.2 The bench is a place, not a screen
 
 Nothing moves the camera on its own, and no tape pulls the camera. `mode`
-becomes `'bench'` when the player is standing in the bench station's reach
-**and** a tape is on the mat.
+becomes `'bench'` when the player is standing in the bench station's reach. A
+tape on the mat is not required - he stands at the bench, and the bench answers.
+
+**The close-up is a lens, not a move** (user, 06:09: "once he is standing there
+the camera zooms in on the bench surface"). While `mode` is `'bench'` the fov
+eases from 60 to `BENCH_FOV` 34 over `ZOOM_MS` 350 and eases back when he walks
+out of reach. The camera's **position does not change** and its yaw and pitch
+stay his: nothing turns his head and nothing travels. That is what keeps 06:05
+intact while giving him the close-up: the zoom follows from standing there, not
+from a tape, an R press or a repair event, and walking away is what undoes it.
+If he wants the aim eased toward the mat as well, that is one more constant
+(`BENCH_LOOK`) and it is deliberately not in this plan.
 
 **Two things this depends on, stated rather than assumed.** (1) `STATIONS.bench`
 (`layout.ts:196`) is the approved wide shot `03_bench` at `1.55, 1.45, 0.55`
@@ -206,38 +217,54 @@ the bench: it puts the tool down, discards the gesture in progress, and returns
 | A tape is held in the hand | nothing: no input drops a held tape (US2 AC4) | T-BENCH e |
 | A tape in the carry tray | nothing; it must be put on the mat first | T-BENCH f |
 
-### 3.3 The tape on the mat: one owner, one mechanism
+### 3.3 The bench is a conveyor: left in, mat, right out
 
-**Owner: the shell.** A `RepairSession` in `game/shell.ts` holds the bench queue
-(tape ids in the order they were placed), the current phase, the current
-progress, and a pose override for each tape on the mat.
+**Owner: the shell.** A `RepairSession` in `game/shell.ts` holds the queue (tape
+ids in the order he placed them), the tape on the mat, the current phase and
+progress, and the finished stack.
 
-- **Transit**: a placed tape moves to the repair pose over 0.25 s,
+- **The flow** (user, 06:09): tapes come in from the left. One tape is on the
+  mat at a time and he repairs it. When it completes, the finished tape is
+  placed on the bench's right-hand end, and the repaired ones stack there on top
+  of each other. The next tape is the one he puts on the mat. When he leaves the
+  bench the stack goes with him (section 3.5).
+- **Left and right are declared anchors**, `REPAIR_IN` and `REPAIR_OUT` in
+  `layout.ts`, on the bench top, one tape-width either side of the mat's centre.
+  The finished stack is an ordinary stack: `supportId` chain, per-layer yaw
+  jitter, resting on `REPAIR_OUT`.
+- **He places each tape; completion places the finished one.** Nothing else
+  moves on its own - a tape does not slide from the left to the mat, and no tape
+  leaves his hand. Recorded as decision D1 in section 6.
+- **Transit**: a placed tape eases to the repair pose over 0.25 s,
   `TRANS_QUAD`/`EASE_OUT` (`repair_bench.gd:52-58`), resting at
-  `matTop + TAPE_H/2` with a 0.15 rad yaw about up (`repair_bench.gd:54`). The
-  rest height is `matTop` (0.885), never "mat centre" - the centre's y is 0.879.
-- **Model state**: a tape on the mat stays `'loose'` in the model, and its pose
-  is written through one named writer, `model.setLoosePose(id, {x, y, z, yaw,
-  surfaceId, supportId})`, which sets the `BoardTape` fields the view already
-  reads (`worldgen.ts:54-78`). Two callers only: the drag's drop, and the
-  session. This is the fix for the latent defect in §2c - today nothing writes
+  `matTop + TAPE_H/2` = 0.8929 with a 0.15 rad yaw about up
+  (`repair_bench.gd:54`). The rest height is `matTop` (0.885), never "mat
+  centre" - the centre's y is 0.879.
+- **Model state, adopted from the spec**: the spec already declares the
+  vocabulary - `loose | shelved | tray | held | repair | falling | on-the-floor`
+  (`spec.md:362`) - and the code has two of the seven. The pose module already
+  names `loose | seated | tray | held | repair` (T1.4), so only the model's
+  `TapeView.state` is narrow. M3 widens it with `'held'` and `'repair'` instead
+  of inventing a pose override: a tape on the mat is `'repair'`, a tape in his
+  hand is `'held'`. `rowState().correct` already counts only `'shelved'`, so
+  neither can file or count.
+- **One pose writer**: `model.setLoosePose(id, {x, y, z, yaw, surfaceId,
+  supportId})`, which sets the `BoardTape` fields the view already reads
+  (`worldgen.ts:54-78`). Two callers only: the drag's drop, and the session.
+  This is the fix for the latent defect in section 2c - today nothing writes
   those fields after `worldgen`, so any `resync()` puts a moved tape back where
   it was generated (`game/shell.ts:345-347`). That is M2's defect, found while
-  checking this plan's claims - not a new M3 behaviour. T3.3 adds the writer,
-  the drag's drop calls it, and T-BENCH asserts `resync()` leaves a dropped tape
-  and a mat tape where they are.
-- **Transit and the repair pose**: the session holds the transit and the repair
-  pose as an **override** read by `syncInstance` before the model pose, so the
-  0.25 s glide and the mat pose are not written into the board as if they were
-  scatter positions. When the tape leaves the mat the override is dropped and
-  the board pose is authoritative again.
+  checking this plan's claims, not a new M3 behaviour. T3.3 adds the writer, the
+  drag's drop calls it, and T-BENCH asserts `resync()` leaves a dropped tape, a
+  mat tape and a stack exactly where they are.
 - **Pickability**: add `setPickable(id, boolean)` to `Interaction` (there is no
   pause and no per-tape flag today, `interaction.ts:245-276`). A tape on the mat
-  is not pickable; the mat is a drop target, not a hand.
+  is not pickable while it is being worked; a finished tape on the right stack
+  is pickable like any loose tape.
 - **If the tape came out of a row**: it was unfiled when picked up, so the row
   shows a hole and `rowState().correct` drops. Nothing is frozen.
 - **Esc mid-gesture**: progress is discarded and the tape stays on the mat. The
-  queue is unchanged.
+  queue and the right-hand stack are unchanged.
 
 ### 3.4 The completion seam: five lines, one owner, one direction
 
@@ -247,22 +274,36 @@ When a machine reports completion, the shell runs, in this order:
 2. `model.clearDefect(id)` - sets `defect = null` (new; see 3.8).
 3. `pools.setDefect(id, null)` - releases the mark.
 4. the completion sound, then the `'repairDone'` event.
-5. the way back (see 3.5), then `repair.phase = 'idle'`.
+5. the finished tape to `REPAIR_OUT` and its stack (see 3.5), then
+   `repair.phase = 'idle'`.
 
 `markRepaired` fires at completion, not at landing. The machines' `events`
 carry `{ kind: 'progress', value }`, `{ kind: 'step' }` (for the ratchet),
 `{ kind: 'refused', reason }` and `{ kind: 'complete' }`; the shell consumes
 them and nothing else does.
 
-### 3.5 Where a loose tape lives, and the return spot as a declared surface
+### 3.5 Where a repaired tape goes, and the way back
 
-The return spot becomes a **declared surface**: an entry in `layout.ts` beside
-the other anchors, with its `Box3`, and an entry in the debug surface map beside
-`floor` and `desk` (`game/shell.ts:403-406`). A tape that lands there gets
-`supportId = RETURN_SPOT` and its pose is written with `setLoosePose`, so the
-model, the view and `resync()` agree without a second mechanism. The flight is 0.7 s eased (chosen here, reusing the timing
-the removed camera glide used); its destination is Q3 below and the plan does
-not assume it.
+Q3 is answered (user, 06:09), and it is none of the three options that were
+offered: a repaired tape goes **onto the bench, on the right**, and the repaired
+ones stack there on top of each other. It does not return to where it came from
+and it does not go to the corner return spot.
+
+- The destination is `REPAIR_OUT` (section 3.3); the finished tape lands there
+  and stacks.
+- **The return spot is not a destination.** The cream pad and its chevron are
+  approved M1 geometry (`room.ts:936-943`) and stay in the frame; no tape lands
+  on it and no rule reads it. If the right-hand stack ends up covering the pad,
+  that is a look question for the first bench frame, not a rule.
+- **The stack stays until he exits, then he takes it with him.** That is a carry
+  of up to N tapes, and the spec already has a home for it: the 5-slot carry
+  tray of US4 (`spec.md:296-299`, the tray FR, `loadTray`), which is M4 work.
+  Until that exists, the stack stays on the bench when he leaves - which is what
+  he described anyway. Recorded as O1 in section 6; no carry system is invented
+  here.
+- **The flight**: 0.7 s eased from the mat to `REPAIR_OUT`, then the stack's own
+  per-layer settle. It is the only tape motion the milestone performs without
+  him, and it is the one he asked for.
 
 ### 3.6 Defect marks: replace the placeholder, do not add a pool
 
@@ -408,18 +449,31 @@ cited, not restated; new ones are marked.
 | `WIPE_PASSES` | 2 | passes | chosen here | `constants.ts` |
 | `TRANSIT_MS` | 250 | ms | `repair_bench.gd:52-58` | `constants.ts` |
 | `REPAIR_YAW` | 0.15 | rad | `repair_bench.gd:54` | `constants.ts` |
+| `BENCH_FOV` | 34 | deg | chosen here | `constants.ts` |
+| `ZOOM_MS` | 350 | ms | chosen here | `constants.ts` |
+| `REPAIR_IN` / `REPAIR_OUT` | one tape-width either side of the mat centre, y `matTop` | m | chosen here (user's left-in/right-out, 06:09) | `layout.ts` |
 | repair camera | pos `2.86, 1.55, 1.78`, look `2.86, 0.87, 1.75`, fov 60, up `(0,1,0)` | m, deg | `repair_bench.gd:16-17`, `probe_repair.gd:42` | `layout.ts` |
 | mat rest height | `matTop + TAPE_H/2` = 0.8929 | m | `room.ts:907-909` | derived |
 
 ## 6. Open questions - not filled by inference
 
-- **Q1 (asked, answer pending): the floor.** Anywhere in the room, or the
-  return spot only? The drop target is written as a predicate so either answer
-  is a value, not a rewrite.
-- **Q2 (asked, answer pending): batch.** One **R** repairs every tape on the
-  bench, or one at a time from the queue? The queue exists either way.
-- **Q3 (new, needed before T3.6): where does a repaired tape go back to?** The
-  return spot, the place it was picked up, or the floor at the player's feet.
+- **Q1 (asked, still open): the floor.** Anywhere in the room, or the return
+  spot only? The drop target is written as a predicate so either answer is a
+  value, not a rewrite.
+
+**Answered by the user, 06:09, and now the normative flow:**
+
+- **Q2 - sequential, not simultaneous.** Tapes come in from the left, he
+  repairs them one at a time, and the finished ones accumulate on the right.
+  This also reconciles his earlier "more than one group together": several tapes
+  on the bench, repaired in sequence, not all on one press. The queue is the
+  order he placed them.
+- **Q3 - onto the bench, on the right.** A repaired tape does not return to
+  where it came from and does not go to the corner return spot; it lands at
+  `REPAIR_OUT` and stacks (section 3.5). The repaired stack stays until he exits
+  the bench, then he takes it with him.
+- **The bench close-up** is a lens on his own eye, tied to standing at the
+  bench, not a mode change and not a travel (section 3.2).
 - **Q4 (blocker, found while applying the findings): walking does not exist.**
   The user's design puts repair at a bench the player walks to, and no player
   controller is in the tree (§2c). Two ways forward, and the choice is the
@@ -431,6 +485,21 @@ cited, not restated; new ones are marked.
   there - and the controller arrives in a later milestone, with the reach test
   unchanged because it goes through `playerPosition()`. The plan does not pick
   one.
+
+**Two things checked in the spec rather than asked again:**
+
+- **O1 - "the inventory" is the M4 carry tray.** `spec.md:296-299` is US4: "a
+  5-slot carry tray holds tapes for batch carrying", with the tray FR and
+  `loadTray` (`plan.md` §6). So the system he means exists in the spec and is M4
+  work. Until it is built the repaired stack stays on the bench when he leaves,
+  which is what he described anyway; M3 does not invent a carry system, and the
+  stack is pickable one tape at a time like any loose tape.
+- **D1 - he places each tape; completion places the finished one.** Decided
+  here, not asked: a tape does not slide from the left to the mat on its own,
+  because 06:05's rule is that nothing moves without him. The only tape motion
+  M3 performs without him is the finished tape going to the right stack, which
+  is what he described. If he wants the queue to feed itself, that is a change
+  to one line.
 
 **Decided, with the spec as authority** (not open):
 
@@ -455,6 +524,11 @@ T-STICKER, T-PAINT, T-REPAIRED); this milestone adds no parallel set. What is
 - the `blocked-defect` bounce seen through the page, and `resync()` not moving a
   mat tape;
 - the six entry-condition rows of §3.2;
+- the conveyor: one tape on the mat at a time, a finished tape at
+  `REPAIR_OUT`, the second finished tape resting on the first, and the stack
+  unchanged by `resync()`;
+- the zoom: fov 34 while standing at the bench, back to the preset value when
+  he walks out, and the camera position identical throughout;
 - the machine gates at exact angles, distances and stroke counts;
 - `defect === null && repaired === true` after a repair, and one answer from the
   model and the view for all damaged and repaired tapes;
@@ -477,7 +551,9 @@ constant if an exact mix is wanted later.
 | A wipe-residue phase exists | FR-5 and US3's sticker flow |
 | A fresh sticker must match the tape's symbol | US3 ("the same symbol") |
 | Scrubbing takes winding back; the reference accumulates `absf(d)` (`:89`) | US3 and FR-5 |
-| The tape leaves the bench; the reference leaves it on the mat (`:171-175`) | user, 06:05; FR-5 |
+| The tape leaves the mat on completion and lands on the right-hand stack; the reference leaves it on the mat (`:171-175`) | user, 06:09 |
+| The return spot is not a destination; no tape lands on it | user, 06:09 |
+| The bench is entered by standing at it, and the close-up is a fov change on the player's own eye - no camera position changes and nothing turns his head | user, 06:05 and 06:09 |
 | Several tapes may be on the bench at once | user, 06:05 |
 
 ## 9. Risks
@@ -524,4 +600,6 @@ constant if an exact mix is wanted later.
 | 24 | §3.7: functions, not an interface; no `dtMs` |
 | 25 | §8: departures table with authorities; the celebration cut to one line in §6 |
 | B1 | **Blocker found while applying the 25:** no player controller exists (§2c, §3.2, Q4). Walking is a precondition of the user's 06:05 design. Both answers are written as values: T3.1b if it is built, one deferred line if not. Not decided here. |
+| Q2 | Answered 06:09 as sequential: left-in queue, one at a time, finished tapes accumulate right. Section 3.3 rewritten as the conveyor. |
+| Q3 | Answered 06:09 as none of the three offered options: onto the bench, on the right, stacked. Section 3.5 rewritten; the return spot is no longer a destination. |
 | B2 | **M2 defect found while checking the plan's own claims:** nothing writes a loose tape's pose after `worldgen`, so `resync()` resets a moved tape. Stated as M2's, not M3's, in §2c and §3.3; T3.3 fixes it first. |

@@ -421,8 +421,11 @@ allowlist; it does not restate the design.
 - **Depends**: T3.1.
 - **Work**: the bench is a place, not a screen. Nothing moves the camera on its
   own. `mode` becomes `bench` when the player stands in the bench station's
-  reach **and** a tape is on the mat; Esc puts the tool down and returns to
-  `walk` without moving the player. The two bench input rows go live. The
+  reach (no tape required); Esc puts the tool down and returns to `walk` without
+  moving the player. The close-up the user asked for at 06:09 is a lens on the
+  player's own eye: while `mode` is `bench` the fov eases 60 -> 34 over 350 ms
+  and eases back on leaving reach. The camera position never changes and the aim
+  stays the player's - nothing travels and nothing turns his head. The two bench input rows go live. The
   camera read at the bench is the six-preset `setCamera` (`layout.ts:200-207`),
   so no restore test can pass by accident. `STATIONS.bench` is the wide
   approved shot and is not the repair view: `REPAIR_VIEW` (2.86, 1.55, 1.78 ->
@@ -451,12 +454,13 @@ allowlist; it does not restate the design.
   drag moves only the instance matrix, so today any `resync()` puts a moved
   tape back at its generated scatter position (`game/shell.ts:345-347`). Then:
   pick up a damaged tape from the pile or from a row (which unfiles it), carry
-  it, drop it on the floor or put it on the mat. The floor keeps what
-  is dropped on it. A tape on the mat transits 0.25 s to the repair pose and is
-  not pickable while it sits there. The session owns the pose override, so
-  `resync()` does not pull a mat tape back into its pile. The bench queue is the
-  order the tapes were placed. This task creates `repairModel.ts` with the three
-  machine stubs so T3.4 and T3.5 are independent.
+  it, drop it on the floor or put it on the mat. The floor keeps what is dropped
+  on it. A tape on the mat transits 0.25 s to the repair pose and is not
+  pickable while it sits there; the tape in his hand is `held` and the tape on
+  the mat is `repair`, both states the spec already declares (`spec.md:362`).
+  The queue is the order the tapes were placed. This task creates
+  `repairModel.ts` with the three machine stubs so T3.4 and T3.5 are
+  independent.
 - **Verify**: T-BENCH rows e and f; a dropped tape stays where it was dropped
   after `resync()`; a mat tape's matrix is unchanged by `resync()`.
 
@@ -504,12 +508,18 @@ allowlist; it does not restate the design.
 - **Work**: three marker strokes (`repair_bench.gd:21`), the marker matching the
   tape's colour, scuffs fading per stroke. The completion seam in one order:
   `markRepaired`, `clearDefect`, `setDefect(id, null)`, chime then `repairDone`,
-  the way back then `repair.phase = 'idle'`. A repaired tape is afterwards
-  identical to a clean one in every rule: `defect === null`, `repaired === true`.
+  the finished tape eased 0.7 s to `REPAIR_OUT` and stacked, then
+  `repair.phase = 'idle'`. The repaired stack stays on the bench until he exits
+  the bench, then it goes with him; the carry that would hold it is the M4
+  5-slot tray (`spec.md:296-299`), so until M4 the stack stays put on exit. A
+  repaired tape is afterwards identical to a clean one in every rule:
+  `defect === null`, `repaired === true`.
 - **Verify**: T-PAINT and T-REPAIRED: the stroke gate is exact; a mismatched
   marker is refused; after a repair `defect === null && repaired === true`;
   `canFile` agrees; one answer from the model and the view for all damaged and
-  repaired tapes; the landing point is whatever Q3 settles.
+  repaired tapes; the finished tape lands at `REPAIR_OUT`; a second finished
+  tape rests on the first; the stack survives `resync()` and an exit from the
+  bench.
 
 ## Phase 4 — Milestone 4: skills, save, polish
 
