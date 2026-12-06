@@ -221,6 +221,23 @@ export const DIAGNOSTIC_CAMERAS: readonly CameraPreset[] = [
 ];
 
 /**
+ * T3.2 - the bench's own view, declared for the look gate and for tests only.
+ *
+ * It is never applied to the camera. The close-up the user asked for at 06:09 is
+ * a lens on the player's own eye (`PLAYER_FOV` 60 -> `BENCH_FOV` 34 while he
+ * stands at the mat), and a camera that travelled to this pose would be the
+ * "bench is a screen" that `plan-m3.md` 3.2 rules out. The pose is declared so
+ * the frame the user is shown is reproducible and can be laid beside the M1
+ * frames, and so a test can measure the bench without a player walking there.
+ */
+export const REPAIR_VIEW = {
+  position: [2.86, 1.55, 1.78],
+  lookAt: [2.86, 0.87, 1.75],
+  fov: 60,
+  up: [0, 1, 0],
+} as const;
+
+/**
  * Reading-distance budget (user decision, 5 Dec 2026): the tape is measured at
  * ~0.9 m, the distance a player reads a tape from, not at a camera distance.
  * The room and shelf cameras keep their wide framing.

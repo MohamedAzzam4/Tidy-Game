@@ -5,6 +5,7 @@ import {
   DIAGNOSTIC_CAMERAS,
   GROUPS,
   ROOM,
+  REPAIR_VIEW,
   ROWS,
   ROW_LEN,
   SLOTS_PER_ROW,
@@ -98,5 +99,26 @@ describe('layout', () => {
     expect(
       supportGraphSchema({ surfaceId: surface, layers: Array.from({ length: STACK_LIMITS.maxHeight + 1 }, (_, i) => [i]) }),
     ).not.toEqual([]);
+  });
+});
+
+describe('T3.2: the bench view is declared, and never worn by the camera', () => {
+  it('carries the plan pose, its 60 deg lens and an explicit up vector', () => {
+    // plan-m3.md 3.2, verbatim: 2.86, 1.55, 1.78 -> 2.86, 0.87, 1.75, fov 60,
+    // up (0, 1, 0). The up vector is explicit because a look-at whose target is
+    // almost directly below the camera is how a view rolls.
+    expect(REPAIR_VIEW.position).toEqual([2.86, 1.55, 1.78]);
+    expect(REPAIR_VIEW.lookAt).toEqual([2.86, 0.87, 1.75]);
+    expect(REPAIR_VIEW.fov).toBe(60);
+    expect(REPAIR_VIEW.up).toEqual([0, 1, 0]);
+  });
+
+  it('is not one of the six presets, so no camera can be sent to it by name', () => {
+    // The bench is a place, not a screen: if this view were reachable through
+    // setCamera, the close-up would be a preset again.
+    const names = DIAGNOSTIC_CAMERAS.map((camera) => camera.name);
+    expect(names).not.toContain('repair');
+    const poses = DIAGNOSTIC_CAMERAS.map((camera) => JSON.stringify(camera.position));
+    expect(poses).not.toContain(JSON.stringify(REPAIR_VIEW.position));
   });
 });
