@@ -394,7 +394,7 @@ allowlist; it does not restate the design.
   `rowComplete(index)` at `:221` and the one `cabinetComplete` uses at `:230` -
   so the job milestone cannot fire on a full board with a damaged tape seated. Every site, the truth table over (`defect`,
   `repaired`), the nine breaking assertions across three tests plus one retitle,
-  and the twenty-two `spec.md` passages and seven `test-plan.md` rows are
+  and the twenty-four `spec.md` passages and seven `test-plan.md` rows are
   enumerated in `plan-m3.md` section 3.11. The code, the tests and the three
   documents move in one commit, and its message names them.
 - **Verify**: T-DEFECT rewritten for the new rule - a damaged tape of each of

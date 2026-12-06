@@ -1,6 +1,6 @@
 # Milestone 3 — Repair: implementation plan
 
-State: **revision 7, 2026-12-06**. Nothing in this milestone is built.
+State: **revision 8, 2026-12-06**. Nothing in this milestone is built.
 Covers tasks **T3.1a to T3.6** of `tasks.md`; it is Milestone 3 of `plan.md` §12.
 
 Revision 2 folded in the user's design correction of 06:05 (no automatic camera,
@@ -32,6 +32,14 @@ list gains eight passages. The parent's decision on `floor-room` is implemented
 as a code change, not a spec rewrite: `SURFACES` gains it and
 `SCATTER_SURFACES` is pinned to the six so the 200-seed sweep does not move
 (§3.5.1).
+
+Revision 8 fixes the four things the check on revision 7 found: condition 3 is
+`kind !== 'floor'` rather than "not over a declared surface" (which rejected
+every floor drop, since the floor patches are declared surfaces too), two more
+`spec.md` passages join the list (`:105-109`, `:637-641`, now twenty-four), a
+`'mat'` drop branches before the desk settle, and three citations are corrected
+(`ROOM` for the half extents, the pin's real assertion, `settleFrame` taking the
+shape).
 
 Finding numbers cited inside sections 1 to 8 are the round-1 review's 25, and
 the appendix reconciles those. The delta review's 21 are cited as D1 to D21 and
@@ -443,7 +451,12 @@ five things, and the earlier revision named none of them.
   y `matTop + TAPE_H/2` = 0.8929, yaw `REPAIR_YAW` on the `REPAIR_TURN` x `FLAT`
   basis (the state-to-pose path above), reached over `TRANSIT_MS` 250 with
   `repair.phase = 'entering'`, and written by `setLoosePose` at the start so a
-  `resync()` mid-transit leaves the tape on the mat. **The session owns the
+  `resync()` mid-transit leaves the tape on the mat. **A `'mat'` drop does not
+  run the drag's settle tail**: `endDrag`'s `else` (`interaction.ts:527-534`) is
+  the desk settle, with `deskRest` height and the 15 degree yaw snap, and a mat
+  drop branches before it - the destination is the repair pose and the 250 ms
+  transit above, owned by the session, exactly as the floor drop has its own
+  shape instead of the desk settle. **The session owns the
   transit**: `RepairSession.tick(dtMs)` runs from the same frame hook that calls
   `interaction.update(now)` (`game/shell.ts:320`), and its last frame sets
   `repair.phase = 'idle'` and `setPickable(id, true)`. The drag's own settle
@@ -542,8 +555,13 @@ named none of them.
    **no distance among them**: the ray points down (`dirY < -1e-6`); its
    crossing of the floor plane `y = 0` (the slab's top, `room.ts:525-530`) is
    inside the room footprint; and the held tape's XZ is inside the room **and
-   not over a declared surface** - a tape held over the desk whose aim missed
-   `overDesk` must not land at y 0.0079 under the desk. The third condition is
+   not over a declared surface whose top plane is above the floor**, tested as
+   `kind !== 'floor'` - a tape held over the desk whose aim missed `overDesk`
+   must not land at y 0.0079 under the desk. The `kind` test is the whole
+   condition: the three floor patches are declared surfaces too
+   (`layout.ts:236-238`) and this revision adds a fourth, so "not over a
+   declared surface" as first written rejected every floor drop and made
+   `'floor'` unproducible. The third condition is
    load-bearing, not redundant: the tape sits at `grab.distance`, so its XZ is
    not the crossing's, and a tape grabbed at 3 m is metres beyond its own aim
    point. A pass is `kind: 'floor'`.
@@ -581,8 +599,9 @@ named none of them.
    at `TAPE_H/2` on the same tail the slot and desk settles use (`:535-537`).
    The `tuck` sound at `:674` is gated on a **shape flag**, not on the phase:
    the fall uses `'settling'` too, so a phase test would play the tuck on a
-   dropped tape. `settleFrame` returns `shape`, and `advance` plays `tuck` only
-   for the slot and desk shapes. The
+   dropped tape. `settleFrame` takes the shape as well as returning it, chosen
+   at the call site from the drop kind, and `advance` reads it, playing `tuck`
+   only for the slot and desk shapes. The
    model pose is written at the start by `onDrop` -> `setLoosePose`, so a
    `resync()` mid-fall puts the tape on the floor immediately.
 
@@ -596,8 +615,8 @@ outside every patch belongs to it, so FR-21 is checkable. **The spec is right
 and the code is short one entry**, so the code gains it:
 
 - `SURFACES` gains `{ id: 'floor-room', kind: 'floor', centre: 0, 0, half: the
-  room's half extents, y: 0 }` (`layout.ts:232-239`, from `ROOM_DIMS` at
-  `room.ts:77-100`), last in the list so `SURFACES[0]` stays the desk
+  room's half extents, y: 0 }` (`layout.ts:232-239`), extents from `ROOM` (`layout.ts:15`: halfX 4.0, halfZ 3.5), not from `ROOM_DIMS` at
+  `room.ts:77-109`, which carries thicknesses and no extents. Last in the list, so `SURFACES[0]` stays the desk
   (`probe.ts:315`).
 - A floor drop writes the patch whose rectangle contains the landing point, and
   **`floor-room`** when it contains none - the ownership rule, not a nearest-
@@ -609,10 +628,12 @@ and the code is short one entry**, so the code gains it:
   changes**, moving the 200-seed sweep, the approved `01_room` and `02_pile`
   frames and the six-shot set. Pinned to the same six entries in the same order,
   the draw is identical and the sweep does not move: the change is the schema
-  accepting an id and the type widening, nothing else. The pin is asserted by
-  `worldgen.test.ts:128` and `spatial.spec.ts:68`, which check every generated
-  tape against `SCATTER_SURFACES`, and by a new assertion that
-  `SCATTER_SURFACES.length` is 6.
+  accepting an id and the type widening, nothing else. The assertion that does
+  the work is a new one: `SCATTER_SURFACES.length` is 6, and its ids are the same
+  six in the same order. `worldgen.test.ts:128` and `spatial.spec.ts:68` do not
+  assert the pin - they check that every generated tape's `surfaceId` is in
+  `SCATTER_SURFACES`, which passes either way - so citing them for it was
+  wrong.
 - `spec.md` joins T3.3's allowlist for the edit that removes the last
   code-versus-spec disagreement in this area.
 
@@ -803,7 +824,7 @@ silent misfile; a repaired tape behaves exactly like a sound one, so its row
 completes; `resync()` leaves the seated damaged tape where it is.
 
 **The documents move with the code, in one commit, and the message names them.**
-Twenty-two `spec.md` passages and seven `test-plan.md` rows:
+Twenty-four `spec.md` passages and seven `test-plan.md` rows:
 
 - the blocked rule: `spec.md:141` (the `correct` definition - "a tape counts only
   when it is sound"), `:142`, `:272` (US3), `:290` (US3 acceptance scenario 2,
@@ -816,6 +837,10 @@ Twenty-two `spec.md` passages and seven `test-plan.md` rows:
   completion by scripted play), `:999` (the same sentence in the worldgen
   section), and `test-plan.md:75` (T-MODEL) and `:91` (E2E-COMPLETE, "filing to
   512/512 then Job Complete");
+- the surface inventory and FR-21(a), false once `floor-room` exists:
+  `spec.md:105-109` ("six of them: the desk, two side tables, three floor
+  patches") and `:637-641` ("`surfaceId` naming the floor patch it landed on",
+  false for a landing outside every patch, which names `floor-room`);
 - the glide and the return spot in US2's own acceptance: `spec.md:154-155`
   (station buttons glide the player), `:249-251` (US2 acceptance 2, the
   glide-back);
@@ -849,7 +874,7 @@ is edited in this commit (finding 1). "Ships" is the delta only (finding 21).
 
 | Task | Files | Ships |
 | --- | --- | --- |
-| T3.1a | `game/constants.ts`, `game/model.ts`, `game/worldgen.ts`, `game/shell.ts`, `three/interaction.ts`, `tests/unit/model.spec.ts`, `tests/e2e/journey.spec.ts`, `specs/001-tidy-tapes-3d/spec.md`, `plan.md`, `test-plan.md` | damaged tapes file: `blocked-defect` gone, `tapeNeedsRepair`, `correct` without the soundness term, row completion with it, `isComplete` on row completeness, the twenty-two spec passages and seven test-plan rows |
+| T3.1a | `game/constants.ts`, `game/model.ts`, `game/worldgen.ts`, `game/shell.ts`, `three/interaction.ts`, `tests/unit/model.spec.ts`, `tests/e2e/journey.spec.ts`, `specs/001-tidy-tapes-3d/spec.md`, `plan.md`, `test-plan.md` | damaged tapes file: `blocked-defect` gone, `tapeNeedsRepair`, `correct` without the soundness term, row completion with it, `isComplete` on row completeness, the twenty-four spec passages and seven test-plan rows |
 | T3.1 | `cassettes.ts`, `game/shell.ts` (wiring, mask), `debug.ts`, `tests/unit/cassettes.spec.ts`, `tests/e2e/defects.spec.ts` | real marks replacing the placeholder, `setDefect` wired, marks in the ink mask, `defectMarks()`, the defect pool's `needsUpdate` so a mark follows its tape, the look gate |
 | T3.2 | `game/shell.ts`, `input.ts`, `layout.ts`, `game/constants.ts`, `debug.ts`, `tests/unit/input.spec.ts`, `tests/e2e/bench.spec.ts` | `mode`/`repair.phase` set and read, `GameHooks.state()` implemented, `REPAIR_VIEW` with fov 60 and an explicit up, the bench zoom (`PLAYER_FOV` to `BENCH_FOV`), `BENCH_REACH_M` and its hysteresis, `bench.r`/`bench.escape` flipped to live, the bench frame |
 | T3.3 | `game/shell.ts`, `game/model.ts`, `game/worldgen.ts` (`TapeState`), `three/interaction.ts`, `three/drag.ts` (the mat plane, `PLAYER_REACH_M`), `three/layout.ts` (`REPAIR_OUT`, `FALL_MS`, `floor-room`), `game/constants.ts` (`SCATTER_SURFACES` pinned), `specs/001-tidy-tapes-3d/spec.md`, `repairModel.ts` (create: session types), `tests/unit/repairModel.test.ts`, `tests/unit/model.spec.ts`, `tests/e2e/carry.spec.ts`, `tests/unit/worldgen.test.ts`, `tests/e2e/floor.spec.ts`, `tests/e2e/bench-mat.spec.ts` | `setLoosePose` and every caller, pick up, carry, the floor as a drop surface (`'floor'` kind, the floor test in `'return'`, the held-XZ landing, `DropResult.pose`, the fall owned by `advance`), the mat as a drop surface (`'mat'`, `'mat-busy'`, the repair landing pose), the mat tape pickable when idle, the state-to-pose branch, `setPickable` composing with `loaded` |
@@ -1110,7 +1135,7 @@ confirmed by the parent against the tree before this revision (17, 13, 1).
 | D17 | Fixed | §3.11: `isComplete` (`model.ts:274-277`) is rebuilt on `board.rows.every((row) => rowComplete(row.index))`, the form that fits `rowComplete(index)` (`:221`), so the job milestone cannot fire while a row never completes; the assertion that pins it is named in "New assertions" and in T3.1a's Verify |
 | D18 | Fixed | §6 now says "the soundness term comes out of `model.ts:207` and `:267`", matching the 3.11 table; `tapeNeedsRepair(tape) = tape.defect !== null && !tape.repaired` is written with its four-row truth table, including the repaired-not-cleared state FR-8 can load |
 | D19 | Fixed | §3.11 lists nine assertions across three tests (`model.spec.ts:148-161` rewritten whole, `:204-223` rewritten whole, `:352-369` with `:365` flipped) plus the retitle of `:352-369`; J-defect becomes the positive journey; `tray.spec.ts` is stated as unaffected, for the reason the reviewer gives |
-| D20 | Fixed | §3.11 lists twenty-two `spec.md` passages: it adds `:141`, adds `:272`, relabels `:290` as US3, and adds the seven design passages the earlier list omitted (`:260-262`, `:275-276`, `:390-394`, `:441-443`, `:446-449`, `:464-473`), plus seven `test-plan.md` rows (`:72`, `:75`, `:81`, `:82`, `:85`, `:86`, `:91`), including the three that stated the old completion rule (`spec.md:148-149`, `:999`, `test-plan.md:75`), which the closure check found missing. The conflict the reviewer notes between §7 adopting `:81-86` and the plan removing what T-BENCH and T-REPAIRED assert is exactly why those rows are rewritten in the same commit |
+| D20 | Fixed | §3.11 lists twenty-four `spec.md` passages: it adds `:141`, adds `:272`, relabels `:290` as US3, and adds the seven design passages the earlier list omitted (`:260-262`, `:275-276`, `:390-394`, `:441-443`, `:446-449`, `:464-473`), plus seven `test-plan.md` rows (`:72`, `:75`, `:81`, `:82`, `:85`, `:86`, `:91`), including the three that stated the old completion rule (`spec.md:148-149`, `:999`, `test-plan.md:75`), which the closure check found missing. The conflict the reviewer notes between §7 adopting `:81-86` and the plan removing what T-BENCH and T-REPAIRED assert is exactly why those rows are rewritten in the same commit |
 | D21 | Fixed | `tasks.md`: T3.2's Depends is now `T3.1b`; the "Blocked on Q4" sentence and the "until Q4 is answered" clause are deleted; the return-spot-surface clause is gone; T3.1b carries `drag.ts`, `cameras.ts`, `constants.ts` and `input.spec.ts`; T3.3 loses the queue, the carry machine and the pose override |
 
 **Nothing in this delta needs a decision from the user.** The three that would
@@ -1145,5 +1170,16 @@ premise, because that correction changed the floor rule's design.
 | C11 | the floor test's third condition did not exclude a surface above the floor, so a tape held over the desk whose aim missed `overDesk` could land under it | §3.5.1: condition 3 is "the held tape's XZ is inside the room **and not over a declared surface**", and the text says why it is load-bearing rather than redundant (the tape sits at `grab.distance`, so its XZ is not the crossing's) |
 | C12 | the tuck was gated on `phase === 'settling'` (`interaction.ts:674`) while the fall now uses that phase | §3.5.1 item 4: `settleFrame` returns a `shape` and `advance` plays `tuck` only for the slot and desk shapes - a flag, not a phase test |
 | C13 | `PLAYER_REACH_M` 1.04 refused its own accepted case by 4.4 mm, and the usable band was unstated | §3.2 and §5: **1.05**, 40 deg in at 1.0444, 45 deg out at 1.131, the usable disc `acos(0.80/1.05)` = 40.4 deg of radius 0.68 m (0.43 m into the desk), and what happens beyond it, accepted with its reason |
-| C14 | the rewrite list was short eight passages and its own count was wrong | §3.11: `spec.md:144-146`, `:154-155`, `:249-251`, `:901-903`, `:959-960`, `:997` and `test-plan.md:91` added; twenty-two `spec.md` passages and seven `test-plan.md` rows, counted from the list |
+| C14 | the rewrite list was short eight passages and its own count was wrong | §3.11: `spec.md:144-146`, `:154-155`, `:249-251`, `:901-903`, `:959-960`, `:997` and `test-plan.md:91` added; twenty-two `spec.md` passages and seven rows at that point, taken to twenty-four and seven by C16 |
 | C15 | **The parent's decision:** `spec.md:713` and `:715-719` declare `floor-room` and its ownership rule, and the plan had rewritten the spec down to the code | §3.5.1: `SURFACES` gains `floor-room`; a floor drop writes the patch it landed in, else `floor-room`; `SCATTER_SURFACES` is pinned to the six scatter ids so `layout.int(SCATTER_SURFACES.length)` (`worldgen.ts:295`) draws the same number and the 200-seed sweep, the `01_room`/`02_pile` frames and the six-shot set do not move; the pin is asserted (`worldgen.test.ts:128`, `spatial.spec.ts:68`, plus a length check); `spec.md` joins T3.3's allowlist |
+
+### Check on revision 7
+
+| # | What was open | Where it is answered |
+| --- | --- | --- |
+| C16 | Condition 3 as written ("not over a declared surface") rejected every floor drop, because the three floor patches are declared surfaces and `floor-room` is a fourth, so `kind: 'floor'` could never be produced and §7's acceptance was unsatisfiable | §3.5.1: "not over a declared surface **whose top plane is above the floor**, tested as `kind !== 'floor'`" - the guard against a landing under the desk or a side table survives, and the floor patches and `floor-room` stay landing areas |
+| C17 | two more passages: `spec.md:105-109` ("six of them: the desk, two side tables, three floor patches", false at seven) and `:637-641` (FR-21(a), "surfaceId naming the floor patch it landed on", false outside every patch) | §3.11: both added; the count is now twenty-four `spec.md` passages and seven `test-plan.md` rows |
+| C18 | a `'mat'` drop would have run the drag's settle tail, which is the desk settle (`interaction.ts:527-534`) | §3.3.1: a mat drop branches before that `else`, and its destination is the repair pose over the 250 ms transit owned by the session, exactly as the floor drop has its own shape |
+| C19 | the room half extents were cited to `ROOM_DIMS`, which has none | §3.5.1: from `ROOM` (`layout.ts:15`: halfX 4.0, halfZ 3.5) |
+| C20 | the pin was said to be asserted by `worldgen.test.ts:128` and `spatial.spec.ts:68`, which only check each tape's `surfaceId` is in `SCATTER_SURFACES` | §3.5.1: the citation is withdrawn and the sentence corrected; the length-and-order assertion is the one doing the work |
+| C21 | `settleFrame`'s shape was described as an output only, while `advance` reads it | §3.5.1 item 4: the shape is chosen at the call site from the drop kind and passed in |
