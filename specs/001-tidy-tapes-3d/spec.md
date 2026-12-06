@@ -382,6 +382,103 @@ synthetic input, roundtrip saves.
   topmost tape in depth order; a supporting tape under a loaded one cannot be
   picked (topmost-only rule).
 
+- **FR-15 Loose tapes lie flat**: a tape that is not seated in a row lies with
+  its 0.01575 m thickness vertical and its 0.092 x 0.060 m face horizontal, and
+  a pile is a horizontal stack of such layers, one TAPE_H apart, sharing one
+  footprint. Seated tapes are unchanged: a shelved tape stands upright in its
+  row. **Why**: the user's look verdict of 2026-12-06 ("الشريط محطوط واقف ...
+  المفروض تكون نايمة على جمب") and the defect behind it: the loose pose matrix
+  mapped the 0.060 m depth axis to world up, so every loose tape stood on its
+  edge, 6 cm tall, which also made piles read as floating above and past the
+  desk. Fixed in e005472. **Acceptance**: (a) for every loose tape on every
+  surface, the world-space vertical extent of its box is within 1 mm of
+  TAPE_H; (b) a stack's layers differ in y by TAPE_H within 1 mm and share a
+  footprint within the declared jitter; (c) a seated tape's vertical extent is
+  TAPE_W within 1 mm. **Board constraints**: compatible with 512 tapes = 512
+  slots, with the seeded board and with the 18 blocks: this changes orientation
+  only, never a position.
+- **FR-16 No tape occupies another tape's space, by rule**: separation between
+  any two tapes is enforced by an explicit rejection rule and asserted, not by
+  the scatter lattice happening to be wider than a tape. **Why**: the user read
+  interpenetration in the 2026-12-06 frames, and the build has no collision
+  test of any kind: the only separation today is cell spacing (0.092+0.030 m on
+  x, 0.060+0.030 m on z) and nothing checks two boxes against each other.
+  **Acceptance**: (a) one function owns the rule and is the only place that
+  decides whether a tape may stand at a position, used by placement and by any
+  later settle; (b) a test walks every pair of tape boxes on every surface, for
+  at least 20 seeds, and fails on any intersection beyond a stated tolerance;
+  (c) the rule and its tolerance are documented next to the constant they use.
+  **Board constraints**: compatible with 512 slots (it constrains placement, it
+  never adds or removes a tape); it does change where tapes land, so the seeded
+  board's exact positions change once, which the board tests record.
+- **FR-17 A pile reacts when a tape is dropped on it**: the layers above the
+  drop shift, and one or more may slide off and land beside the pile; the
+  user's framing is that dropping a tape into a group moves the group.
+  **Why**: he asked for a pile that behaves like a pile rather than a picture
+  of one (2026-12-06), and today a drop is a snap with no reaction at all.
+  **Acceptance**: (a) dropping a tape onto a stack changes that stack's shape,
+  in a form a test can read; (b) the outcome is reproducible for a given board
+  seed and drop point; (c) every tape that slides off is loose on the same
+  surface and inside its bounds per FR-18; (d) the board still holds exactly
+  512 tapes, none destroyed and none duplicated, and the completion rules of
+  FR-1 and FR-4 are unaffected. **NEEDS CLARIFICATION**: whether this is a
+  rigid-body simulation or an authored reaction; how far a layer may travel;
+  whether a slid tape may land on a neighbouring stack; and what happens when
+  the surface has no free room for the slid tapes.
+- **FR-18 A stack stays inside its surface and reads as resting on it**: every
+  tape's footprint lies inside the bounds of the surface it stands on, with a
+  margin, and the bottom layer reads as in contact with that surface. **Why**:
+  the user saw tapes past the desk's front edge and hanging in the air.
+  **Acceptance**: (a) no tape's horizontal footprint crosses its surface rect;
+  (b) no tape's box reaches below the surface's top plane; (c) a contact
+  shadow, or an equivalent grounding mark, is drawn under each stack and is
+  visible at 01_room and 02_pile distance; (d) a test asserts (a) and (b) for
+  every surface and every seed in the board suite. **Board constraints**:
+  compatible with the 512 rule and the seeded board; the margin is a new
+  constant and must not shrink a surface below what 512 tapes need, which the
+  board test would catch as a placement failure.
+- **FR-19 A pile must be pickable, not only its top tape**: a tape with
+  another resting on it cannot be picked today (FR-14, topmost-only), so a
+  pile of 6 to 8 layers offers the player only its top tape. **Why**: this is
+  the sorting loop's core input. The loop asks for a specific tape of a
+  specific group, and the scatter now puts most loose tapes into tall piles,
+  which is why two shell tests could no longer find "a loose tape with a free
+  slot in its own row" on 2026-12-06. **Conflict, stated plainly**: FR-14's
+  topmost-only rule and FR-1's "every slot filled from loose piles" cannot both
+  hold once piles are tall. Two ways out, both open: (A) pick by the tape under
+  the cursor, resolving the ray to whichever tape's own box it hits, so a side
+  face can be grabbed; (B) cap pile height so the top layer is always a usable
+  share of the pile. **NEEDS CLARIFICATION**: which of A or B, and if A,
+  whether the tape resting on the picked one moves with it or refuses the pick.
+  **Acceptance** (once decided): a page test picks a tape that is not the top
+  of its pile and files it, and no tape is ever lost in the process.
+- **FR-20 Board constraints every requirement above must keep**: 512 tapes and
+  512 slots with every slot filled at completion; 64 playable rows in 66 bays
+  with the 2 decor bays declared; 18 cabinet blocks, one shelf level each; the
+  board layout and every loose position a pure function of the seed, so a test
+  can assert them without a renderer. FR-15, FR-16, FR-18 and FR-19 keep all
+  four. FR-17 is the one that strains them: a reacting pile is either a pure
+  function of (seed, drop point), which keeps the tests, or a simulation, whose
+  result has to be recorded and replayed instead of computed. **NEEDS
+  CLARIFICATION**: which, because it decides whether the board tests stay
+  assertions about a function or become assertions about a recording.
+
+#### Proposed knock-on edits (recorded here, NOT applied to plan.md or tasks.md)
+
+- **plan.md section 5 (tape pools and poses)**: the pose table gains the flat
+  rule as a named invariant with its own test; FR-17 adds either a fixed-step
+  solver section or an authored-reaction section.
+- **plan.md section 11 (performance)**: if FR-17 is a simulation, the frame
+  budget needs a per-step cost line, because 512 dynamic bodies at 60 Hz is a
+  different budget from 512 static instances.
+- **tasks.md**: three tasks proposed, none created: T2.8 (flat pose, bounds
+  clamp, contact shadow; suites T-FLAT and T-BOUNDS), T2.9 (the non-overlap
+  rule and T-NONOVERLAP), and one task after OQ-4 and OQ-5 are answered for the
+  pile reaction and the picking change (suites T-PILE-REACT and
+  T-PICK-FROM-PILE).
+- **test-plan.md**: the four suites above with their viewports and seeds, and
+  the picking change added to the interaction matrix in plan.md section 7.
+
 ### Non-Functional Requirements
 
 - 60 FPS at 1080p on the named reference hardware (plan.md §11), measured as
@@ -519,6 +616,20 @@ document may claim a test ran before its run output exists.
   the user preferred the approved build's behaviour. The reason recorded here
   is his: a defective tape should not be shelf-ready and a wrong row should
   not advance the count.
+
+- **OQ-4 Picking from a pile: NEEDS CLARIFICATION (2026-12-06).** A tape with
+  another resting on it cannot be picked (FR-14), so a 6 to 8 layer pile offers
+  only its top tape, and two shell tests could no longer find a loose tape with
+  a free slot in its own row. Options: (A) pick by the tape under the cursor,
+  so a side face can be grabbed, with the open sub-question of what happens to
+  the tape resting on it; (B) cap pile height so the top layer is always a
+  usable share. Not decided here; the user decides.
+- **OQ-5 Pile reaction, engine or authored: NEEDS CLARIFICATION (2026-12-06).**
+  FR-17 asks for a pile that reacts when a tape is dropped on it. A rigid-body
+  engine (Rapier) makes the board's settled state a simulation result, so the
+  seeded determinism the board tests rely on becomes a recording; an authored
+  reaction keeps it a pure function and is cheaper, but cannot produce a new
+  pile shape. Not decided here.
 
 ## Appendix A - Board math proof
 
