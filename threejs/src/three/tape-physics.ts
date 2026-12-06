@@ -5,10 +5,9 @@ import type { Box } from './layout';
 const STEP = 1 / 120;
 const GRAVITY = -9.81;
 const WAKE_DISTANCE = 0.14;
-const IMPACT_THRESHOLD = 0.035;
 const SUPPORT_IMPULSE = 0.012;
-const CONTACT_COOLDOWN = 0.09;
-const MIX_COOLDOWN = 0.025;
+const IMPACT_THRESHOLD = SUPPORT_IMPULSE;
+const MIN_STRIKE_SPEED = 0.1;
 
 type ImpactSound = 'tape-clack' | 'tape-impact';
 type BodyEntry = {
@@ -16,7 +15,9 @@ type BodyEntry = {
   collider: RAPIER.ColliderHandle;
   fixed: boolean;
   wasAsleep: boolean;
-  lastImpact: number;
+  incoming: Vector3;
+  incomingStep: number;
+  edgeSpeed: number;
 };
 
 export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIER.Vector) {
@@ -39,18 +40,40 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
 
   const bodies = new Map<number, BodyEntry>();
   const byCollider = new Map<RAPIER.ColliderHandle, BodyEntry>();
+  const byBody = new Map<RAPIER.RigidBodyHandle, BodyEntry>();
   const contacts = new RAPIER.EventQueue(true);
   let previousForces = new Map<string, number>();
   let forces = new Map<string, number>();
-  let simulationTime = 0;
-  let lastImpact = -Infinity;
+  const startingPairs = new Map<string, [number, number]>();
+  const lastStrikeStep = new Map<string, number>();
+  const strikes = new Map<string, { source: BodyEntry; other?: BodyEntry; force: number }>();
+  let stepNumber = 0;
   let accumulator = 0;
   const position = new Vector3();
   const rotation = new Quaternion();
   const scale = new Vector3();
   const unitScale = new Vector3(1, 1, 1);
   const pose = new Matrix4();
-  const strongest: { force: number; source?: BodyEntry; other?: BodyEntry } = { force: 0 };
+  const pairKey = (a: number, b: number): string => a < b ? a + ':' + b : b + ':' + a;
+
+  const captureVelocity = (body: RAPIER.RigidBody): void => {
+    const entry = byBody.get(body.handle);
+    if (!entry || entry.fixed) return;
+    const linear = body.linvel();
+    const angular = body.angvel();
+    entry.incoming.set(linear.x, linear.y, linear.z);
+    entry.edgeSpeed = 0.027 * Math.hypot(angular.x, angular.y, angular.z);
+    entry.incomingStep = stepNumber;
+  };
+
+  const rememberContact = (a: number, b: number, started: boolean): void => {
+    const key = pairKey(a, b);
+    if (started) startingPairs.set(key, [a, b]);
+    else {
+      previousForces.delete(key);
+      lastStrikeStep.delete(key);
+    }
+  };
 
   const take = (id: number): void => {
     const entry = bodies.get(id);
@@ -58,6 +81,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     const removed = entry.body.translation();
     bodies.delete(id);
     byCollider.delete(entry.collider);
+    byBody.delete(entry.body.handle);
     world.removeRigidBody(entry.body);
     for (const other of bodies.values()) {
       if (other.fixed || !other.body.isSleeping()) continue;
@@ -69,7 +93,8 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     }
   };
 
-  const put = (id: number, matrix: Matrix4, fixed = false, asleep = false): void => {
+  const put = (id: number, matrix: Matrix4, fixed = false, asleep = false,
+    launch?: { velocity: RAPIER.Vector; spin: RAPIER.Vector }): void => {
     take(id);
     matrix.decompose(position, rotation, scale);
     const descriptor = fixed
@@ -80,18 +105,22 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
         .setLinearDamping(0.45)
         .setAngularDamping(1.1);
     descriptor.setTranslation(position.x, position.y, position.z).setRotation(rotation);
+    if (launch) descriptor.setLinvel(launch.velocity.x, launch.velocity.y, launch.velocity.z).setAngvel(launch.spin);
     const body = world.createRigidBody(descriptor);
     const shape = RAPIER.ColliderDesc.cuboid(
       dimensions.x / 2, dimensions.y / 2, dimensions.z / 2,
     ).setDensity(950).setFriction(0.76).setRestitution(0);
     if (!fixed) {
-      shape.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      shape.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS | RAPIER.ActiveEvents.COLLISION_EVENTS)
         .setContactForceEventThreshold(SUPPORT_IMPULSE);
     }
     const collider = world.createCollider(shape, body).handle;
-    const entry: BodyEntry = { body, collider, fixed, wasAsleep: asleep, lastImpact: -Infinity };
+    const entry: BodyEntry = {
+      body, collider, fixed, wasAsleep: asleep, incoming: new Vector3(), incomingStep: -1, edgeSpeed: 0,
+    };
     bodies.set(id, entry);
     byCollider.set(collider, entry);
+    byBody.set(body.handle, entry);
   };
 
   const dampRebound = (entry: BodyEntry | undefined): void => {
@@ -103,28 +132,72 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     }
   };
 
+  const zeroVelocity = new Vector3();
+  const relativeVelocity = new Vector3();
+  const strikeSpeed = (a?: BodyEntry, b?: BodyEntry, normal?: RAPIER.Vector): number => {
+    const first = a?.incomingStep === stepNumber;
+    const second = b?.incomingStep === stepNumber;
+    relativeVelocity.subVectors(first ? a.incoming : zeroVelocity, second ? b.incoming : zeroVelocity);
+    const speed = normal ? Math.abs(relativeVelocity.dot(normal)) : relativeVelocity.length();
+    return speed + (first ? a.edgeSpeed : 0) + (second ? b.edgeSpeed : 0);
+  };
+
+  const queueStrike = (key: string, first: BodyEntry | undefined, second: BodyEntry | undefined, force: number): void => {
+    const source = first && !first.fixed ? first : second;
+    if (!source || source.fixed || force <= (strikes.get(key)?.force ?? 0)) return;
+    strikes.set(key, { source, other: source === first ? second : first, force });
+  };
+
+  const addContactOnsets = (): void => {
+    for (const [key, [a, b]] of startingPairs) {
+      const first = byCollider.get(a);
+      const second = byCollider.get(b);
+      const massA = first && !first.fixed ? first.body.mass() : 0;
+      const massB = second && !second.fixed ? second.body.mass() : 0;
+      if (!massA && !massB) continue;
+      const colliderA = world.getCollider(a);
+      const colliderB = world.getCollider(b);
+      let speed = 0;
+      let foundNormal = false;
+      if (colliderA && colliderB) {
+        world.contactPair(colliderA, colliderB, (manifold) => {
+          foundNormal = true;
+          speed = Math.max(speed, strikeSpeed(first, second, manifold.normal()));
+        });
+      }
+      if (!foundNormal) speed = strikeSpeed(first, second);
+      if (speed < MIN_STRIKE_SPEED) continue;
+      const mass = massA && massB ? (massA * massB) / (massA + massB) : massA || massB;
+      // CCD can report a collision before it reports any contact force. Estimate
+      // the onset from the incoming normal speed, then keep the stronger measurement.
+      queueStrike(key, first, second, Math.max(IMPACT_THRESHOLD, mass * speed));
+    }
+  };
+
   const readContact = (event: RAPIER.TempContactForceEvent): void => {
     const a = event.collider1();
     const b = event.collider2();
     const force = event.totalForceMagnitude();
     const first = byCollider.get(a);
     const second = byCollider.get(b);
-    if (force >= SUPPORT_IMPULSE && Math.abs(event.maxForceDirection().y) > 0.5) {
+    if (force < SUPPORT_IMPULSE) return;
+    const normal = event.maxForceDirection();
+    if (Math.abs(normal.y) > 0.5) {
       dampRebound(first);
       dampRebound(second);
     }
-    if (force < IMPACT_THRESHOLD) return;
-    const key = a < b ? a + ':' + b : b + ':' + a;
-    forces.set(key, force);
-    if (force <= strongest.force || simulationTime - lastImpact < MIX_COOLDOWN) return;
+    const key = pairKey(a, b);
+    forces.set(key, Math.max(force, forces.get(key) ?? 0));
+    if (force < IMPACT_THRESHOLD || force <= (strikes.get(key)?.force ?? 0)) return;
+
     const previous = previousForces.get(key);
-    // Sustained supporting pressure should stay quiet.
-    if (previous !== undefined && force < Math.max(0.075, previous * 1.85)) return;
-    const source = first && !first.fixed ? first : second;
-    if (!source || source.fixed || simulationTime - source.lastImpact < CONTACT_COOLDOWN) return;
-    strongest.force = force;
-    strongest.source = source;
-    strongest.other = source === first ? second : first;
+    if (!startingPairs.has(key)) {
+      // Ignore a force report echo from the same impact. A new collision bypasses this.
+      if (stepNumber - (lastStrikeStep.get(key) ?? -Infinity) <= 2) return;
+      if (previous !== undefined && force < Math.max(previous * 1.7, previous + 0.014)) return;
+    }
+    if (strikeSpeed(first, second, normal) < MIN_STRIKE_SPEED) return;
+    queueStrike(key, first, second, force);
   };
 
   return {
@@ -142,20 +215,24 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
       accumulator += Math.min(Math.max(0, dtMs), 50) / 1000;
       if (accumulator < STEP) return;
       while (accumulator >= STEP) {
+        stepNumber += 1;
+        startingPairs.clear();
+        strikes.clear();
+        world.forEachActiveRigidBody(captureVelocity);
         world.step(contacts);
         accumulator -= STEP;
-        simulationTime += STEP;
-        strongest.force = 0;
+        contacts.drainCollisionEvents(rememberContact);
         contacts.drainContactForceEvents(readContact);
+        if (onImpact) addContactOnsets();
         const usedForces = previousForces;
         previousForces = forces;
         forces = usedForces;
         forces.clear();
-        const { source, other, force } = strongest;
-        if (force && source && onImpact) {
-          lastImpact = source.lastImpact = simulationTime;
-          if (other && !other.fixed) other.lastImpact = simulationTime;
-          onImpact(other ? 'tape-clack' : 'tape-impact', force, source.body.translation());
+        if (onImpact) {
+          for (const [key, { source, other, force }] of strikes) {
+            lastStrikeStep.set(key, stepNumber);
+            onImpact(other ? 'tape-clack' : 'tape-impact', force, source.body.translation());
+          }
         }
       }
       for (const [id, entry] of bodies) {
@@ -176,6 +253,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
       world.free();
       bodies.clear();
       byCollider.clear();
+      byBody.clear();
     },
   };
 }

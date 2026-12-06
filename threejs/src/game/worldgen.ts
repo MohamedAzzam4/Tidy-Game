@@ -46,7 +46,7 @@ import {
   TAPE_FOOTPRINT,
   type DefectType,
 } from './constants';
-import { GROUPS, ROWS, slotWorld, type Wall } from '../three/layout';
+import { CENTRE_SCATTER, GROUPS, ROWS, slotWorld, type Wall } from '../three/layout';
 
 /**
  * `'held'` and `'repair'` are the two M3 states `spec.md:362` declares: a tape
@@ -160,10 +160,15 @@ function allocateLoose(rng: Rng, groups: number, total: number): number[] {
 
 /** Evenly spaced stack centres on a declared surface, shuffled per surface. */
 function surfaceCells(surface: (typeof SCATTER_SURFACES)[number], rng: Rng): { x: number; z: number }[] {
-  const usableX = surface.half.x * 2 - TAPE_FOOTPRINT.w;
-  const usableZ = surface.half.z * 2 - TAPE_FOOTPRINT.d;
-  const cols = Math.max(1, Math.floor(usableX / (TAPE_FOOTPRINT.w + SCATTER_GAP)) + 1);
-  const rowsN = Math.max(1, Math.floor(usableZ / (TAPE_FOOTPRINT.d + SCATTER_GAP)) + 1);
+  const centred = surface.id === CENTRE_SCATTER.id;
+  // Leave space for both the rotated footprint and the offset of each stack.
+  const width = TAPE_FOOTPRINT.w + (centred ? TAPE_FOOTPRINT.d * 0.31 : 0);
+  const depth = TAPE_FOOTPRINT.d + (centred ? TAPE_FOOTPRINT.w * 0.31 : 0);
+  const gap = centred ? 0.043 : SCATTER_GAP;
+  const usableX = surface.half.x * 2 - width;
+  const usableZ = surface.half.z * 2 - depth;
+  const cols = Math.max(1, Math.floor(usableX / (width + gap)) + 1);
+  const rowsN = Math.max(1, Math.floor(usableZ / (depth + gap)) + 1);
   const cells: { x: number; z: number }[] = [];
   for (let c = 0; c < cols; c += 1) {
     for (let r = 0; r < rowsN; r += 1) {
@@ -185,7 +190,7 @@ function surfaceCells(surface: (typeof SCATTER_SURFACES)[number], rng: Rng): { x
   return rng.shuffle(free);
 }
 
-export function generateBoard(seed: number): Board {
+export function generateBoard(seed: number, startOnFloor = false): Board {
   const rng = new Rng(seed);
   const counts = rng.fork('counts');
   const layout = rng.fork('layout');
@@ -235,7 +240,8 @@ export function generateBoard(seed: number): Board {
   }
 
   // --- who starts filed: a seeded permutation of ids, per group ---
-  const looseOf = allocateLoose(counts, GROUPS.length, LOOSE_TOTAL);
+  const looseOf = startOnFloor ? Array(GROUPS.length).fill(TAPES_PER_GROUP)
+    : allocateLoose(counts, GROUPS.length, LOOSE_TOTAL);
   const idsOfGroup: number[][] = GROUPS.map(() => []);
   for (const id of scatter.shuffle(tapes.map((tape) => tape.id))) {
     idsOfGroup[tapes[id].group].push(id);
@@ -298,7 +304,8 @@ export function generateBoard(seed: number): Board {
   };
 
   const boardStacks: BoardStack[] = [];
-  let surfaceTurn = layout.int(SCATTER_SURFACES.length);
+  const scatterSurfaces = startOnFloor ? [CENTRE_SCATTER] : SCATTER_SURFACES.filter(surface => surface !== CENTRE_SCATTER);
+  let surfaceTurn = layout.int(scatterSurfaces.length);
   let at = 0;
   // A desk stack is taken from the few nearest free cells to the desk centre
   // rather than the first cell offered: the pile has to read in the middle of
@@ -327,19 +334,19 @@ export function generateBoard(seed: number): Board {
     let cell: { x: number; z: number } | null = null;
     // The desk goes first every DESK_FIRST_EVERY stacks; otherwise, and when the
     // desk is full, surfaces are taken in turn.
-    const deskIndex = SCATTER_SURFACES.findIndex((entry) => entry.kind === 'desk');
+    const deskIndex = scatterSurfaces.findIndex((entry) => entry.kind === 'desk');
     const deskTurn = deskIndex >= 0 && boardStacks.length % DESK_FIRST_EVERY === 0;
     const order: number[] = [];
     if (deskTurn) order.push(deskIndex);
-    for (let k = 0; k < SCATTER_SURFACES.length; k += 1) order.push((surfaceTurn + k) % SCATTER_SURFACES.length);
+    for (let k = 0; k < scatterSurfaces.length; k += 1) order.push((surfaceTurn + k) % scatterSurfaces.length);
     for (const index of order) {
-      const candidate = SCATTER_SURFACES[index];
+      const candidate = scatterSurfaces[index];
       const list = cellsOf(candidate.id, candidate);
       const next = candidate.kind === 'desk' ? takeNear(list, candidate.centre) : (list.pop() ?? null);
       if (next) {
         surface = candidate;
         cell = next;
-        if (!(deskTurn && index === deskIndex)) surfaceTurn = (index + 1) % SCATTER_SURFACES.length;
+        if (!(deskTurn && index === deskIndex)) surfaceTurn = (index + 1) % scatterSurfaces.length;
         break;
       }
     }
@@ -347,19 +354,22 @@ export function generateBoard(seed: number): Board {
       throw new Error(`no free scatter cell for ${looseIds.length - at} loose tapes`);
     }
     const low = surface.kind === 'desk' ? DESK_STACK_MIN : STACK_MIN_HEIGHT;
-    const high = surface.kind === 'desk' ? DESK_STACK_MAX : STACK_MAX_HEIGHT;
+    const high = startOnFloor ? 4 : surface.kind === 'desk' ? DESK_STACK_MAX : STACK_MAX_HEIGHT;
     const height = Math.min(low + stacksRng.int(high - low + 1), looseIds.length - at);
     const layerIds = looseIds.slice(at, at + height);
     at += height;
     boardStacks.push({ surfaceId: surface.id, layers: layerIds.map((id) => [id]) });
+    const stackX = cell.x + (startOnFloor ? layout.jitter(0.013) : 0);
+    const stackZ = cell.z + (startOnFloor ? layout.jitter(0.013) : 0);
+    const stackYaw = startOnFloor ? layout.jitter(Math.PI / 15) : 0;
     layerIds.forEach((id, layer) => {
       const tape = tapes[id];
       tape.surfaceId = surface!.id;
       tape.supportId = layer === 0 ? null : layerIds[layer - 1];
-      tape.x = round6(cell!.x + layout.jitter(STACK_MAX_OFFSET));
-      tape.z = round6(cell!.z + layout.jitter(STACK_MAX_OFFSET));
+      tape.x = round6(stackX + layout.jitter(STACK_MAX_OFFSET));
+      tape.z = round6(stackZ + layout.jitter(STACK_MAX_OFFSET));
       tape.y = round6(surface!.centre.y + (layer + 0.5) * TAPE_FOOTPRINT.h);
-      tape.yaw = round6(stacksRng.jitter(STACK_MAX_YAW));
+      tape.yaw = round6(stackYaw + stacksRng.jitter(STACK_MAX_YAW));
     });
   }
 

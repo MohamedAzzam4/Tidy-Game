@@ -26,12 +26,12 @@
 
 import * as THREE from 'three';
 import { DEFECT_TOTAL, DEFECT_TYPES, type DefectType } from '../game/constants';
-import { TAPE_D, TAPE_H, TAPE_W } from './layout';
-import { toonMaterial } from './materials';
+import { TAPE_D, TAPE_H, TAPE_SCALE, TAPE_W } from './layout';
+import { labelCellOffset, labelMaterial, toonMaterial } from './materials';
 
 /** The label card on the tape's face: 78 x 30.5 mm, which is the art's 2.56:1. */
-export const LABEL_W = 0.078;
-export const LABEL_H = 0.0305;
+export const LABEL_W = 0.078 * TAPE_SCALE;
+export const LABEL_H = 0.0305 * TAPE_SCALE;
 
 export type TapePose = 'loose' | 'seated' | 'tray' | 'held' | 'repair';
 
@@ -85,6 +85,7 @@ export interface CassettePoolOptions {
   material?: THREE.Material;
   /** Instances per defect pool. One per defective tape is enough (56). */
   defectCapacity?: number;
+  atlas?: THREE.Texture;
 }
 
 export class CassettePools {
@@ -113,15 +114,13 @@ export class CassettePools {
     this.shell.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.shell.name = 'cassette-shell';
 
-    // The label pool shares the body matrices and carries the label card the
-    // user picked (sticker B, 2026-12-06): a plane on the face of the tape, its
-    // long axis along the tape's width, 0.4 mm proud of the face so it cannot
-    // z-fight the shell. The rotation and the offset are baked into the
-    // geometry, so one matrix drives the body and its label together.
-    const labelGeometry = new THREE.PlaneGeometry(LABEL_W, LABEL_H);
+    // The sticker follows the tape pose and sits just above its broad face.
+    const labelGeometry = new THREE.PlaneGeometry(LABEL_W, options.atlas ? LABEL_W / 2 : LABEL_H);
     labelGeometry.rotateZ(Math.PI / 2);
     labelGeometry.translate(0, 0, TAPE_H / 2 + 0.0004);
-    this.label = new THREE.InstancedMesh(labelGeometry, new THREE.MeshBasicMaterial({ color: '#f6ecd8' }), capacity);
+    labelGeometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2));
+    const label = options.atlas ? labelMaterial(options.atlas, true) : new THREE.MeshBasicMaterial({ color: '#f6ecd8' });
+    this.label = new THREE.InstancedMesh(labelGeometry, label, capacity);
     this.label.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.label.name = 'cassette-label';
 
@@ -233,8 +232,9 @@ export class CassettePools {
 
   /** Atlas cell for an instance's label (0..31). */
   writeLabelIndex(instance: number, cell: number): void {
-    const attribute = this.label.geometry.getAttribute('aLabelIndex') as THREE.InstancedBufferAttribute;
-    attribute.setX(instance, cell);
+    const attribute = this.label.geometry.getAttribute('aUvOffset') as THREE.InstancedBufferAttribute;
+    const [u, v] = labelCellOffset(cell);
+    attribute.setXY(instance, u, v);
     attribute.needsUpdate = true;
   }
 

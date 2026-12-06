@@ -208,7 +208,7 @@ export interface Sfx {
   dispose(): void;
 }
 
-export function createSfx(context?: AudioContext): Sfx {
+export function createSfx(context?: AudioContext, readGain: (sound: SoundName) => number = () => 1): Sfx {
   let ctx: AudioContext | null = context ?? null;
   const buffers = new Map<string, AudioBuffer>();
   const pending = new Map<string, Promise<AudioBuffer | null>>();
@@ -240,17 +240,27 @@ export function createSfx(context?: AudioContext): Sfx {
     return loading;
   };
 
-  const playBuffer = (audio: AudioContext, buffer: AudioBuffer, volume: number, recorded: boolean): void => {
+  let limiter: DynamicsCompressorNode | null = null;
+  const playBuffer = (audio: AudioContext, buffer: AudioBuffer, volume: number, recorded: boolean, intensity = 0.5): void => {
+    if (!limiter) {
+      limiter = audio.createDynamicsCompressor();
+      limiter.threshold.value = -9;
+      limiter.knee.value = 10;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.075;
+      limiter.connect(audio.destination);
+    }
     const source = audio.createBufferSource();
     source.buffer = buffer;
-    if (recorded) source.playbackRate.value = 0.97 + Math.random() * 0.06;
+    if (recorded) source.playbackRate.value = 0.928 + 0.12 * intensity + Math.random() * 0.025;
     if (volume === 1) {
-      source.connect(audio.destination);
+      source.connect(limiter);
     } else {
       const gain = audio.createGain();
-      gain.gain.value = Math.max(0, Math.min(volume, 1));
+      gain.gain.value = Math.max(0, Math.min(volume, 2.25));
       source.connect(gain);
-      gain.connect(audio.destination);
+      gain.connect(limiter);
       source.onended = () => gain.disconnect();
     }
     source.start();
@@ -266,15 +276,17 @@ export function createSfx(context?: AudioContext): Sfx {
       }
     },
     play: (name, volume = 1, intensity = volume) => {
+      volume *= readGain(name);
+      if (volume <= 0) return;
       const audio = ensure();
       if (!audio) return;
       const clips = foley[name];
       if (clips) {
         const clip = clips.length > 1 && intensity >= 0.72 ? clips[1] : clips[0];
         const ready = buffers.get(clip);
-        if (ready) playBuffer(audio, ready, volume, true);
+        if (ready) playBuffer(audio, ready, volume, true, intensity);
         else void loadClip(audio, clip).then((buffer) => {
-          if (buffer && ctx === audio) playBuffer(audio, buffer, volume, true);
+          if (buffer && ctx === audio) playBuffer(audio, buffer, volume, true, intensity);
         });
         return;
       }
@@ -290,6 +302,8 @@ export function createSfx(context?: AudioContext): Sfx {
     dispose: () => {
       buffers.clear();
       pending.clear();
+      limiter?.disconnect();
+      limiter = null;
       void ctx?.close();
       ctx = null;
     },

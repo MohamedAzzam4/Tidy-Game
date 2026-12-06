@@ -155,7 +155,7 @@ export interface InteractionOptions {
   onDrop?: (drop: DropResult) => void;
   writePose?: (id: number, matrix: THREE.Matrix4) => void;
   onLooseRest?: (id: number, matrix: THREE.Matrix4, supportId: number | null) => void;
-  releaseLoose?: (id: number, matrix: THREE.Matrix4) => boolean;
+  releaseLoose?: (id: number, matrix: THREE.Matrix4, direction?: THREE.Vector3) => boolean;
   restoreLoose?: (id: number, matrix: THREE.Matrix4) => void;
   isMoving?: (id: number) => boolean;
   onSeat?: (id: number, row: number) => void;
@@ -290,6 +290,8 @@ export interface Interaction {
   updateCenteredAim(nowMs: number): void;
   /** Drop it: seat, rest on the desk, or return it. */
   endDrag(): DropResult | null;
+  /** Release a held tape along the crosshair ray. */
+  throwHeldTape(): DropResult | null;
   /** Esc or a lost pointer: restore the pose now, whatever the glide was doing. */
   cancelDrag(): void;
   cancelHeldTape(): void;
@@ -560,6 +562,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     if (centered) {
       // Looking into a wall must leave the held tape on the playable side.
       position.x = THREE.MathUtils.clamp(position.x, -ROOM.halfX + WALL_CLEARANCE, ROOM.halfX - WALL_CLEARANCE);
+      position.y = THREE.MathUtils.clamp(position.y, WALL_CLEARANCE, ROOM.height - WALL_CLEARANCE);
       position.z = THREE.MathUtils.clamp(position.z, -ROOM.halfZ + WALL_CLEARANCE, ROOM.halfZ - WALL_CLEARANCE);
       slotPreview = findSlotPreview(ray, position, drag.tape);
     } else {
@@ -585,11 +588,11 @@ export function installInteraction(options: InteractionOptions): Interaction {
     }
   };
 
-  const startFall = (id: number): DropResult => {
+  const startFall = (id: number, direction?: THREE.Vector3): DropResult => {
     const pose = new THREE.Matrix4();
     tapes.getMatrixAt(id, pose);
     const origin = new THREE.Vector3().setFromMatrixPosition(pose);
-    if (options.releaseLoose?.(id, pose)) {
+    if (options.releaseLoose?.(id, pose, direction)) {
       const drop: DropResult = { kind: 'floor', point: [origin.x, 0, origin.z] };
       drag.drop = drop;
       drag.phase = 'idle';
@@ -778,8 +781,10 @@ export function installInteraction(options: InteractionOptions): Interaction {
     if (result.outcome === 'refused') {
       play('invalid');
     } else if (result.outcome === 'loaded') {
+      if (hoveredId === id) setHover(null);
       trayState = result.tray;
       park(id);
+      proxiesAt = -1;
       announceTray();
       // A tape lifted off a shelf into the tray leaves its slot in the model as
       // well as on screen, or the slot reads free to a second filing.
@@ -821,11 +826,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
     announceTray();
     const id = removed.tapeId;
     const ray = aim(x, y);
-    const base = new THREE.Matrix4().compose(
-      new THREE.Vector3(ray.origin.x + ray.direction.x * 0.5, ray.origin.y + ray.direction.y * 0.5, ray.origin.z + ray.direction.z * 0.5),
-      new THREE.Quaternion(),
-      new THREE.Vector3(1, 1, 1),
-    );
+    const at = ray.at(0.5, new THREE.Vector3());
+    const base = centerAim() ? poseFor('loose', at) : new THREE.Matrix4().setPosition(at);
     writeMatrix(id, base);
     const origin = new THREE.Vector3().setFromMatrixPosition(base);
     grab = beginGrab(ray, origin, base);
@@ -913,8 +915,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
 
   const restore = (): void => {
     if (hoveredId === null) return;
-    tapes.setMatrixAt(hoveredId, hoverBase);
-    tapes.instanceMatrix.needsUpdate = true;
+    writeMatrix(hoveredId, hoverBase);
   };
 
   const setHover = (id: number | null): void => {
@@ -1013,6 +1014,12 @@ export function installInteraction(options: InteractionOptions): Interaction {
       setHover(pickAt(0, 0));
     },
     endDrag,
+    throwHeldTape: () => {
+      if (drag.phase !== 'dragging' || drag.tape === null || !centerAim()) return null;
+      const id = drag.tape;
+      updateDrag(0, 0);
+      return startFall(id, aim(0, 0).direction);
+    },
     cancelDrag,
     cancelHeldTape: () => {
       if (drag.phase === 'dragging') cancelDrag();
@@ -1055,8 +1062,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
         quaternion,
         scale.clone().multiplyScalar(offset.scale),
       );
-      tapes.setMatrixAt(hoveredId, written);
-      tapes.instanceMatrix.needsUpdate = true;
+      writeMatrix(hoveredId, written);
     },
     stats: () => ({ hovered: hoveredId, writes, lastLift, lastScale, reducedMotion }),
     dispose: () => {

@@ -13,28 +13,31 @@ import { ACCELERATION, LOOK_SENSITIVITY, MAX_STEP_MS, WALK_SPEED } from '../game
  * Pure enough to test at a fixed step: no DOM, no clock. The shell feeds it
  * milliseconds and a move axis, and reads the camera back.
  *
- * What it deliberately does not do (`plan-m3.md` §3.2): sprint, crouch, jump,
- * head bob, footsteps, gravity, step-up. The eye height is constant because
- * there is no stair anywhere in the room.
+ * Room walls and shelves block at every height. Table parts carry a height,
+ * and only their designated tops support a landing.
  */
 
-/** An XZ box the player cannot walk through, built from the room's named meshes. */
+/** A room footprint, optionally passable above its top. */
 export interface Collider {
   name: string;
   min: { x: number; z: number };
   max: { x: number; z: number };
+  top?: number;
+  landable?: boolean;
 }
 
 /** One frame's movement intent: forward/back and strafe, each -1, 0 or 1. */
 export interface Move {
   forward: number;
   strafe: number;
+  crouch?: boolean;
+  jump?: boolean;
 }
 
 export interface Walker {
   /** Where the body is, in world space, with y the floor under the eye. */
   position(): { x: number; y: number; z: number };
-  /** The eye, 1.62 m above the floor. */
+  /** The eye after stance and jump are applied. */
   eye(): { x: number; y: number; z: number };
   yaw(): number;
   pitch(): number;
@@ -71,15 +74,22 @@ export function createWalker(options: {
   spawn: { x: number; z: number };
   /** Facing, radians, 0 = -Z. */
   yaw: number;
+  pitch?: number;
   colliders: readonly Collider[];
 }): Walker {
   const colliders = [...options.colliders];
   let x = options.spawn.x;
   let z = options.spawn.z;
   let facing = options.yaw;
-  let pitch = 0;
+  let pitch = clampPitch(options.pitch ?? 0);
   let vx = 0;
   let vz = 0;
+  let y = 0;
+  let vy = 0;
+  let grounded = true;
+  let eyeHeight = PLAYER_EYE;
+  const maxFeetY = ROOM.height - PLAYER_EYE - 0.12;
+  const platforms = colliders.filter((box) => box.landable && box.top !== undefined);
 
   /** Does a circle of PLAYER_RADIUS at (px, pz) overlap this box? */
   const overlaps = (box: Collider, px: number, pz: number): boolean => {
@@ -100,7 +110,7 @@ export function createWalker(options: {
     if (axis === 'x') x += delta;
     else z += delta;
     for (const box of colliders) {
-      if (!overlaps(box, x, z)) continue;
+      if ((box.top !== undefined && y >= box.top) || !overlaps(box, x, z)) continue;
       if (axis === 'x') {
         x = delta > 0 ? box.min.x - PLAYER_RADIUS : box.max.x + PLAYER_RADIUS;
         vx = 0;
@@ -112,8 +122,8 @@ export function createWalker(options: {
   };
 
   return {
-    position: () => ({ x, y: 0, z }),
-    eye: () => ({ x, y: PLAYER_EYE, z }),
+    position: () => ({ x, y, z }),
+    eye: () => ({ x, y: y + eyeHeight, z }),
     yaw: () => facing,
     pitch: () => pitch,
     speed: () => Math.hypot(vx, vz),
@@ -129,9 +139,14 @@ export function createWalker(options: {
       // and the clamp is asserted rather than assumed.
       const dt = clamp(dtMs, 0, MAX_STEP_MS) / 1000;
       if (dt === 0) return;
+      const stanceHeight = move.crouch ? 1.02 : PLAYER_EYE;
+      eyeHeight += clamp(stanceHeight - eyeHeight, -4.2 * dt, 4.2 * dt);
+      if (move.jump && !move.crouch && grounded) vy = 4.8;
+
       const length = Math.hypot(move.forward, move.strafe);
-      const wantedX = length === 0 ? 0 : (move.strafe / length) * WALK_SPEED;
-      const wantedZ = length === 0 ? 0 : (-move.forward / length) * WALK_SPEED;
+      const speed = move.crouch ? WALK_SPEED * 0.55 : WALK_SPEED;
+      const wantedX = length === 0 ? 0 : (move.strafe / length) * speed;
+      const wantedZ = length === 0 ? 0 : (-move.forward / length) * speed;
       // Rotate the intent into the world by the facing, so W walks where he looks.
       // The basis is the camera's: `applyTo` writes `rotation.y = facing`, so the
       // forward axis is (-sin, -cos) and the strafe axis is (cos, -sin). Getting
@@ -151,10 +166,23 @@ export function createWalker(options: {
       }
       moveAxis('x', vx * dt);
       moveAxis('z', vz * dt);
+
+      const nextY = y + vy * dt - 4.9 * dt * dt;
+      vy -= 9.8 * dt;
+      let supportY = 0;
+      if (vy <= 0) {
+        for (const box of platforms) {
+          const top = box.top ?? 0;
+          if (top <= y && overlaps(box, x, z)) supportY = Math.max(supportY, top);
+        }
+      }
+      grounded = vy <= 0 && nextY <= supportY;
+      y = clamp(nextY, supportY, maxFeetY);
+      if (grounded || y === maxFeetY) vy = 0;
     },
 
     applyTo: (camera: THREE.PerspectiveCamera, fov?: number) => {
-      camera.position.set(x, PLAYER_EYE, z);
+      camera.position.set(x, y + eyeHeight, z);
       camera.rotation.set(pitch, facing, 0, 'YXZ');
       if (fov !== undefined && camera.fov !== fov) {
         camera.fov = fov;

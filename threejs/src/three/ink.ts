@@ -143,6 +143,10 @@ export class InkPass {
 
         void main() {
           vec4 scene = texture2D(tScene, vUv);
+          if (abs(scene.a - 0.625) < 0.01) {
+            gl_FragColor = scene;
+            return;
+          }
           float sceneDepth = texture2D(tSceneDepth, vUv).x;
           // Display space, applied exactly once, here, at the end of the pass
           // chain: one tone map (ACES, the constant in this shader) and one
@@ -219,6 +223,10 @@ export class InkPass {
         void main() {
           vec4 graded = texture2D(tGrade, vUv);
           vec3 c = graded.rgb;
+          if (graded.a < 0.8) {
+            gl_FragColor = vec4(c, 1.0);
+            return;
+          }
           vec2 px = texel * thickness;
 
           float d = texture2D(tDepth, vUv).x;

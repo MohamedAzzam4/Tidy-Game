@@ -17,26 +17,44 @@ Port 3100 is deliberate: the repo root app owns 3000 with `strictPort`.
 
 ## Play
 
-- Use **WASD** to walk. **Right-click** or press **Tab** to capture the mouse
-  and look around. Hold the right button and drag if the browser declines
-  pointer lock. **Esc** returns to the free cursor and cancels a held tape.
-- Aim the center dot at a tape. The dot lights up when the tape is pickable.
-  **Left-click once** to pick it up. Tapes move to 0.75 m in front of the
-  camera, limited by the room walls. An upright tape rotates flat as it
-  leaves its shelf.
-- Aim near an open shelf slot while holding a tape. The outline pulses green
-  for a matching group and amber for a mismatch. **Left-click** to seat the
-  tape in the highlighted slot. A matching placement has a louder click.
-- Click with no highlighted slot to release the tape from where it is held.
-  It starts falling straight down and can slide, tip, or shift other tapes
-  on contact. Recorded sounds play on pickup, seating, and impacts.
+Choose **New game** in the top-left panel to replay the opening. The 512 tapes
+fall in staggered waves below the ceiling and scatter through collisions. Each
+restart starts with empty shelves and a new random layout.
 
-Use `/?camera=preset` for the game with a fixed camera and free-cursor
-diagnostic controls. Use `/?probe=1` for the separate look-development probe.
+| Control | Action |
+| --- | --- |
+| **WASD** | Move. |
+| **Right-click** or **Tab** | Capture the mouse and look around. If the browser declines pointer lock, hold the right mouse button and drag. |
+| **Esc** | Free the mouse and return any held tape. |
+| **Hold C** | Crouch and move more slowly. |
+| **Space** | Jump. Move toward a table as you jump to land on its top. Walk off to return to the floor. |
+| **Left-click** | Pick up the outlined tape. Click again to place it in a highlighted slot or drop it. |
+| **E** | Send the outlined tape to the next free space in the five-slot left-hand stack. |
+| **1–5** | Move the tape in that carry slot into position for filing, dropping, or throwing. |
+| **Q** | Throw the active tape along the crosshair. It tumbles and can hit furniture, the floor, or other tapes. |
 
-The game uses Rapier for loose tapes and plays cassette and plastic foley
-after the first click. See the [audio credits](../docs/CREDITS.md#audio) and
+Tapes are held 0.75 m in front of the camera and turn flat when taken from
+a shelf. Match the number, symbol, and color on the cassette sticker to a shelf
+label. A free slot pulses green for a match and amber for a mismatch. The two
+shelf banks have four usable levels each and 512 slots between them.
+
+The top-left panel has a **Mouse sensitivity** slider from 25% to 250%, with 100%
+as the default. It applies immediately to both pointer lock and right-drag look
+and saves in the browser. **Tape size** defaults to 150% and can be changed
+from 75% to 150%. **Apply size** restarts the room and updates shelf spacing and
+collision shapes. The **Sound mixer** has master, pickup, surface impact,
+tape-to-tape impact, and shelf placement levels. Its settings last for the
+current browser tab.
+
+Rapier handles physics for loose tapes. Recorded plastic foley responds to the
+strength of distinct impacts, including lighter contacts after the first hit.
+The ceiling blocks overhead sunlight, while the ceiling fan's lamp lights the
+room. The middle table was removed to open the floor, and the back wall has a
+decorative door. See the [audio credits](../docs/CREDITS.md#audio) and
 [performance notes](../docs/perf/README.md).
+
+Use `/?camera=preset` for the fixed-camera diagnostic controls or `/?probe=1`
+for the separate look-development probe.
 
 ## Where the truth lives
 

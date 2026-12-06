@@ -28,13 +28,27 @@ export const PLAYER_FOV = 60;
 export const BENCH_REACH_M = 1.2;
 export const PLAYER_SPAWN = { x: -0.1, z: 0.6 } as const;
 
-export const TAPE_W = 0.092;
-export const TAPE_H = 0.01575;
-export const TAPE_D = 0.06;
+const defaultTapeSize = 150;
+const requestedTapeSize = typeof window === 'undefined' ? defaultTapeSize
+  : Number(new URLSearchParams(window.location.search).get('tapeSize') || defaultTapeSize);
+const tapeSizeMin = 75;
+const tapeSizeMax = 150;
+export const TAPE_SIZE = {
+  defaultPercent: defaultTapeSize,
+  min: tapeSizeMin,
+  max: tapeSizeMax,
+  percent: Number.isFinite(requestedTapeSize)
+    ? Math.min(tapeSizeMax, Math.max(tapeSizeMin, Math.round(requestedTapeSize)))
+    : defaultTapeSize,
+};
+export const TAPE_SCALE = TAPE_SIZE.percent / 100;
+export const TAPE_W = 0.092 * TAPE_SCALE;
+export const TAPE_H = 0.01575 * TAPE_SCALE;
+export const TAPE_D = 0.06 * TAPE_SCALE;
 
 export const SLOTS_PER_ROW = 8;
 /** Thickness plus 1.75 mm: the approved 0.0135 pitch was smaller than the tape. */
-export const SLOT_PITCH = 0.0175;
+export const SLOT_PITCH = 0.0175 * TAPE_SCALE;
 export const ROW_LEN = SLOTS_PER_ROW * SLOT_PITCH;
 
 export const COLOR_COUNT = 8;
@@ -85,10 +99,10 @@ export interface CameraPreset {
   fov: number;
 }
 
-const RIGHT_LEVELS = [0.06, 0.44, 0.82, 1.2, 1.58, 1.96] as const;
-const RIGHT_WINDOWS = [-2.02, -1.6, -1.18, -0.76, -0.34, 0.08, 0.5] as const;
-const BACK_LEVELS = [0.05, 0.42, 0.79, 1.16, 1.53, 1.9] as const;
-const BACK_WINDOWS = [-2.72, -2.38, -2.04, -1.7] as const;
+const RIGHT_LEVELS = [0.82, 1.2, 1.58, 1.96] as const;
+const RIGHT_WINDOWS = [-2.02, -1.6, -1.18, -0.76, -0.34, 0.08, 0.5, 0.92] as const;
+const BACK_LEVELS = [0.79, 1.16, 1.53, 1.9] as const;
+const BACK_WINDOWS = [-2.72, -2.38, -2.04, -1.7, -1.36, -1.02, -0.68, -0.34] as const;
 
 /** Slot centres, from `tape_manager.gd` (the shelf face, not the carcass). */
 const RIGHT_SLOT_X = 3.7;
@@ -136,18 +150,13 @@ const RIGHT_BAYS = BAYS.filter((bay) => bay.wall === 'right');
 const BACK_BAYS = BAYS.filter((bay) => bay.wall === 'back');
 
 /**
- * Row hosting, faithful to `tape_manager.gd:110-116`: groups 0-23 take one
- * right-wall and one back-wall bay; groups 24-31 take two right-wall bays in
- * different windows. The two bays nobody uses are declared decor bays.
+ * Each group gets one bay on either side, with all bays above the low cabinets.
  */
 function buildRows(): { rows: Row[]; decor: Bay[] } {
   const rows: Row[] = [];
   const used = new Set<string>();
   for (let group = 0; group < GROUP_COUNT; group += 1) {
-    const picks: Bay[] =
-      group < BACK_BAYS.length
-        ? [RIGHT_BAYS[group], BACK_BAYS[group]]
-        : [RIGHT_BAYS[group], RIGHT_BAYS[group + 8]];
+    const picks = [RIGHT_BAYS[group], BACK_BAYS[group]];
     for (const bay of picks) {
       used.add(bay.id);
       rows.push({
@@ -259,8 +268,15 @@ export const STACK_LIMITS = {
   maxOffsetM: 0.008,
 } as const;
 
-/** Scatter surfaces: the desk, two side tables and three floor patches. */
+export const CENTRE_SCATTER = {
+  id: 'floor-centre', kind: 'floor',
+  centre: { x: 0.05, y: 0, z: 0.29 },
+  half: { x: 1.9, y: 0, z: 1.25 },
+} as const;
+
+/** Scatter surfaces: the desk, two side tables and the floor patches. */
 export const SURFACES = [
+  CENTRE_SCATTER,
   { id: 'desk', kind: 'desk', centre: { x: -1.7, y: 0.82, z: -1.5 }, half: { x: 1.35, y: 0, z: 0.6 } },
   { id: 'side-left', kind: 'table', centre: { x: -3.1, y: 0.74, z: 1.2 }, half: { x: 0.35, y: 0, z: 0.3 } },
   { id: 'side-right', kind: 'table', centre: { x: 1.05, y: 0.74, z: 2.3 }, half: { x: 0.35, y: 0, z: 0.3 } },

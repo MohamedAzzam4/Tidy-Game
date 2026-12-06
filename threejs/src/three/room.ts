@@ -474,7 +474,7 @@ export const PROP_IDS = [
   'plant-snake-corner',
   'plant-fiddle-bench',
   'plant-snake-wall',
-  'hanging-plant',
+  'ceiling-fan',
   'boombox',
   'wall-clock',
   'poster-cassette',
@@ -488,6 +488,8 @@ export const PROP_IDS = [
 export interface RoomOptions {
   /** Window backdrop. Falls back to a drawn sunset when absent. */
   sky?: THREE.Texture;
+  matchLabels?: boolean;
+  openRoom?: boolean;
 }
 
 export interface RoomBuild {
@@ -592,7 +594,30 @@ export function buildRoom(options: RoomOptions = {}): THREE.Group {
   baseboard('baseboard-left', [baseboardDepth, baseboardHeight, halfZ * 2], [-halfX + baseboardDepth / 2, baseY, 0]);
   baseboard('baseboard-right', [baseboardDepth, baseboardHeight, halfZ * 2], [halfX - baseboardDepth / 2, baseY, 0]);
   baseboard('baseboard-back-left', [leftWidth, baseboardHeight, baseboardDepth], [-halfX + leftWidth / 2, baseY, -halfZ + baseboardDepth / 2]);
-  baseboard('baseboard-back-right', [rightWidth, baseboardHeight, baseboardDepth], [rightEdge + rightWidth / 2, baseY, -halfZ + baseboardDepth / 2]);
+  if (options.openRoom) {
+    const x = 2.3;
+    const z = -halfZ;
+    const doorHeight = 2.14;
+    const halfDoor = 0.49;
+    const door = toonMaterial({ color: '#6d8172' });
+    const inset = toonMaterial({ color: '#586e60' });
+    const brass = toonMaterial({ color: '#bd9655' });
+    b.box('room-door', [0.9, doorHeight, 0.055], [x, doorHeight / 2 + 0.014, z + 0.035], door);
+    b.box('door-panel-upper', [0.63, 0.91, 0.015], [x, 1.55, z + 0.064], inset);
+    b.box('door-panel-lower', [0.63, 0.64, 0.015], [x, 0.49, z + 0.064], inset);
+    for (const sign of [-1, 1]) {
+      b.box('door-jamb-' + sign, [0.08, 2.24, 0.088], [x + sign * halfDoor, 1.12, z + 0.044], frameMaterial);
+    }
+    b.box('door-lintel', [1.06, 0.09, 0.088], [x, 2.195, z + 0.044], frameMaterial);
+    b.box('door-handle-plate', [0.045, 0.125, 0.019], [x + 0.34, 1.02, z + 0.072], brass);
+    b.box('door-handle', [0.11, 0.025, 0.055], [x + 0.30, 1.04, z + 0.105], brass);
+    for (const [start, end] of [[rightEdge, x - 0.53], [x + 0.53, halfX]]) {
+      baseboard('baseboard-door-' + start, [end - start, baseboardHeight, baseboardDepth],
+        [(start + end) / 2, baseY, z + baseboardDepth / 2]);
+    }
+  } else {
+    baseboard('baseboard-back-right', [rightWidth, baseboardHeight, baseboardDepth], [rightEdge + rightWidth / 2, baseY, -halfZ + baseboardDepth / 2]);
+  }
 
   // Window: backdrop, frame, mullions, sill.
   const skyMap = options.sky ?? sunsetTexture();
@@ -848,7 +873,17 @@ export function buildShelves(): { group: THREE.Group; surfaces: Map<string, THRE
 
     // Top rail and plinth.
     b.box(`shelf-${tag}-top`, [depth + 0.04, 0.07, length + 0.06], [centreX, unit.top + 0.035, centreZ], wood);
-    b.box(`shelf-${tag}-plinth`, [depth, unit.levels[0], length], [centreX, unit.levels[0] / 2, centreZ], wood);
+    const baseHeight = unit.levels[0];
+    b.box(`shelf-${tag}-plinth`, [depth, baseHeight, length], [centreX, baseHeight / 2, centreZ], back);
+    const intoRoom = -unit.facing;
+    windows.forEach((window, i) => {
+      const bayWidth = (windows[i + 1] ?? window + windows[1] - windows[0]) - window;
+      const z = window + ((SLOTS_PER_ROW - 1) * SLOT_PITCH) / 2;
+      b.box(`shelf-${tag}-cabinet-door-${i}`, [0.023, baseHeight - 0.085, bayWidth - 0.019],
+        [unit.frontX + intoRoom * 0.0115, baseHeight / 2, z], wood);
+      b.box(`shelf-${tag}-cabinet-pull-${i}`, [0.025, 0.026, 0.078],
+        [unit.frontX + intoRoom * 0.035, baseHeight - 0.14, z], back);
+    });
 
     surfaces.set(
       `shelf-${tag}-top`,
@@ -872,9 +907,12 @@ export function buildShelves(): { group: THREE.Group; surfaces: Map<string, THRE
 export const ROW_TAG = { width: 0.03, height: 0.058125, gapBeforeRow: 0.016 } as const;
 
 /** Row labels: cream chip with the group's colour and printed symbol, one per row. */
-export function buildRowLabels(atlas: THREE.Texture): THREE.InstancedMesh {
-  const geometry = new THREE.PlaneGeometry(ROW_TAG.width, ROW_TAG.height);
-  const labels = new THREE.InstancedMesh(geometry, labelMaterial(atlas), ROWS.length);
+export function buildRowLabels(atlas: THREE.Texture, matchLabels = false): THREE.InstancedMesh {
+  const width = matchLabels ? 0.24 : ROW_TAG.width;
+  const height = matchLabels ? width / 2 : ROW_TAG.height;
+  const backing = { right: unitExtent('right').backX, back: unitExtent('back').backX };
+  const geometry = new THREE.PlaneGeometry(width, height);
+  const labels = new THREE.InstancedMesh(geometry, labelMaterial(atlas, matchLabels), ROWS.length);
   labels.name = 'row-labels';
   const matrix = new THREE.Matrix4();
   const quaternion = new THREE.Quaternion();
@@ -883,7 +921,13 @@ export function buildRowLabels(atlas: THREE.Texture): THREE.InstancedMesh {
   ROWS.forEach((row: Row, index: number) => {
     const intoRoom = row.wall === 'right' ? -1 : 1;
     matrix.compose(
-      new THREE.Vector3(row.x, row.y, row.z0 - ROW_TAG.gapBeforeRow - ROW_TAG.width / 2),
+      matchLabels
+        ? new THREE.Vector3(
+            backing[row.wall] + intoRoom * 0.003,
+            row.y + (TAPE_W + height) / 2 + 0.022,
+            row.z0 + (SLOTS_PER_ROW - 1) * SLOT_PITCH / 2,
+          )
+        : new THREE.Vector3(row.x, row.y, row.z0 - ROW_TAG.gapBeforeRow - ROW_TAG.width / 2),
       quaternion.setFromEuler(new THREE.Euler(0, (intoRoom * Math.PI) / 2, 0)),
       scale,
     );
@@ -1322,7 +1366,7 @@ function pottedPlant(
 }
 
 /** The twelve props. Every one declares the surface it stands on or mounts to. */
-export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Group; props: PropRecord[] } {
+export function buildProps(surfaces: Map<string, THREE.Box3>, includeDesk = true): { group: THREE.Group; props: PropRecord[] } {
   const b = new Builder();
   const props: PropRecord[] = [];
   const record = (
@@ -1349,7 +1393,7 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   const cream = toonMaterial({ color: ROOM_COLOURS.cream });
 
   // 1. Desk lamp, back-left corner of the desk.
-  {
+  if (includeDesk) {
     const group = new THREE.Group();
     group.name = 'desk-lamp';
     const x = desk.centre.x - desk.half.x + 0.24;
@@ -1396,44 +1440,40 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     }
   }
 
-  // 4. Hanging plant from the ceiling.
+  // 4. Ceiling fan with a frosted light below the rotor.
   {
     const group = new THREE.Group();
-    group.name = 'hanging-plant';
+    group.name = 'ceiling-fan';
     const x = 0.55;
     const z = -0.35;
     group.position.set(x, ROOM.height, z);
     b.group.add(group);
-    const cordMaterial = dark;
-    for (let i = 0; i < 3; i += 1) {
-      const angle = (i / 3) * Math.PI * 2;
-      b.cylinder(
-        `hanging-plant-cord-${i}`,
-        0.004,
-        0.62,
-        [Math.cos(angle) * 0.09, -0.31, Math.sin(angle) * 0.09],
-        cordMaterial,
-        [Math.cos(angle) * 0.16, 0, Math.sin(angle) * 0.16],
-        group,
-        6,
-      );
+
+    const bronze = toonMaterial({ color: '#684835' });
+    const walnut = toonMaterial({ color: '#9b694b' });
+    const glass = new THREE.MeshBasicMaterial({ color: '#ffe9bf', toneMapped: false });
+    b.cylinder('fan-canopy', 0.11, 0.06, [0, -0.03, 0], bronze, [0, 0, 0], group);
+    b.cylinder('fan-stem', 0.026, 0.16, [0, -0.12, 0], bronze, [0, 0, 0], group);
+    b.cylinder('fan-housing', 0.14, 0.13, [0, -0.23, 0], bronze, [0, 0, 0], group);
+    b.cone('fan-lamp-glass', 0.125, 0.091, 0.062, [0, -0.326, 0], glass, [0, 0, 0], group);
+
+    const rotor = new THREE.Group();
+    rotor.name = 'ceiling-fan-rotor';
+    rotor.position.y = -0.23;
+    group.add(rotor);
+    for (let i = 0; i < 4; i += 1) {
+      const angle = i * Math.PI / 2;
+      b.box(`fan-blade-${i}`, [0.64, 0.027, 0.15],
+        [Math.cos(angle) * 0.44, 0, -Math.sin(angle) * 0.44],
+        walnut, [0, angle, 0.025], rotor);
     }
-    const potMaterial = toonMaterial({ color: ROOM_COLOURS.terracotta });
-    b.cone('hanging-plant-pot', 0.11, 0.085, 0.16, [0, -0.7, 0], potMaterial, [Math.PI, 0, 0], group);
-    const rng = new Rng(41);
-    const leafMaterial = toonMaterial({ color: ROOM_COLOURS.leaf });
-    for (let i = 0; i < 7; i += 1) {
-      const angle = rng.range(0, Math.PI * 2);
-      b.box(
-        `hanging-plant-leaf-${i}`,
-        [0.018, 0.22, 0.06],
-        [Math.cos(angle) * 0.08, -0.78 - rng.range(0, 0.1), Math.sin(angle) * 0.08],
-        leafMaterial,
-        [rng.range(-0.5, 0.5), rng.range(0, Math.PI), rng.range(-0.5, 0.5)],
-        group,
-      );
-    }
-    record('hanging-plant', 'plant', 'ceiling', 'ceiling', group, new THREE.Vector3(x, ROOM.height, z), 'three cords, pot at 2.5 m');
+
+    const lamp = new THREE.SpotLight('#ffedd3', 8.5, 7.0, 1.42, 0.5, 2);
+    lamp.name = 'ceiling-fan-light';
+    lamp.position.y = -0.39;
+    lamp.target.position.y = -1.39;
+    group.add(lamp, lamp.target);
+    record('ceiling-fan', 'fan', 'ceiling', 'ceiling', group, new THREE.Vector3(x, ROOM.height, z), 'four walnut blades and a warm lamp');
   }
 
   // 5. Boombox on the right shelf unit's top.
@@ -1504,7 +1544,7 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   }
 
   // 10-11. Two stacked books on the desk.
-  {
+  if (includeDesk) {
     const baseX = desk.centre.x + desk.half.x - 0.42;
     const baseZ = desk.centre.z - desk.half.z + 0.26;
     const bookColours = ['#8a6244', '#4f8a86'];
@@ -1538,7 +1578,7 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   }
 
   // 12. Mug on the desk.
-  {
+  if (includeDesk) {
     const x = desk.centre.x - desk.half.x + 0.45;
     const z = desk.centre.z + desk.half.z - 0.22;
     const group = new THREE.Group();
@@ -1565,7 +1605,7 @@ export function buildRoomScene(options: RoomOptions & { atlas?: THREE.Texture } 
   group.name = 'room';
 
   const shell = buildRoom(options);
-  const desk = buildDesk();
+  const desk = options.openRoom ? new THREE.Group() : buildDesk();
   const shelves = buildShelves();
   const bench = buildBench();
   const sideTables = buildSideTables();
@@ -1590,7 +1630,8 @@ export function buildRoomScene(options: RoomOptions & { atlas?: THREE.Texture } 
     ),
   );
 
-  const propsBuilt = buildProps(surfaces);
+  if (options.openRoom) surfaces.delete('desk');
+  const propsBuilt = buildProps(surfaces, !options.openRoom);
   const props = propsBuilt.props;
   const propGroup = propsBuilt.group;
   group.add(propGroup);
@@ -1598,7 +1639,7 @@ export function buildRoomScene(options: RoomOptions & { atlas?: THREE.Texture } 
   const boards = buildShelfBoards();
   group.add(boards);
 
-  const labels = options.atlas ? buildRowLabels(options.atlas) : null;
+  const labels = options.atlas ? buildRowLabels(options.atlas, options.matchLabels) : null;
   if (labels) group.add(labels);
 
   const disposables = [shell, desk, shelves.group, bench.group, propGroup];

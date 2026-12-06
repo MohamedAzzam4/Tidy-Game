@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { disposeAll, registerDisposable } from './three/dispose';
+import { randomSeed } from './game/rng';
 import { bootProbe } from './three/probe';
 import { CassettePools } from './three/cassettes';
 import { applyPreset } from './three/cameras';
@@ -106,5 +107,7 @@ if (params.has('probe')) {
 } else {
   // T2.7: the game page is the game now, not the T0.2 scaffold: the room, the
   // pools and the model boot together and a drop files into the model.
-  bootGame({ container: document.body, seed: 1, playerCamera: params.get('camera') !== 'preset' });
+  const playerCamera = params.get('camera') !== 'preset';
+  const seed = playerCamera ? randomSeed() : 1;
+  bootGame({ container: document.body, seed, playerCamera });
 }

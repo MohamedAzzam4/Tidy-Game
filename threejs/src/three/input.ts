@@ -234,7 +234,7 @@ export function reduce(state: InputState, event: InputEvent): Transition {
 
 /** Clamp a look pitch to the matrix's +-1.2 rad. */
 export function clampPitch(pitch: number): number {
-  return Math.max(-PITCH_CLAMP, Math.min(PITCH_CLAMP, pitch));
+  return Math.max(-1.565, Math.min(PITCH_CLAMP, pitch));
 }
 
 export interface InputOptions {
@@ -263,6 +263,7 @@ export function installInput(options: InputOptions): Input {
   };
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.target instanceof Element && event.target.closest('[data-game-tuning]') && event.key !== 'Escape') return;
     if (event.key === 'Tab') {
       // TAB must never move focus out of the canvas mid-drag.
       event.preventDefault();

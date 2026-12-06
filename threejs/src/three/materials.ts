@@ -125,11 +125,11 @@ export const ATLAS_ROWS = 4;
  * same layout the approved `tag_cX_sY.png` set uses. Drawn here so the build
  * needs no binary assets; the approved PNGs stay the visual reference.
  */
-export function buildAtlas(): THREE.CanvasTexture {
+export function buildAtlas(matchLabels = false): THREE.CanvasTexture {
   // Same cell ratio as the shipped atlas (option A, 160x310): a fallback with a
   // different aspect would stretch every glyph while it is on screen.
-  const cellW = 160;
-  const cellH = 310;
+  const cellW = matchLabels ? 256 : 160;
+  const cellH = matchLabels ? 128 : 310;
   const canvas = document.createElement('canvas');
   canvas.width = cellW * ATLAS_COLS;
   canvas.height = cellH * ATLAS_ROWS;
@@ -141,6 +141,21 @@ export function buildAtlas(): THREE.CanvasTexture {
       const y = row * cellH;
       ctx.fillStyle = INK.label;
       ctx.fillRect(x, y, cellW, cellH);
+      if (matchLabels) {
+        ctx.fillStyle = SHELL[GAME_COLORS[col]];
+        ctx.fillRect(x, y, 24, cellH);
+        ctx.fillStyle = INK.line;
+        ctx.save();
+        ctx.translate(x + 27, y + 13);
+        SYMBOLS[row](ctx, 102);
+        ctx.restore();
+        ctx.font = 'bold 75px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const number = String(col * ATLAS_ROWS + row + 1).padStart(2, '0');
+        ctx.fillText(number, x + 186, y + 67);
+        continue;
+      }
       // Colour chip on top, symbol below: the option A layout.
       ctx.fillStyle = SHELL[GAME_COLORS[col]];
       ctx.fillRect(x + cellW * 0.22, y + cellH * 0.11, cellW * 0.56, cellW * 0.56);
@@ -199,7 +214,7 @@ export function labelCellOffset(group: number): [number, number] {
 }
 
 /** Label material: one atlas cell per instance, offset from `aUvOffset`. */
-export function labelMaterial(atlas: THREE.Texture): THREE.ShaderMaterial {
+export function labelMaterial(atlas: THREE.Texture, preservePrint = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     vertexShader: /* glsl */ `
       attribute vec2 aUvOffset;
@@ -213,8 +228,8 @@ export function labelMaterial(atlas: THREE.Texture): THREE.ShaderMaterial {
       uniform sampler2D uAtlas;
       varying vec2 vUv;
       void main() {
-        // alpha 1 marks printed art: the grade pass keeps it in display space.
-        gl_FragColor = vec4(texture2D(uAtlas, vUv).rgb, 1.0);
+        // 0.625 identifies the matching stickers to the screen-space ink pass.
+        gl_FragColor = vec4(texture2D(uAtlas, vUv).rgb, ${preservePrint ? '0.625' : '1.0'});
       }
     `,
     uniforms: { uAtlas: { value: atlas } },
