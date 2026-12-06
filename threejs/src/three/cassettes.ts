@@ -3,8 +3,8 @@
  *
  * Segmentation by what varies (plan §5):
  *   shell  1 InstancedMesh, `instanceColor` carries the shell colour
- *   label  1 InstancedMesh sharing the body matrices, `aLabelIndex` selects a
- *          cell in the 8x4 atlas
+ *   label  1 InstancedMesh sharing the body matrices, one plane on each tape's
+ *          face carrying the label card the user picked (sticker B)
  *   defect 3 small pools (rewind ribbon, torn sticker, scuff decal)
  *   held   one regular Mesh that reads a tape's matrix
  *
@@ -28,6 +28,10 @@ import * as THREE from 'three';
 import { DEFECT_TOTAL, DEFECT_TYPES, type DefectType } from '../game/constants';
 import { TAPE_D, TAPE_H, TAPE_W } from './layout';
 import { toonMaterial } from './materials';
+
+/** The label card on the tape's face: 78 x 30.5 mm, which is the art's 2.56:1. */
+export const LABEL_W = 0.078;
+export const LABEL_H = 0.0305;
 
 export type TapePose = 'loose' | 'seated' | 'tray' | 'held' | 'repair';
 
@@ -109,14 +113,14 @@ export class CassettePools {
     this.shell.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.shell.name = 'cassette-shell';
 
-    // The label pool shares the body matrices. Until the atlas material lands it
-    // is drawn a hair inside the shell, so it exists, carries its attribute and
-    // costs its draw call without z-fighting the body.
-    const labelGeometry = geometry.clone();
-    labelGeometry.setAttribute(
-      'aLabelIndex',
-      new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1),
-    );
+    // The label pool shares the body matrices and carries the label card the
+    // user picked (sticker B, 2026-12-06): a plane on the face of the tape, its
+    // long axis along the tape's width, 0.4 mm proud of the face so it cannot
+    // z-fight the shell. The rotation and the offset are baked into the
+    // geometry, so one matrix drives the body and its label together.
+    const labelGeometry = new THREE.PlaneGeometry(LABEL_W, LABEL_H);
+    labelGeometry.rotateZ(Math.PI / 2);
+    labelGeometry.translate(0, 0, TAPE_H / 2 + 0.0004);
     this.label = new THREE.InstancedMesh(labelGeometry, new THREE.MeshBasicMaterial({ color: '#f6ecd8' }), capacity);
     this.label.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.label.name = 'cassette-label';
@@ -197,16 +201,28 @@ export class CassettePools {
   writeMatrix(instance: number, matrix: THREE.Matrix4): void {
     this.shell.setMatrixAt(instance, matrix);
     this.shell.instanceMatrix.needsUpdate = true;
+    this.label.setMatrixAt(instance, matrix);
+    this.label.instanceMatrix.needsUpdate = true;
     for (const type of DEFECT_TYPES) {
       const defectIndex = this.defectInstance.get(type)?.get(instance);
       if (defectIndex !== undefined) this.defectPools[DEFECT_TYPES.indexOf(type)].setMatrixAt(defectIndex, matrix);
     }
   }
 
-  /** Write a label matrix, for when the atlas material replaces the placeholder. */
-  writeLabelMatrix(instance: number, matrix: THREE.Matrix4): void {
-    this.label.setMatrixAt(instance, matrix);
-    this.label.instanceMatrix.needsUpdate = true;
+  /**
+   * Put the label card's art on the label pool. Until this runs the labels draw
+   * in flat cream, which is the placeholder the pool shipped with; the shell
+   * calls it once the texture is in and does not report ready before that.
+   */
+  setLabelArt(texture: THREE.Texture): void {
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const material = this.label.material as THREE.MeshBasicMaterial;
+    material.map = texture;
+    material.color.set('#ffffff');
+    material.transparent = false;
+    material.alphaTest = 0.5;
+    material.needsUpdate = true;
   }
 
   /** Shell colour for an instance (`instanceColor`). */

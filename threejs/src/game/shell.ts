@@ -114,6 +114,20 @@ export function bootGame(options: ShellOptions): Shell {
   const poster = loadPosterArt(room.group);
   const clock = loadClockArt(room.group);
 
+  // Sticker B: the label card the user picked, on every tape's face. Loaded here
+  // rather than in the pool so the pool stays buildable in node.
+  const labelArt = new Promise<void>((resolve) => {
+    new THREE.TextureLoader().load(
+      '/label_amber_band.png',
+      (texture) => {
+        pools.setLabelArt(texture);
+        resolve();
+      },
+      undefined,
+      () => resolve(),
+    );
+  });
+
   // The board: the model's truth, generated once from the seed.
   const board = generateBoard(seed);
   const model = createModel(board);
@@ -382,7 +396,7 @@ export function bootGame(options: ShellOptions): Shell {
   (window as unknown as { __booted: boolean }).__booted = true;
   // Ready once the window is the real one, so no capture or measurement lands
   // on a half-built window (LESSONS 6).
-  void Promise.all([sky, poster, clock]).then(() => {
+  void Promise.all([sky, poster, clock, labelArt]).then(() => {
     handle.ready = true;
   });
   return handle;

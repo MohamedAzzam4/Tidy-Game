@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { CassettePools, poseFor, tapeGeometry, type TapePose } from '../../src/three/cassettes';
+import { CassettePools, LABEL_H, LABEL_W, poseFor, tapeGeometry, type TapePose } from '../../src/three/cassettes';
 import { TAPE_D, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { TAPES_TOTAL } from '../../src/game/constants';
 
@@ -147,32 +147,38 @@ describe('T-INST: cassette pools', () => {
   });
 });
 
-describe('T-INST: the cassette label pool draws nothing until its art lands', () => {
-  it('every label instance is zero scale, in every state a tape can be in', () => {
+describe("T-INST: every label rides its tape's face", () => {
+  it('writes the same matrix as the body, on a card sized and placed for the face', () => {
     const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    const matrix = new THREE.Matrix4();
+    const body = new THREE.Matrix4();
+    const label = new THREE.Matrix4();
     const poses: TapePose[] = ['seated', 'loose', 'tray', 'held', 'repair'];
-    // Write bodies in every pose the game uses, then check the label pool: a
-    // body write must not quietly start drawing the label too.
     for (let i = 0; i < TAPES_TOTAL; i += 1) {
       const pose = poses[i % poses.length];
       pools.writeMatrix(i, poseFor(pose, { x: i * 0.01, y: 0.5, z: 0 }, 0));
     }
-    // Read the matrix elements, not `decompose()`: a zero-scale matrix has no
-    // inverse, and decompose is not the place to learn what a degenerate
-    // matrix says. The upper 3x3 being all zero is the property that matters -
-    // the instance collapses to nothing and draws no pixels.
-    let drawn = 0;
-    const offenders: number[] = [];
+    // The card is the body's matrix: one write moves the tape and its label
+    // together, so the label cannot drift off its own tape.
+    let mismatched = 0;
     for (let i = 0; i < pools.label.count; i += 1) {
-      pools.label.getMatrixAt(i, matrix);
-      const linear = matrix.elements.slice(0, 11).reduce((sum, value) => sum + Math.abs(value), 0);
-      if (linear > 1e-12) {
-        drawn += 1;
-        if (offenders.length < 5) offenders.push(i);
-      }
+      pools.shell.getMatrixAt(i, body);
+      pools.label.getMatrixAt(i, label);
+      if (!body.equals(label)) mismatched += 1;
     }
-    expect(offenders).toEqual([]);
-    expect(drawn).toBe(0);
+    expect(mismatched).toBe(0);
+
+    // The card's own geometry: 78 x 30.5 mm, long axis along the tape's width,
+    // 0.4 mm proud of the face along the tape's thickness axis.
+    const geometry = pools.label.geometry;
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox;
+    expect(box).not.toBeNull();
+    if (!box) return;
+    expect(box.max.x - box.min.x).toBeCloseTo(LABEL_H, 6);
+    expect(box.max.y - box.min.y).toBeCloseTo(LABEL_W, 6);
+    expect(box.max.z).toBeCloseTo(TAPE_H / 2 + 0.0004, 6);
+    expect(box.max.z - box.min.z).toBeLessThan(1e-6);
+    expect(box.max.x - box.min.x).toBeLessThan(TAPE_D);
+    expect(box.max.y - box.min.y).toBeLessThan(TAPE_W);
   });
 });
