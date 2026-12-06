@@ -14,8 +14,9 @@ Every line number below was checked against the tree at `5820350`.
 
 ## 1. The milestone, in one paragraph
 
-A tape can be damaged in one of three ways. A damaged tape cannot be filed and
-does not count. The player decides what happens to it: carry it, or leave it on
+A tape can be damaged in one of three ways. A damaged tape files and groups
+like any other tape (user, 06:15); what it does not do is earn its group's
+completion. The player decides what happens to it: carry it, or leave it on
 the floor. Repair happens only at the bench and only because the player walked
 there, and the bench works as a conveyor: tapes in from the left, one on the mat
 at a time, each finished tape placed on the right, where the repaired ones stack
@@ -32,10 +33,12 @@ let five findings through. Only the third list is new work.
 
 **2a. Ships today, with its line.**
 
-- The rule: `defectBlocksFiling` (`constants.ts:45-47`); `tapeIsSound`
-  (`model.ts:196`); `file()` returns `blocked-defect` (`model.ts:289-291`);
-  `markRepaired`, idempotent (`model.ts:333-337`); `rowState().correct` uses it
-  (`model.ts:207`). Proven by `model.spec.ts:148-172`.
+- The **old** rule, which this milestone removes: `defectBlocksFiling`
+  (`constants.ts:45-47`), `tapeIsSound` (`model.ts:196`), `file()` returning
+  `blocked-defect` (`model.ts:291`), `rowState().correct` filtering on it
+  (`model.ts:207`, `:267`), proven by `model.spec.ts:157` and `:365` and by
+  J-defect (`journey.spec.ts:224`). Section 3.11 is the whole change.
+- Kept as is: `markRepaired`, idempotent (`model.ts:333-337`).
 - The board: 56 defects, three types, seeded (`worldgen.ts:360-366`; types are
   round robin, `typeOrder[index % 3]` at `:361-365`, so 19/19/18). Swept over
   200 seeds by `worldgen.test.ts:203-216`.
@@ -392,18 +395,20 @@ accumulates (`repair_bench.gd:126-131`), the scuffs fade per stroke
 
 ### 3.8 "Repaired" has one end state
 
-`markRepaired` sets `repaired = true` and leaves `defect` set (`model.ts:333-337`);
-`test-plan.md` says completion clears the defect. Both now hold, with distinct
-meanings: **`defect` is the current state and becomes `null`; `repaired` is
-history and stays `true`.** `clearDefect(id)` is added to the model. T-REPAIRED
-asserts `defect === null && repaired === true` and that `canFile` agrees.
+`markRepaired` sets `repaired = true` and leaves `defect` set
+(`model.ts:333-337`); `test-plan.md` says completion clears the defect. Both now
+hold, with distinct meanings: **`defect` is the current state and becomes
+`null`; `repaired` is history and stays `true`.** `clearDefect(id)` is added to
+the model. T-REPAIRED asserts `defect === null && repaired === true`, that
+`tapeNeedsRepair` says false, and that the group rule now treats the tape like
+any other.
 
-On "the rule lives in one place": `game/shell.ts:236-241` re-composes
-`defect === null || repaired` locally instead of calling `tapeIsSound`. The new
-`model.canFile(id)` deletes that copy; `interaction.ts` already takes `canFile`
-as a callback and is not part of the problem. The assertion that catches drift
-is a unit test that asks the model and the view the same question for all 56
-damaged and 56 repaired tapes and requires one answer.
+**The rule lives in one place.** `game/shell.ts:236-241` re-composes the defect
+rule locally; with §3.11 there is nothing left for the local copy to say (a free
+slot and a loose tape is the whole of `canFile`), so it is deleted and
+`interaction.ts` keeps taking `canFile` as a callback. The assertion that
+catches drift is a unit test that asks the model and the view the same question
+for every damaged and every repaired tape and requires one answer.
 
 ### 3.9 Tools are objects the player holds, with one gate
 
@@ -427,6 +432,63 @@ reuses `SFX.ratchet` (`sfx.ts:51-52`, shipped at T2.6); peel, wipe, place and
 press get one short foley each; a marker stroke gets a tick; a wrong tool or
 sticker plays `SFX.invalid`; completion plays `SFX.chime`. Constants live in
 `sfx.ts` beside the existing six.
+
+### 3.11 Damaged tapes file: a change to shipped behaviour (user, 06:15)
+
+**The rule, in his words, in order:** a damaged tape is like any other tape in
+everything. The difference is that if it is placed inside a group it does not
+earn the completion of that group. He does not need to know a tape is damaged
+now, because a skill will tell him later. The tape is not prevented from being
+put inside the shelves.
+
+So **filing is not blocked**, and `blocked-defect` - which M2 ships and asserts -
+is the thing that changes. A damaged tape files and groups normally. The one
+behavioural difference is at the group, not at the tape. Detection is M4, so M3
+surfaces no indicator beyond the visible marks the look gate already covers.
+
+**What it touches.** Every line was read at `5820350`; this is the whole of it.
+
+| Where | What it is now | What changes |
+| --- | --- | --- |
+| `constants.ts:42-47` | `defectBlocksFiling(defect)` returns `defect !== null`; the comment cites OQ-3 | the name stops being true: replaced by `tapeNeedsRepair(tape)`, which is what the bench and the marks actually ask |
+| `model.ts:132` | `'blocked-defect'` is a member of `FileOutcome.reason` | removed |
+| `model.ts:196` | `tapeIsSound` = not blocked or repaired | kept, but it moves from the filing guard to the group rule (§6, pending) |
+| `model.ts:207` and `:267` | `correct` counts a tape only if its group matches **and** it is sound | whether a correctly placed damaged tape counts in `correct` is the pending decision; it is one expression in two places |
+| `model.ts:291` | `file()` returns `blocked-defect` | deleted |
+| `game/shell.ts:236-241` | `canFile` re-composes the defect rule | becomes "the slot is free and the tape is loose"; the local copy of the rule goes away |
+| `interaction.ts:189-194, 424, 486, 496` | a `blocked-defect` drop kind, with a comment and three branches | deleted - a branch that can never be produced is the dormant-API mistake (LESSONS 27) |
+
+**What breaks, and is not to be edited without a note.**
+
+- `model.spec.ts:157` and `model.spec.ts:365` both assert
+  `{ ok: false, reason: 'blocked-defect' }`. Both flip to a seat, and the second
+  also asserts what the row reports afterwards.
+- `journey.spec.ts:224` (J-defect) asserts the drop is refused by its own kind
+  rather than treated as a miss. J-defect becomes the positive journey: a
+  damaged tape seats in its own row, and the row's report is the assertion.
+- `test-plan.md:81` (T-DEFECT) and `:85` (T-PAINT) state the blocked rule and are
+  rewritten with the code, not before it.
+- `spec.md` states the blocked rule in six places: `:142` (the sorting story),
+  `:290` (US2 acceptance), `:318-320` (US4 tray acceptance), `:383-384` (FR-4),
+  `:467` (the input matrix's drop row) and `:957` (the OQ-3 answer note). They
+  are rewritten **when the completion answer lands**, in the same commit as the
+  code, because a spec that states half a rule is worse than one that still
+  states the old rule and is listed here as owed.
+- `plan.md:312` (the file-inventory row) repeats the blocked rule and is
+  rewritten with them.
+
+**New assertions, once the completion rule is known.** A damaged tape files into
+its own row and `ok` is true; `filled` rises and the tape is `shelved`; the
+board's `progress` and the row's `complete` follow whichever reading he picks; a
+misfiled damaged tape is still a silent misfile; a repaired tape behaves exactly
+like a sound one; and `resync()` leaves the seated damaged tape where it is.
+
+**Not written here:** the completion rule. §6 holds it open with the two
+readings and the exact expression each one produces.
+
+**Sequencing.** T3.1 already owns the defect rule, so the change lands in T3.1,
+but it is a change to M2's shipped behaviour and it is named as such in
+`tasks.md` rather than folded in silently.
 
 ## 4. Tasks, their files and what each ships
 
@@ -509,6 +571,27 @@ cited, not restated; new ones are marked.
   there - and the controller arrives in a later milestone, with the reach test
   unchanged because it goes through `playerPosition()`.
 
+**The completion rule (asked 06:15, answer pending, not guessed).** His rule is
+that a damaged tape in a group does not earn that group's completion. Two
+readings fit his words, and the plan does not pick:
+
+- **(i) The row never completes while it holds a damaged tape.**
+  `complete = filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW && every
+  seated tape is sound`. The damaged tape still counts in `correct` (it is
+  correctly placed), so progress moves; the ripple, the sound and the milestone
+  do not fire. Expression: one extra conjunct at `model.ts:217`.
+- **(ii) The row completes but the damaged tape does not count.**
+  `complete = filled === SLOTS_PER_ROW && every seated tape's group matches`,
+  while `correct` keeps excluding the damaged tape, so the row's tally reads 7/8
+  and progress stays one short. Expression: `correct` unchanged at `:207` and
+  `:267`, and `complete` at `:217` replaces the `correct === SLOTS_PER_ROW` term
+  with the group test.
+
+They differ in two visible places: whether the row ripple and its sound fire,
+and whether the HUD's correct count includes a damaged tape. Nothing else in M3
+depends on which - the bench, the conveyor, the tools and the way back are
+identical. The answer changes one predicate and two assertions.
+
 **Two things checked in the spec rather than asked again:**
 
 - **O1 - "the inventory" is the M4 carry tray.** `spec.md:296-299` is US4: "a
@@ -544,8 +627,9 @@ T-STICKER, T-PAINT, T-REPAIRED); this milestone adds no parallel set. What is
 **new** and not covered there:
 
 - mark presence per type, and the 55 px look floor per mark;
-- the `blocked-defect` bounce seen through the page, and `resync()` not moving a
-  mat tape;
+- a damaged tape filing into its own row through the page, and the row's report
+  after it, per whichever completion reading is chosen (§6); `resync()` not
+  moving a mat tape;
 - the six entry-condition rows of §3.2;
 - the conveyor: one tape on the mat at a time, a finished tape at
   `REPAIR_OUT`, the second finished tape resting on the first, and the stack
@@ -622,6 +706,7 @@ constant if an exact mix is wanted later.
 | 23 | §4: chain broken; T3.4 and T3.5 in either order |
 | 24 | §3.7: functions, not an interface; no `dtMs` |
 | 25 | §8: departures table with authorities; the celebration cut to one line in §6 |
+| R1 | **Rule change, 06:15:** a damaged tape files like any other and does not earn its group's completion. Sized in §3.11 - 7 code sites, 2 unit assertions, J-defect, 2 test-plan rows, 6 spec passages, 1 plan row - and the completion predicate is held open in §6 with both readings. |
 | Q4 | **Blocker found while applying the 25, answered 06:10:** no player controller existed; the user chose to build it properly. T3.1b is unconditional, with the four §8.1 constants plus the three it did not carry, and collision and feel as the deliverable. |
 | Q2 | Answered 06:09 as sequential: left-in queue, one at a time, finished tapes accumulate right. Section 3.3 rewritten as the conveyor. |
 | Q3 | Answered 06:09 as none of the three offered options: onto the bench, on the right, stacked. Section 3.5 rewritten; the return spot is no longer a destination. |

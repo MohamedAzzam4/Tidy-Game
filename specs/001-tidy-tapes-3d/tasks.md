@@ -376,15 +376,28 @@ allowlist; it does not restate the design.
   `threejs/tests/unit/cassettes.spec.ts`,
   `threejs/tests/e2e/defects.spec.ts`.
 - **Depends**: T2.3, T2.1.
-- **Work**: the three defect pools and `setDefect` already ship
+- **Work**: two parts, and the second is a change to shipped M2 behaviour, not
+  a new feature.
+  (a) The look: the three defect pools and `setDefect` already ship
   (`cassettes.ts:95,128-139,279-299`) and `drawCalls` stays 5; what does not
-  exist is the look. Replace the placeholder mark with the three approved marks
+  exist is the mark. Replace the placeholder with the three approved marks
   (ribbon spiral, torn sticker, scuff streaks) drawn on the tape face, add the
   pools to the ink mask scene, call `setDefect` from the generated board, and
-  add `defectMarks()` so a page test can see a mark. The filing rule itself
-  already ships (`constants.ts:45-47`, `model.ts:196,289-291`).
-- **Verify**: T-DEFECT, plus the look gate: a frame at the repair transform and
-  at 0.9 m beside `docs/references/godot-look/rep_defects.png`, each mark at or
+  add `defectMarks()` so a page test can see a mark.
+  (b) **Filing is no longer blocked** (user, 06:15): a damaged tape files and
+  groups like any other, and what it does not do is earn its group's
+  completion. That removes `blocked-defect` and touches seven code sites,
+  breaks two unit assertions and J-defect, and rewrites two `test-plan.md` rows
+  and six `spec.md` passages - all enumerated in `plan-m3.md` section 3.11. The
+  completion predicate itself is **not written until the user answers** whether
+  a row holding a damaged tape never completes or completes without counting it
+  (`plan-m3.md` section 6); the spec and test-plan passages are rewritten in the
+  same commit as the code, not before.
+- **Verify**: T-DEFECT rewritten for the new rule - a damaged tape of each of
+  the three types seats in its own row and `ok` is true, a misfiled damaged tape
+  is still a silent misfile, and the row's `complete` and `progress` follow the
+  chosen reading; plus the look gate: a frame at the repair transform and at
+  0.9 m beside `docs/references/godot-look/rep_defects.png`, each mark at or
   above the 55 px floor (`layout.ts:210-215`); a `05_macro` ink diff against a
   tape-only frame at a threshold stated before the change. Board-level
   reachability (finding 20): how many of the 56 defects are hover-reachable on
