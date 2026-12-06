@@ -183,8 +183,13 @@ export interface InteractionOptions {
    * occupancy).
    */
   onRestore?: (id: number, row: number, slot: number) => boolean;
-  /** A drag became live, so the input layer can enter `drag` mode. */
-  onDragStart?: (id: number) => void;
+  /**
+   * A drag became live, so the input layer can enter `drag` mode. `from` says
+   * whether he picked the tape up in the room or dragged it out of the tray,
+   * which is what the act log's hand-filed and one-trip counters turn on
+   * (`game/achievements.ts`, R7).
+   */
+  onDragStart?: (id: number, from: 'world' | 'tray') => void;
   /** The drag is over as an input gesture: dropped, cancelled, or settled. */
   onDragEnd?: () => void;
   /** T2.5: the tray changed, so the HUD can paint it. */
@@ -544,7 +549,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.distance = grab.distance;
     drag.drop = null;
     drag.pose = base.elements.slice();
-    options.onDragStart?.(id);
+    options.onDragStart?.(id, 'tray');
     return true;
   };
 
@@ -846,7 +851,7 @@ export function installInteraction(options: InteractionOptions): Interaction {
     drag.distance = grab.distance;
     drag.drop = null;
     drag.pose = base.elements.slice();
-    options.onDragStart?.(id);
+    options.onDragStart?.(id, 'world');
     return true;
   };
 

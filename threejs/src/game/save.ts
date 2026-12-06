@@ -1,6 +1,7 @@
 import { TAPES_TOTAL, type DefectType } from './constants';
 import { GROUP_COUNT, ROWS, SLOTS_PER_ROW, STACK_LIMITS, SURFACES } from '../three/layout';
 import { CABINET_BLOCKS } from './model';
+import { isAchievementId } from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
 
 /**
@@ -286,11 +287,28 @@ const validateRecord = (record: unknown, problems: string[]): void => {
   if (!Array.isArray(record.achievements)) {
     problems.push('record.achievements is not a list');
   } else {
+    const seen = new Set<string>();
     for (const entry of record.achievements) {
       if (!isPlainObject(entry) || typeof entry.id !== 'string' || !isFiniteNumber(entry.at)) {
         problems.push('record.achievements holds a malformed entry');
         break;
       }
+      // An id the catalogue does not have is a file this build cannot draw: the
+      // collection would show a row with no name, and re-earning it would be
+      // impossible. Rejecting is the only honest answer (§8).
+      if (!isAchievementId(entry.id)) {
+        problems.push(`record.achievements holds unknown achievement ${entry.id}`);
+        break;
+      }
+      if (!isFiniteNumber(entry.correct) || !isFiniteNumber(entry.playSeconds)) {
+        problems.push(`achievement ${entry.id} has no moment`);
+        break;
+      }
+      if (seen.has(entry.id)) {
+        problems.push(`achievement ${entry.id} appears twice`);
+        break;
+      }
+      seen.add(entry.id);
     }
   }
   if (!isPlainObject(record.notebook) || !isFiniteNumber(record.notebook.lastOpenedAt)) {

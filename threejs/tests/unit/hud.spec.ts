@@ -96,7 +96,56 @@ describe('the milestone banner (R10, the class half)', () => {
     vi.advanceTimersByTime(101);
     expect(hud.milestoneText()).toBeNull();
     expect(hud.milestoneClass()).toBeNull();
-    expect(hud.root().querySelector('.banner')?.textContent).toBe('row complete');
+    expect(hud.root().querySelector('.banner-name')?.textContent).toBe('row complete');
+  });
+});
+
+describe('the banner names the achievement (R10) and still says the kind (R11)', () => {
+  it('puts the name on the first line and the act on the second, keeping the kind class', () => {
+    const { hud } = mount();
+    hud.milestone('row', { name: 'By Hand', line: 'finished a row with all eight tapes carried in his hand' });
+    expect(hud.milestoneText()).toBe('By Hand');
+    expect(hud.bannerLine()).toBe('finished a row with all eight tapes carried in his hand');
+    expect(hud.milestoneClass()).toBe('banner banner-row');
+    expect(hud.root().querySelector('.banner-name')?.textContent).toBe('By Hand');
+    expect(hud.root().querySelector('.banner-line')?.textContent).toContain('all eight tapes');
+  });
+
+  it('keeps the kind text on line one and the act on line two when no entry fired', () => {
+    const { hud } = mount();
+    hud.milestone('cabinet');
+    expect(hud.milestoneText()).toBe('cabinet complete');
+    expect(hud.bannerLine()).toBe('a cabinet block is tidy');
+    expect(hud.milestoneClass()).toBe('banner banner-cabinet');
+  });
+
+  it('shows an achievement that arrived with no milestone, under its own class', () => {
+    const { hud } = mount();
+    hud.achievement({
+      name: 'Three to Fix',
+      line: 'had three damaged tapes in the tray at once, on their way to the bench',
+    });
+    expect(hud.milestoneText()).toBe('Three to Fix');
+    expect(hud.bannerLine()).toContain('three damaged tapes');
+    expect(hud.milestoneClass()).toBe('banner banner-achievement');
+  });
+
+  it('never leaves the first line empty for any kind', () => {
+    const { hud } = mount();
+    for (const kind of ['row', 'combo', 'cabinet', 'job'] as const) {
+      hud.milestone(kind);
+      expect(hud.milestoneText()).toBeTruthy();
+      expect(hud.bannerLine()).toBeTruthy();
+    }
+  });
+
+  it('clears both lines when the banner goes', () => {
+    vi.useFakeTimers();
+    const { hud } = mount({ bannerMs: 100 });
+    hud.milestone('job', { name: 'Full House', line: 'finished the whole board' });
+    vi.advanceTimersByTime(101);
+    expect(hud.milestoneText()).toBeNull();
+    expect(hud.bannerLine()).toBeNull();
   });
 });
 

@@ -28,7 +28,7 @@ import {
   slotWorld,
   type Box,
 } from '../three/layout';
-import { BENCH_FOV, MAX_STEP_MS, REACH_HYSTERESIS_M, ZOOM_MS } from './constants';
+import { BENCH_FOV, MAX_STEP_MS, REACH_HYSTERESIS_M, ZOOM_MS, tapeNeedsRepair } from './constants';
 import {
   CABINET_RIPPLE,
   GROUP_FLASH,
@@ -43,6 +43,13 @@ import {
 import { createAchievementQueue, createSfx, type AchievementTier } from '../audio/sfx';
 import { installGameTuning, installLeftHand } from '../three/game-tuning';
 import { Rng } from './rng';
+import {
+  collectAchievements,
+  createActLog,
+  evaluateAchievements,
+  type AchievementEntry,
+  type AchievementInput,
+} from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
 import { TAPE_SIZE } from '../three/layout';
 import {
@@ -213,6 +220,29 @@ export function bootGame(options: ShellOptions): Shell {
   const model = createModel(board);
 
   /**
+   * T4.4: the generated board's stacks, captured before anything moves. A
+   * filing clears the filed tape's `supportId` (`model.ts:306`), so the chains
+   * cannot be read afterwards; the generator reproduces them from the seed on
+   * every load, which is what makes the capture stable across a reload. This is
+   * the question One Stack asks: eight tapes that were lying on each other when
+   * he started.
+   */
+  const stackRoots = new Map<number, number>();
+  for (const tape of board.tapes) {
+    let root = tape.id;
+    let cursor = tape;
+    const walked = new Set<number>([tape.id]);
+    while (cursor.supportId !== null) {
+      const next = board.tapes[cursor.supportId];
+      if (!next || walked.has(next.id)) break;
+      walked.add(next.id);
+      root = next.id;
+      cursor = next;
+    }
+    if (root !== tape.id) stackRoots.set(tape.id, root);
+  }
+
+  /**
    * T4.1a: resume a saved run before anything reads the board. The model owns
    * the seated tapes; a loose tape's pose is carried on the board's own fields,
    * which is what the physics seeding below reads. A tape saved mid-repair
@@ -376,6 +406,83 @@ export function bootGame(options: ShellOptions): Shell {
     if (legacyCleared || !legacyStorages || !legacy) return;
     removeLegacySettings(legacyStorages, legacy.keys);
     legacyCleared = true;
+  };
+
+  // --- The achievements (T4.4) ----------------------------------------------
+  //
+  // R9's triggers are the three seams below and nothing else: every successful
+  // filing, every unfile, every tray change. Load is not one of them — a
+  // restore re-reads `record.achievements` and evaluates nothing, so a resumed
+  // room plays no tier and shows no banner for what he already did. That is
+  // what `achievementsLive` is for: the interaction announces an empty tray
+  // while it is being installed, and that announcement is not an act.
+  const actLog = createActLog(options.save?.run.acts ?? emptyActs(), {
+    stackRoot: (id) => stackRoots.get(id) ?? null,
+  });
+
+  /**
+   * The tapes seated in a row right now. A row's label fixes the group, not the
+   * eight tapes — any eight of that group's sixteen can fill it — so which ones
+   * he used has to be read at the moment it completes.
+   */
+  const rowOccupants = (row: number): number[] => {
+    const seated: number[] = [];
+    for (const tape of board.tapes) {
+      const view = model.tape(tape.id);
+      if (view && view.state === 'shelved' && view.row === row) seated.push(tape.id);
+    }
+    return seated;
+  };
+  let achievementsLive = false;
+  /** Where each live drag started, for the hand/tray counters and the carry. */
+  const pickedUpAt = new Map<number, { x: number; z: number }>();
+  const provenance = new Map<number, 'hand' | 'tray'>();
+  /** A tray load is one trip: the counter turns over when an empty tray fills. */
+  let trayLoad = 0;
+  let trayWasEmpty = true;
+
+  /** The whole input contract, read fresh at each seam (plan §7). */
+  const achievementInput = (): AchievementInput => {
+    const tray = interaction.trayState();
+    let damaged = 0;
+    for (const id of tray.slots) {
+      if (id === null) continue;
+      const tape = board.tapes[id];
+      if (tape && tapeNeedsRepair(tape)) damaged += 1;
+    }
+    let onFloor = 0;
+    for (const tape of board.tapes) {
+      const view = model.tape(tape.id);
+      if (!view || view.state === 'shelved') continue;
+      if (tape.surfaceId !== null && tape.surfaceId.startsWith('floor')) onFloor += 1;
+    }
+    const progress = model.progress();
+    return {
+      progress: { filed: progress.filed },
+      milestones: { jobComplete: model.milestones().jobComplete },
+      loose: { onFloor },
+      tray: { damaged, capacity },
+      acts: actLog.acts(),
+    };
+  };
+
+  /**
+   * Evaluate, record what was earned, and hand the new entries back so the
+   * banner can name them. Set membership is the whole dedupe: an entry already
+   * in the record is never returned again, however often the act repeats.
+   */
+  const earnNow = (): AchievementEntry[] => {
+    if (!achievementsLive) return [];
+    const earned = new Set(record.achievements.map((entry) => entry.id));
+    const fired = evaluateAchievements(achievementInput(), earned);
+    if (fired.length === 0) return fired;
+    record.achievements = collectAchievements(record.achievements, fired, {
+      at: Date.now(),
+      correct: model.progress().correct,
+      playSeconds,
+    });
+    markDirty();
+    return fired;
   };
 
   const snapshot = (): SaveFile => {
@@ -828,7 +935,16 @@ export function bootGame(options: ShellOptions): Shell {
     onUnfile: (id) => {
       // Spine-pull: the tape is loose the moment it is in the air, so the row
       // it came from can be refilled while it is held.
+      const before = model.tape(id);
       model.unfile(id);
+      // T4.4/R9(b): the unfile seam. Second Thoughts lives here and nowhere
+      // else — a tape pulled out of a row whose label did not match is a
+      // misfile he noticed.
+      actLog.unfile({
+        tapeId: id,
+        wasMisfiled: before !== null && before.state === 'shelved' && !before.correct,
+      });
+      for (const entry of earnNow()) hud.achievement(entry);
       markDirty();
     },
     onRestore: (id, row, slot) => {
@@ -842,10 +958,33 @@ export function bootGame(options: ShellOptions): Shell {
     },
     onFile: (id, row, slot) => {
       const outcome = model.file(id, row, slot);
+      let fired: AchievementEntry[] = [];
       if (outcome.ok) {
         loosePoses.delete(id);
         syncInstance(id);
         registerShelvedTape(id);
+        // T4.4/R9(a): every successful filing is a trigger, whether or not it
+        // completed anything; a milestone is a subset of this path. The carry is
+        // measured from where he stood when he picked the tape up to where he
+        // stands as it goes in, which is the distance he actually carried it.
+        const pickup = pickedUpAt.get(id);
+        const from = provenance.get(id) ?? 'hand';
+        pickedUpAt.delete(id);
+        provenance.delete(id);
+        const here = walker.position();
+        const rowComplete = model.rowState(row).complete;
+        actLog.file({
+          tapeId: id,
+          row,
+          slot,
+          correct: !outcome.misfile,
+          rowComplete,
+          rowTapes: rowComplete ? rowOccupants(row) : undefined,
+          from,
+          trayLoad: from === 'tray' ? trayLoad : null,
+          carryM: pickup ? Math.hypot(here.x - pickup.x, here.z - pickup.z) : 0,
+        });
+        fired = earnNow();
         markDirty();
       }
       // T2.6: the model decides that a milestone happened; the page only says
@@ -853,17 +992,33 @@ export function bootGame(options: ShellOptions): Shell {
       // records each one once (model.ts `recordMilestones`), so a row cannot
       // chime twice however often it is broken and rebuilt.
       const skip = playerControls ? id : null;
+      const named = new Set<string>();
       for (const kind of outcome.milestones) {
-        hud.milestone(kind);
+        // R10: an achievement that arrived with this milestone puts its name on
+        // the banner's first line and keeps the kind's class.
+        const entry = fired.find((candidate) => candidate.kinds?.includes(kind));
+        if (entry) named.add(entry.id);
+        hud.milestone(kind, entry ? { name: entry.name, line: entry.line } : undefined);
         achievements.push(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : kind === 'job' ? 'job' : 'cabinet');
         if (reducedMotion() || kind === 'job') continue;
         startRipple(kind, row, performance.now(), skip);
+      }
+      // R11's other half: an entry with no milestone of its own still gets a
+      // banner, with its own class and its own two lines.
+      for (const entry of fired) {
+        if (named.has(entry.id)) continue;
+        hud.achievement(entry);
       }
       return outcome.ok;
     },
     onTrayChange: (state) => {
       if (leftHand) leftHand.update(state);
       else hud.tray(state, (id) => String(id));
+      // T4.4/R9(c): the tray is the third trigger, and Three to Fix lives here.
+      const filled = state.slots.filter((id) => id !== null).length;
+      if (filled > 0 && trayWasEmpty) trayLoad += 1;
+      trayWasEmpty = filled === 0;
+      for (const entry of earnNow()) hud.achievement(entry);
       markDirty();
     },
     onTrayEnter: (id) => {
@@ -875,10 +1030,15 @@ export function bootGame(options: ShellOptions): Shell {
     onTrayHint: (text) => hud.hint(leftHand && text === 'tray full' ? 'Left hand full' : text),
     trayCanFile: canFile,
     trayCanEnter: (id) => model.tape(id) !== null,
-    onDragStart: (id) => {
+    onDragStart: (id, from) => {
       tapePhysics?.take(id);
       if (playerControls) sfx.play('tape-pickup', 0.75);
       input.send({ type: 'click', onTape: true });
+      // T4.4: which way this tape came in, and where he was standing when he
+      // picked it up. Both are consumed by the filing.
+      provenance.set(id, from === 'tray' ? 'tray' : 'hand');
+      const at = walker.position();
+      pickedUpAt.set(id, { x: at.x, z: at.z });
     },
     onDragEnd: () => input.send({ type: 'release', target: 'none' }),
   });
@@ -998,7 +1158,7 @@ export function bootGame(options: ShellOptions): Shell {
   };
   window.addEventListener('resize', onResize);
 
-  const physicsReady = playerControls ? import('../three/tape-physics')
+  const physicsReady = (playerControls ? import('../three/tape-physics')
     .then(({ createTapePhysics }) => createTapePhysics(physicsBoxes, { x: TAPE_D, y: TAPE_W, z: TAPE_H }))
     .then((physics) => {
       if (gameDisposed) {
@@ -1015,7 +1175,13 @@ export function bootGame(options: ShellOptions): Shell {
     .catch((error: unknown) => {
       for (const tape of board.tapes) syncInstance(tape.id);
       console.warn('Could not start tape physics.', error);
-    }) : Promise.resolve();
+    }) : Promise.resolve())
+    .then(() => {
+      // R9(d): a seam counts as an act only once the room is the room he left.
+      // The tray restored above is a restore, not a tray change, so nothing it
+      // announced may earn anything.
+      achievementsLive = true;
+    });
 
   const onPhysicsPose = (id: number, matrix: THREE.Matrix4): void => {
     recordLoosePose(id, matrix, null);

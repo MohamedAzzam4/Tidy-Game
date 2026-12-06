@@ -28,16 +28,36 @@ export interface Hud {
   /**
    * Show a milestone banner. Each kind carries its own class, so a test can
    * tell a row from a combo from a cabinet from the job without reading colour.
+   *
+   * `entry` is the achievement this milestone came with, when there is one:
+   * its name becomes the first line and its act the second (R10). Without one,
+   * the kind text keeps the first line and the kind's own act the second (R11),
+   * so the name line is never empty.
    */
-  milestone(kind: MilestoneKind): void;
-  /** What the banner says right now, or null when none is up. */
+  milestone(kind: MilestoneKind, entry?: BannerEntry): void;
+  /**
+   * Show a banner for an achievement that arrived with no milestone: Second
+   * Thoughts comes from an unfile and Three to Fix from the tray, and neither
+   * completes a row. The class is `banner-achievement`; the two lines are the
+   * entry's.
+   */
+  achievement(entry: BannerEntry): void;
+  /** The banner's first line right now, or null when none is up. */
   milestoneText(): string | null;
+  /** The banner's second line right now, or null when none is up. */
+  bannerLine(): string | null;
   /** The banner's class right now, or null. Distinct per kind. */
   milestoneClass(): string | null;
   /** The element a header drag starts from. */
   header(): HTMLElement;
   root(): HTMLElement;
   dispose(): void;
+}
+
+/** What a banner shows: the name on line one, the act on line two. */
+export interface BannerEntry {
+  name: string;
+  line: string;
 }
 
 export interface HudOptions {
@@ -75,6 +95,12 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
   const bannerEl = document.createElement('div');
   bannerEl.className = 'banner';
   bannerEl.style.cssText = 'margin-top:8px;text-align:center;min-height:18px;font-weight:600;opacity:0;transition:opacity 140ms linear;';
+  const bannerNameEl = document.createElement('div');
+  bannerNameEl.className = 'banner-name';
+  const bannerLineEl = document.createElement('div');
+  bannerLineEl.className = 'banner-line';
+  bannerLineEl.style.cssText = 'font-weight:400;opacity:0.85;';
+  bannerEl.append(bannerNameEl, bannerLineEl);
   root.append(bannerEl);
 
   const hintEl = document.createElement('div');
@@ -107,9 +133,40 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
     job: 'job complete',
   };
 
+  /**
+   * R11's second line for a milestone with no catalogue entry: the act, in the
+   * room's own words. The catalogue's entries carry their own line, so this is
+   * only ever the fallback.
+   */
+  const KIND_ACT: Record<MilestoneKind, string> = {
+    row: 'a row is tidy',
+    combo: 'a colour group is tidy',
+    cabinet: 'a cabinet block is tidy',
+    job: 'the whole board is tidy',
+  };
+
   let bannerTimer: number | null = null;
-  let bannerText: string | null = null;
+  let bannerName: string | null = null;
+  let bannerSecond: string | null = null;
   let bannerClass: string | null = null;
+
+  const showBanner = (className: string, name: string, line: string): void => {
+    if (bannerTimer !== null) clearTimeout(bannerTimer);
+    bannerName = name;
+    bannerSecond = line;
+    bannerClass = className;
+    bannerEl.className = className;
+    bannerNameEl.textContent = name;
+    bannerLineEl.textContent = line;
+    bannerEl.style.opacity = '1';
+    bannerTimer = window.setTimeout(() => {
+      bannerEl.style.opacity = '0';
+      bannerName = null;
+      bannerSecond = null;
+      bannerClass = null;
+      bannerTimer = null;
+    }, bannerMs);
+  };
 
   return {
     tray: (state, label) => {
@@ -135,21 +192,18 @@ export function installHud(container: HTMLElement, options: HudOptions = {}): Hu
       noticeEl.textContent = value ?? '';
     },
     noticeText: () => (noticeEl.textContent === '' ? null : noticeEl.textContent),
-    milestone: (kind) => {
-      if (bannerTimer !== null) clearTimeout(bannerTimer);
-      bannerText = MILESTONE_TEXT[kind];
-      bannerClass = `banner banner-${kind}`;
-      bannerEl.className = bannerClass;
-      bannerEl.textContent = bannerText;
-      bannerEl.style.opacity = '1';
-      bannerTimer = window.setTimeout(() => {
-        bannerEl.style.opacity = '0';
-        bannerText = null;
-        bannerClass = null;
-        bannerTimer = null;
-      }, bannerMs);
+    milestone: (kind, entry) => {
+      showBanner(
+        `banner banner-${kind}`,
+        entry?.name ?? MILESTONE_TEXT[kind],
+        entry?.line ?? KIND_ACT[kind],
+      );
     },
-    milestoneText: () => bannerText,
+    achievement: (entry) => {
+      showBanner('banner banner-achievement', entry.name, entry.line);
+    },
+    milestoneText: () => bannerName,
+    bannerLine: () => bannerSecond,
     milestoneClass: () => bannerClass,
     header: () => headerEl,
     root: () => root,

@@ -430,3 +430,42 @@ describe('the settings the pre-save build left behind (T4.2a)', () => {
     expect(store.local.getItem(LEGACY_SENSITIVITY_KEY)).toBe('120');
   });
 });
+
+describe('the collection in the record (T4.4)', () => {
+  const earned = { id: 'full-house', at: 1700000000000, correct: 512, playSeconds: 3600 };
+
+  it('round-trips an earned list with the moment each entry was earned', () => {
+    const save = makeSave();
+    save.record.achievements = [earned];
+    expect(problemsFor(save)).toEqual([]);
+    const storage = fakeStorage();
+    writeSaveTo(storage, save);
+    const parsed = parseSave(storage.getItem(SAVE_KEY), CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.save.record.achievements).toEqual([earned]);
+  });
+
+  it('rejects an achievement this build does not have', () => {
+    const save = makeSave();
+    save.record.achievements = [{ id: 'desk-again', at: 1, correct: 0, playSeconds: 0 }];
+    expect(problemsFor(save)).toContain('record.achievements holds unknown achievement desk-again');
+  });
+
+  it('rejects an entry with no moment, and the same entry twice', () => {
+    const noMoment = makeSave();
+    noMoment.record.achievements = [{ id: 'by-hand', at: 1 } as never];
+    expect(problemsFor(noMoment).join(' ')).toContain('has no moment');
+
+    const twice = makeSave();
+    twice.record.achievements = [earned, { ...earned, at: 2 }];
+    expect(problemsFor(twice)).toContain('achievement full-house appears twice');
+  });
+
+  it('survives "New game": the run goes and the collection stays', () => {
+    const save = makeSave();
+    save.record.achievements = [earned];
+    const cleared = recordOnly(save);
+    expect(cleared.record.achievements).toEqual([earned]);
+    expect(cleared.run.tapes).toEqual([]);
+  });
+});
