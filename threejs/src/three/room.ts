@@ -1277,6 +1277,15 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   const deskTop = desk.centre.y;
   const woodMaterial = toonMaterial({ color: ROOM_COLOURS.wood });
   const metal = toonMaterial({ color: ROOM_COLOURS.metal });
+  const lampShade = new THREE.MeshBasicMaterial({ color: '#b25449' });
+  const lampGlow = new THREE.MeshBasicMaterial({ color: '#f6e2ae' });
+  const lampPool = new THREE.MeshBasicMaterial({
+    map: lightPoolTexture(),
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
   const dark = toonMaterial({ color: ROOM_COLOURS.dark });
   const cream = toonMaterial({ color: ROOM_COLOURS.cream });
 
@@ -1290,8 +1299,14 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     b.group.add(group);
     b.cylinder('desk-lamp-base', 0.085, 0.022, [0, 0.011, 0], dark, [0, 0, 0], group);
     b.cylinder('desk-lamp-stem', 0.012, 0.34, [0, 0.19, 0], dark, [0, 0, 0], group, 12);
-    b.cone('desk-lamp-shade', 0.055, 0.13, 0.11, [0.045, 0.37, 0], metal, [0, 0, -0.35], group);
-    b.plane('desk-lamp-bulb', [0.09, 0.09], [0.045, 0.335, 0], cream, [-Math.PI / 2, 0, 0], group);
+    // The shade is lit, not shaded (user's pick, lamp A, 2026-12-06): a flat
+    // terracotta that takes no toon banding reads as a lamp that is on, from
+    // every preset, where a wrapped front-drawn shade would change its line
+    // weight with the viewing angle. The light itself is drawn as a pool on the
+    // desk below, which is the part of the art the pick was made for.
+    b.cone('desk-lamp-shade', 0.055, 0.13, 0.11, [0.045, 0.37, 0], lampShade, [0, 0, -0.35], group);
+    b.plane('desk-lamp-bulb', [0.09, 0.09], [0.045, 0.335, 0], lampGlow, [-Math.PI / 2, 0, 0], group);
+    b.plane('desk-lamp-pool', [0.80, 0.80], [0.10, 0.0015, 0.02], lampPool, [-Math.PI / 2, 0, 0], group);
     record('desk-lamp', 'lamp', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'metal shade, dark stem, 0.37 m tall');
   }
 
@@ -1389,10 +1404,13 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     group.position.set(x, y, z);
     b.group.add(group);
     b.cylinder('wall-clock-body', 0.17, 0.05, [0, 0, 0], woodMaterial, [Math.PI / 2, 0, 0], group);
-    b.cylinder('wall-clock-face', 0.145, 0.006, [0, 0, 0.028], cream, [Math.PI / 2, 0, 0], group);
-    b.box('wall-clock-hand-hour', [0.012, 0.06, 0.004], [0, 0.026, 0.034], dark, [0, 0, 0], group);
-    b.box('wall-clock-hand-minute', [0.008, 0.09, 0.004], [0.034, 0.006, 0.034], dark, [0, 0, Math.PI / 2], group);
-    record('wall-clock', 'clock', 'wall-back', 'wall-back', group, new THREE.Vector3(x, y, -ROOM.halfZ), '0.34 m dial, cream face');
+    // The dial is drawn art (user's pick, clock B, 2026-12-06): cream face,
+    // 12/3/6/9 and the hands are all in the picture, so the build draws no hands
+    // of its own. The plane is the art's full square with transparent corners,
+    // which is what keeps the round dial on the round body.
+    b.cylinder('wall-clock-face', 0.145, 0.006, [0, 0, 0.026], cream, [Math.PI / 2, 0, 0], group);
+    b.plane('wall-clock-dial', [0.34, 0.34], [0, 0, 0.032], cream, [0, 0, 0], group);
+    record('wall-clock', 'clock', 'wall-back', 'wall-back', group, new THREE.Vector3(x, y, -ROOM.halfZ), '0.34 m dial, drawn numerals');
   }
 
   // 7. One poster: the cassette art on the back wall, left of the window. The two
@@ -1552,6 +1570,59 @@ export function rowChannels(): { row: Row; box: THREE.Box3 }[] {
         new THREE.Vector3(channel.max.x, channel.max.y, channel.max.z),
       ),
     };
+  });
+}
+
+/**
+ * The lamp's pool of light, drawn once: a warm radial falloff, strongest under
+ * the shade and gone by the rim. Procedural rather than a file so the pool can
+ * be resized with one constant and never ships as a second copy of the art.
+ */
+function lightPoolTexture(): THREE.DataTexture {
+  // A DataTexture, not a canvas: the room also builds in node, where there is no
+  // document, and the unit tests build the whole room.
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (x + 0.5) / size - 0.5;
+      const dy = (y + 0.5) / size - 0.5;
+      const r = Math.min(1, Math.sqrt(dx * dx + dy * dy) * 2);
+      const falloff = Math.max(0, 1 - r) ** 2;
+      const at = (y * size + x) * 4;
+      data[at] = 255;
+      data[at + 1] = 226 - Math.round(30 * r);
+      data[at + 2] = 168 - Math.round(40 * r);
+      data[at + 3] = Math.round(242 * falloff);
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Put the clock's drawn dial on the clock plane. */
+export function loadClockArt(root: THREE.Object3D, url = '/room/clock_numerals.png'): Promise<void> {
+  const dial = root.getObjectByName('wall-clock-dial') as THREE.Mesh | undefined;
+  return new Promise<void>((resolve) => {
+    new THREE.TextureLoader().load(
+      url,
+      (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        const material = dial?.material as THREE.MeshToonMaterial | undefined;
+        if (material) {
+          material.map = texture;
+          material.transparent = true;
+          material.color.set('#ffffff');
+          material.needsUpdate = true;
+        }
+        resolve();
+      },
+      undefined,
+      () => resolve(),
+    );
   });
 }
 

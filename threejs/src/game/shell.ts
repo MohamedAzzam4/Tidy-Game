@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
-import { buildRoomScene, loadPosterArt } from '../three/room';
+import { buildRoomScene, loadClockArt, loadPosterArt } from '../three/room';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
 import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
@@ -112,6 +112,7 @@ export function bootGame(options: ShellOptions): Shell {
   });
 
   const poster = loadPosterArt(room.group);
+  const clock = loadClockArt(room.group);
 
   // The board: the model's truth, generated once from the seed.
   const board = generateBoard(seed);
@@ -381,7 +382,7 @@ export function bootGame(options: ShellOptions): Shell {
   (window as unknown as { __booted: boolean }).__booted = true;
   // Ready once the window is the real one, so no capture or measurement lands
   // on a half-built window (LESSONS 6).
-  void Promise.all([sky, poster]).then(() => {
+  void Promise.all([sky, poster, clock]).then(() => {
     handle.ready = true;
   });
   return handle;
