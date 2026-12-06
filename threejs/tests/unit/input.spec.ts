@@ -152,12 +152,14 @@ describe('T-INPUT: the results the matrix names', () => {
 });
 
 describe('T-INPUT: the pitch clamp is the matrix number', () => {
-  it('clamps to +-1.2 rad, the walker\'s clamp too', () => {
-    // plan.md §8.1: ±1.2 rad. It was ±75° before the player controller existed,
-    // and the walker reuses this clamp rather than carrying a second one (T3.1b).
+  it("clamps up at the matrix's 1.2 rad and down at 1.565", () => {
+    // plan.md §8.1: ±1.2 rad, and that is still what looking up is clamped to.
+    // The first-person controller (2026-12-06) opens the down limit to a
+    // hardcoded 1.565 rad, so the player can look at the desk and floor in front
+    // of him; `PITCH_CLAMP` is still the matrix number and still the up limit.
     expect(PITCH_CLAMP).toBeCloseTo(1.2, 12);
     expect(clampPitch(10)).toBeCloseTo(PITCH_CLAMP, 12);
-    expect(clampPitch(-10)).toBeCloseTo(-PITCH_CLAMP, 12);
+    expect(clampPitch(-10)).toBeCloseTo(-1.565, 12);
     expect(clampPitch(0.3)).toBe(0.3);
   });
 });

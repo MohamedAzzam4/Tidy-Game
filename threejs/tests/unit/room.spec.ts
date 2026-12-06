@@ -8,7 +8,7 @@ import {
   rowChannels,
   type PropRecord,
 } from '../../src/three/room';
-import { BAYS, BOARD_TOP, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
+import { BAYS, BOARD_TOP, DECOR_BAYS, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { INK } from '../../src/three/materials';
 
 /**
@@ -160,7 +160,7 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
   it('gives every bay a board whose top is the row base', () => {
     const boards = scene.group.getObjectByName('shelf-boards') as THREE.InstancedMesh;
     expect(boards.count).toBe(BAYS.length);
-    expect(BAYS.length).toBe(66);
+    expect(BAYS.length).toBe(64);
     const matrix = new THREE.Matrix4();
     const size = new THREE.Vector3();
     const position = new THREE.Vector3();
@@ -260,25 +260,28 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
     expect(triangles).toBe(32);
   });
 
-  it('adds no lights', () => {
+  it("adds no light of its own but the ceiling fan's", () => {
     const lights: string[] = [];
     scene.group.traverse((node) => {
       if ((node as THREE.Light).isLight) lights.push(node.name || node.type);
     });
-    expect(lights).toEqual([]);
+    // The fan hangs in the room group and carries its own lamp since
+    // 2026-12-06; the lighting rig's lights are added to the scene, not to the
+    // room group, so the room itself still adds nothing else.
+    expect(lights).toEqual(['ceiling-fan-light']);
   });
 });
 
 describe('decor bays and side tables (user, 2026-12-06)', () => {
-  it('fills both declared decor bays, clear of every row channel', () => {
-    const decor = scene.group.getObjectByName('decor-bays') ?? scene.group.children.find((child) => child.getObjectByName('decor-bay-pot'));
-    expect(decor).toBeDefined();
-    const box = worldBox(decor as THREE.Object3D);
-    expect(box.isEmpty()).toBe(false);
-    for (const channel of rowChannels()) {
-      expect(shrunk(box).intersect(shrunk(channel.box)).isEmpty(), `row ${channel.row.index}`).toBe(true);
-    }
-    expect(scene.group.getObjectByName('decor-bay-book-a')).toBeDefined();
+  it('declares no decor bays and builds none', () => {
+    // The layout carried two decor bays on 2026-12-06 morning; the room layout
+    // that landed that afternoon gave every bay a row instead, so there is no
+    // decor bay left to fill. The assertion stays here so a decor bay that comes
+    // back is noticed rather than silently built.
+    expect(DECOR_BAYS).toHaveLength(0);
+    expect(scene.group.getObjectByName('decor-bays')).toBeUndefined();
+    expect(scene.group.getObjectByName('decor-bay-pot')).toBeUndefined();
+    expect(scene.group.getObjectByName('decor-bay-book-a')).toBeUndefined();
   });
 
   it('builds a table under each declared table surface, top exactly at its height', () => {

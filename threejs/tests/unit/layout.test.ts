@@ -43,21 +43,27 @@ describe('layout', () => {
       expect(a.bayId).not.toBe(b.bayId);
       if (a.wall !== b.wall) crossingWalls += 1;
     }
-    expect(crossingWalls).toBe(24);
+    // Every group now takes one row on each wall (2026-12-06 layout): 32 of 32
+    // cross, so no group can ever have both rows in one bay.
+    expect(crossingWalls).toBe(GROUPS.length);
+    expect(crossingWalls).toBe(32);
   });
 
-  it('accounts for all 66 bays, with 2 declared decor bays', () => {
-    expect(BAYS).toHaveLength(66);
+  it('accounts for all 64 bays, every one of them a row bay', () => {
+    // The layout carries no decor bays since 2026-12-06: the two that were
+    // declared are gone, so every bay holds a row.
+    expect(BAYS).toHaveLength(64);
     expect(ROWS).toHaveLength(64);
-    expect(DECOR_BAYS).toHaveLength(2);
+    expect(DECOR_BAYS).toHaveLength(0);
     const rowBays = new Set(ROWS.map((row) => row.bayId));
+    expect(rowBays.size).toBe(BAYS.length);
     for (const decor of DECOR_BAYS) expect(rowBays.has(decor.id)).toBe(false);
   });
 
   it('keeps the pitch wider than the tape and the row length exact', () => {
     expect(SLOT_PITCH).toBeGreaterThan(TAPE_H);
     expect(ROW_LEN).toBeCloseTo(SLOTS_PER_ROW * SLOT_PITCH, 12);
-    expect(TAPE_W).toBe(0.092);
+    expect(TAPE_W).toBe(0.138);
   });
 
   it('puts every station and camera inside the room, with the approved transforms', () => {

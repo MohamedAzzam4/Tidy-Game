@@ -135,7 +135,9 @@ describe('SP-3 pitch keeps seated spines apart', () => {
     // The gap the shipped pitch gives. `tasks.md` T1.8 says 4.6 mm, which no
     // constant in the build produces; the real figure is pitch - thickness.
     const gap = SLOT_PITCH - TAPE_H;
-    expect(gap).toBeCloseTo(0.00175, 6);
+    // 0.02625 pitch - 0.023625 thickness, at the tape size the user set on
+    // 2026-12-06 (150% of the OQ-1 numbers this line was pinned to).
+    expect(gap).toBeCloseTo(0.002625, 6);
     expect(gap).toBeGreaterThan(0);
     for (const seed of SEEDS) {
       const board = generateBoard(seed);

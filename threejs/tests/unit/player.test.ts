@@ -92,13 +92,15 @@ describe('the walker integrates at the spec numbers', () => {
     }
   });
 
-  it('clamps the pitch at 1.2 rad, in both directions', () => {
+  it('clamps the pitch at 1.2 rad up and 1.565 down', () => {
     const w = walker();
     w.look(0, -100000);
     expect(w.pitch()).toBeCloseTo(PITCH_CLAMP, 12);
     expect(PITCH_CLAMP).toBeCloseTo(1.2, 12);
     w.look(0, 100000);
-    expect(w.pitch()).toBeCloseTo(-PITCH_CLAMP, 12);
+    // The controller's down limit is its own number, not the matrix's (see
+    // `input.spec.ts`): 1.565 rad, which is what the walker uses too.
+    expect(w.pitch()).toBeCloseTo(-1.565, 12);
   });
 
   it('turns by 0.0022 rad per pixel', () => {

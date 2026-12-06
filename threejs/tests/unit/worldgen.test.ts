@@ -92,14 +92,12 @@ describe('T-MATH-CORE: board generation', () => {
         const rows = rowsForGroup(board, g);
         expect(rows.length, `seed ${seed} group ${g} has two rows`).toBe(2);
         expect(rows[0].bayId).not.toBe(rows[1].bayId);
-        // Groups 0-23 take one right-wall and one back-wall window; groups 24-31
-        // take two right-wall windows in different bays (`tape_manager.gd:110-116`,
-        // plan §8). Both cases mean: never the same bay, never both on the back wall.
-        if (g < 24) {
-          expect(new Set(rows.map((row) => row.wall)).size, `seed ${seed} group ${g} spans both walls`).toBe(2);
-        } else {
-          expect(rows.map((row) => row.wall)).toEqual(['right', 'right']);
-        }
+        // `tape_manager.gd:110-116` and plan §8 gave groups 0-23 one window on
+        // each wall and groups 24-31 two right-wall windows. The layout of
+        // 2026-12-06 gives every group one row on each wall, so the uniform rule
+        // is: two rows, two bays, one on each wall, never both on the back.
+        expect(new Set(rows.map((row) => row.wall)).size, `seed ${seed} group ${g} spans both walls`).toBe(2);
+        expect(rows.map((row) => row.wall).sort()).toEqual(['back', 'right']);
       }
     }
   });

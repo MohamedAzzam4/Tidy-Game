@@ -37,9 +37,9 @@ const shrunk = (box: THREE.Box3): THREE.Box3 =>
  * tape width.
  *
  * `test-plan.md` gives that extrusion as 0.1255 m. No constant in the build
- * produces 0.1255: the tape is 0.092 x 0.01575 x 0.060 m (`layout.ts:17-19`,
- * the user's OQ-1 answer), so a tape width is 0.092 m. The stale figure is
- * corrected here and in the test plan, the same way SP-3's 4.6 mm was.
+ * produces 0.1255: the tape is 0.138 x 0.023625 x 0.090 m at the size the
+ * user's own commit set on 2026-12-06, so a tape width is 0.138 m. The stale
+ * figure is corrected here and in the test plan, the same way SP-3's 4.6 mm was.
  */
 const CORRIDOR_DEPTH = TAPE_W;
 
@@ -59,7 +59,8 @@ const corridors: Corridor[] = rowChannels().map(({ row, box }) => {
 
 describe('SP-4 reachability: a row approach corridor holds no decor', () => {
   it('the corridor is one tape width deep, on the side facing the room centre', () => {
-    expect(CORRIDOR_DEPTH).toBeCloseTo(0.092, 6);
+    expect(CORRIDOR_DEPTH).toBeCloseTo(0.138, 6);
+    expect(CORRIDOR_DEPTH).toBe(TAPE_W);
     expect(corridors).toHaveLength(ROWS.length);
     for (const corridor of corridors) {
       const channel = rowChannels()[corridor.rowIndex].box;
@@ -252,17 +253,19 @@ describe('SP-5 framing: each preset frames its declared anchors, unoccluded', ()
   });
 
   /**
-   * One anchor is genuinely hidden in the shipped frame and stays hidden: from
-   * `01_room` the lowest back-wall row tag sits behind the desk top. SP-5
-   * excludes occluded targets, so it is not an anchor; it is asserted here as
-   * occluded so the fact is measured rather than assumed, and so moving the
-   * desk or the camera changes this line and gets noticed.
+   * One anchor used to be hidden in the shipped frame: from `01_room` the
+   * lowest back-wall row tag sat behind the desk top, and it was asserted as
+   * occluded so the fact was measured rather than assumed. The layout of
+   * 2026-12-06 moved the desk and the back-wall rows far enough apart that the
+   * tag is now clear of it. The assertion follows the room: framed, and nothing
+   * between the camera and the tag. Moving the desk or the camera back over it
+   * changes this line and gets noticed either way.
    */
-  it('records the one anchor the room camera cannot see, instead of moving it', () => {
+  it('the lowest back-wall row tag is framed and clear of the desk', () => {
     const cam = camera('01_room');
     const lowestBack = tagPosition(lowestRowOfWall('back'));
     expect(framedBy(cam, lowestBack)).toBe(true);
-    expect(blockedBy(cam, lowestBack)).toBe('desk-top');
+    expect(blockedBy(cam, lowestBack)).toBeNull();
   });
 
   it('the check can fail: an anchor behind the camera is reported', () => {

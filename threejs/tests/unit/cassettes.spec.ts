@@ -83,9 +83,11 @@ describe('T-INST: cassette pools', () => {
     expect(actual[1]).toBeCloseTo(expected[1], 3);
     expect(actual[2]).toBeCloseTo(expected[2], 3);
     for (let i = 0; i < 3; i += 1) expect(Math.abs(actual[i] - expected[i])).toBeLessThan(0.001);
-    expect(actual[2]).toBeCloseTo(0.092, 4);
-    expect(actual[1]).toBeCloseTo(0.06, 4);
-    expect(actual[0]).toBeCloseTo(0.01575, 5);
+    // The OQ-1 tape at the size the user's own commit set (2026-12-06, 150%):
+    // 0.138 wide x 0.090 deep x 0.023625 thick.
+    expect(actual[2]).toBeCloseTo(0.138, 4);
+    expect(actual[1]).toBeCloseTo(0.09, 4);
+    expect(actual[0]).toBeCloseTo(0.023625, 5);
   });
 
   it('poseFor is pure, and each state has its own orientation', () => {

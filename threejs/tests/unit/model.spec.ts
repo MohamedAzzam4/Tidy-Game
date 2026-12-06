@@ -60,12 +60,13 @@ const fillBoard = (model: ReturnType<typeof createModel>, b: Board, skipLast = f
 };
 
 describe('cabinet blocks come from the layout, not from a second list', () => {
-  it('is 18 blocks cut at level boundaries: 12 on the right wall, 6 on the back', () => {
-    // User decision 2026-12-06: cut at level boundaries. Right wall levels have
-    // 7,7,7,7,7 and 5 rows, so each level gives 4+3 and the last gives 4+1.
-    expect(CABINET_BLOCKS).toHaveLength(18);
-    expect(CABINET_BLOCKS.filter((block) => block.wall === 'right')).toHaveLength(12);
-    expect(CABINET_BLOCKS.filter((block) => block.wall === 'back')).toHaveLength(6);
+  it('is 16 blocks cut at level boundaries: 8 on each wall', () => {
+    // User decision 2026-12-06: cut at level boundaries. The layout that landed
+    // later that day has four rows on every shelf level of both walls, so each
+    // level is one block of four: 8 blocks on the right wall, 8 on the back.
+    expect(CABINET_BLOCKS).toHaveLength(16);
+    expect(CABINET_BLOCKS.filter((block) => block.wall === 'right')).toHaveLength(8);
+    expect(CABINET_BLOCKS.filter((block) => block.wall === 'back')).toHaveLength(8);
     for (const block of CABINET_BLOCKS) {
       expect(block.rows.length).toBeGreaterThanOrEqual(1);
       expect(block.rows.length).toBeLessThanOrEqual(4);
