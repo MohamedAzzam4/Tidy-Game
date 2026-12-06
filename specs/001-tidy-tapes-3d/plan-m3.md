@@ -101,8 +101,9 @@ let five findings through. Only the third list is new work.
   input reducer's `walk` effect has no consumer (the shell consumes
   `cancelDrag` and nothing else, `game/shell.ts:306`). The input matrix marks
   `walk-locked.wasd` as `live` with "collision keeps player in room"
-  (`input.ts:84`), which nothing implements. See Q4 in §6: the user's 06:05
-  design says the player walks to the bench, and walking is not built.
+  (`input.ts:84`), which nothing implements. The user's 06:05 design says the
+  player walks to the bench and walking is not built; Q4 is answered as "build
+  it properly" (06:10), so it is task T3.1b (§3.2).
 - A camera read on the normative surface: `setCamera` takes the six presets only
   (`layout.ts:200-207`), so a test cannot assert "the camera was restored".
 - A repair transform with an fov and an up vector.
@@ -168,22 +169,32 @@ test does not change. A `REPAIR_VIEW` constant carrying the approved repair
 transform and fov 60 lives in `layout.ts` for the look gate and the tests; it is
 **not** applied to the camera at runtime.
 
-**Either answer is a value, not a rewrite.** If Q4 lands on (a) the controller
-is built, it is task **T3.1b** below: it lands before T3.2, it owns its own
-acceptance criteria and write allowlist, and the four constants in `plan.md`
-§8.1 become its spec. If Q4 lands on (b), one line is added to §2c and §6
-saying walking is deferred and why, `playerPosition()` stays the seam, and the
-reach test is untouched. The bench work in T3.2 is the same under both.
+**Q4 is answered (user, 06:10): build the controller, and build it properly.**
+His words are that this mechanic is the foundation now and has to exist, so it
+is not a stub, not deferred, not minimal. It is task **T3.1b** below, it lands
+before T3.2, and it owns its own acceptance criteria and write allowlist.
+`playerPosition()` stays the single accessor the bench reads - with the
+controller it returns the walker's position, and the reach test does not change.
 
-#### T3.1b Player controller (conditional on Q4 = (a))
+#### T3.1b Player controller
 
 Why it is a missing implementation rather than new scope: FR-13 already
 declares WASD walking with room collision, and the input matrix already lists
 `walk-locked.wasd` as `live` (`input.ts:84`). What is missing is the consumer.
+**The collision and the feel are the deliverable**, not the plumbing: a
+controller that moves but walks through the bench has not done the task.
 
-- **Spec, all of it already written down** (`plan.md` §8.1): eye 1.62 m, walk
-  2.6 m/s, acceleration 12, look 0.0022 rad/px, pitch clamp +-1.2 rad. Sprint
-  is not carried.
+- **Spec** (`plan.md` §8.1): eye 1.62 m, walk 2.6 m/s, acceleration 12, look
+  0.0022 rad/px, pitch clamp +-1.2 rad. Sprint is not carried. Look and pitch
+  are in scope, not deferred.
+- **The constants §8.1 does not carry, added with their sources** (all in §5,
+  none picked silently): `PLAYER_RADIUS` 0.25 m - the body that collides, chosen
+  from the room's own clearances: the bench half-depth is 0.425 m, so a 0.25 m
+  body stands with the eye about 0.3 m from the mat, which is where the close-up
+  reads; `MAX_STEP` 1/30 s - the integrator's clamp, so a long frame cannot
+  tunnel through a wall; deceleration is the same 12 m/s^2 as acceleration
+  (symmetric, stated rather than a second number); spawn at the home station's x
+  and z (`layout.ts:195`) with eye 1.62 m and yaw from its look-at.
 - **Camera is the eye.** Position is the player's, at eye height; rotation is
   yaw and pitch. The six presets stay available for diagnostics and tests, and
   selecting a preset does not move the player.
@@ -191,12 +202,14 @@ declares WASD walking with room collision, and the input matrix already lists
   `boxes()` already does it (`debug.ts:225-230`), never from a hand-kept list
   in `layout.ts` - a collider list that drifts from the meshes is LESSONS 19
   again.
-- **Acceptance**: a unit test on the integrator with a fixed step (walk,
-  accelerate, stop, pitch clamp, no drift when idle); a page test that walks
-  from the home station to the bench, arrives, and sees `mode` become `'bench'`
-  when a tape is on the mat; a collision test that walks into the desk, the
-  bench, a shelf and a wall and stops outside each; and a test that a preset
-  switch leaves the player where they stood.
+- **Acceptance**: a unit test on the integrator at a fixed step (walk,
+  accelerate, stop, pitch clamp, no drift when idle, `MAX_STEP` clamping); a
+  page test that walks from the home station to the bench and sees `mode`
+  become `'bench'` **on arrival** - no tape needed, because he said the bench
+  answers when he stands there (§3.2); a collision test that walks into the
+  desk, the bench, a shelf and a wall and stops outside each, measured against
+  the room's own boxes; and a test that a preset switch leaves the player where
+  they stood.
 - **Files**: `threejs/src/three/player.ts` (create),
   `threejs/src/game/shell.ts`, `threejs/src/three/input.ts`,
   `threejs/src/three/layout.ts` (spawn point and eye height),
@@ -452,6 +465,14 @@ cited, not restated; new ones are marked.
 | `BENCH_FOV` | 34 | deg | chosen here | `constants.ts` |
 | `ZOOM_MS` | 350 | ms | chosen here | `constants.ts` |
 | `REPAIR_IN` / `REPAIR_OUT` | one tape-width either side of the mat centre, y `matTop` | m | chosen here (user's left-in/right-out, 06:09) | `layout.ts` |
+| eye height | 1.62 | m | `plan.md` §8.1 | `constants.ts` |
+| walk speed | 2.6 | m/s | `plan.md` §8.1 | `constants.ts` |
+| acceleration | 12 | m/s^2 | `plan.md` §8.1 | `constants.ts` |
+| look sensitivity | 0.0022 | rad/px | `plan.md` §8.1 | `constants.ts` |
+| pitch clamp | +-1.2 | rad | `plan.md` §8.1 | `constants.ts` |
+| `PLAYER_RADIUS` | 0.25 | m | chosen here: bench half-depth 0.425 m, so the eye stands about 0.3 m from the mat | `constants.ts` |
+| `MAX_STEP` | 1/30 | s | chosen here: a long frame must not tunnel through a wall | `constants.ts` |
+| deceleration | 12 | m/s^2 | chosen here: symmetric with acceleration, stated rather than a second number | `constants.ts` |
 | repair camera | pos `2.86, 1.55, 1.78`, look `2.86, 0.87, 1.75`, fov 60, up `(0,1,0)` | m, deg | `repair_bench.gd:16-17`, `probe_repair.gd:42` | `layout.ts` |
 | mat rest height | `matTop + TAPE_H/2` = 0.8929 | m | `room.ts:907-909` | derived |
 
@@ -474,7 +495,10 @@ cited, not restated; new ones are marked.
   the bench, then he takes it with him.
 - **The bench close-up** is a lens on his own eye, tied to standing at the
   bench, not a mode change and not a travel (section 3.2).
-- **Q4 (blocker, found while applying the findings): walking does not exist.**
+- **Q4 - answered 06:10: build the controller, properly.** His words are that
+  the mechanic is the foundation and has to exist, so T3.1b is unconditional,
+  not minimal, and look and pitch are in scope. The original finding, kept
+  because it is why the task exists: walking does not exist.
   The user's design puts repair at a bench the player walks to, and no player
   controller is in the tree (§2c). Two ways forward, and the choice is the
   user's: (a) M3 builds a minimal first-person player (eye 1.62 m, walk 2.6 m/s,
@@ -483,8 +507,7 @@ cited, not restated; new ones are marked.
   (b) M3 ships the bench reachable from the station preset - the camera stands
   where the approved `03_bench` shot stands and "in reach" is measured from
   there - and the controller arrives in a later milestone, with the reach test
-  unchanged because it goes through `playerPosition()`. The plan does not pick
-  one.
+  unchanged because it goes through `playerPosition()`.
 
 **Two things checked in the spec rather than asked again:**
 
@@ -599,7 +622,7 @@ constant if an exact mix is wanted later.
 | 23 | §4: chain broken; T3.4 and T3.5 in either order |
 | 24 | §3.7: functions, not an interface; no `dtMs` |
 | 25 | §8: departures table with authorities; the celebration cut to one line in §6 |
-| B1 | **Blocker found while applying the 25:** no player controller exists (§2c, §3.2, Q4). Walking is a precondition of the user's 06:05 design. Both answers are written as values: T3.1b if it is built, one deferred line if not. Not decided here. |
+| Q4 | **Blocker found while applying the 25, answered 06:10:** no player controller existed; the user chose to build it properly. T3.1b is unconditional, with the four §8.1 constants plus the three it did not carry, and collision and feel as the deliverable. |
 | Q2 | Answered 06:09 as sequential: left-in queue, one at a time, finished tapes accumulate right. Section 3.3 rewritten as the conveyor. |
 | Q3 | Answered 06:09 as none of the three offered options: onto the bench, on the right, stacked. Section 3.5 rewritten; the return spot is no longer a destination. |
 | B2 | **M2 defect found while checking the plan's own claims:** nothing writes a loose tape's pose after `worldgen`, so `resync()` resets a moved tape. Stated as M2's, not M3's, in §2c and §3.3; T3.3 fixes it first. |

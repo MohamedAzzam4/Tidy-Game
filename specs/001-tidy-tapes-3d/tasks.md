@@ -390,7 +390,7 @@ allowlist; it does not restate the design.
   reachability (finding 20): how many of the 56 defects are hover-reachable on
   the initial board, and at least one of each type.
 
-### T3.1b Player controller (only if Q4 = (a) - walking)
+### T3.1b Player controller (walking)
 - **Files**: `threejs/src/three/player.ts` (Create),
   `threejs/src/game/shell.ts`, `threejs/src/three/input.ts`,
   `threejs/src/three/layout.ts` (spawn point, eye height),
@@ -398,17 +398,22 @@ allowlist; it does not restate the design.
 - **Depends**: T3.1.
 - **Work**: the missing consumer for FR-13 and the `walk-locked.wasd` row
   (`input.ts:84`, already marked live). Eye 1.62 m, walk 2.6 m/s, acceleration
-  12, look 0.0022 rad/px, pitch clamp +-1.2 rad - all from `plan.md` §8.1. The
-  camera is the player's eye; a preset switch does not move the player.
-  Collision is traversed from the room's own geometry the way `boxes()` does it
+  12, look 0.0022 rad/px, pitch clamp +-1.2 rad - all from `plan.md` §8.1; look
+  and pitch are in scope, not deferred. The user's 06:10 answer is that this is
+  the foundation, so **the collision and the feel are the deliverable**, not the
+  plumbing. Constants §8.1 does not carry, all in `plan-m3.md` §5 with their
+  sources: `PLAYER_RADIUS` 0.25 m, `MAX_STEP` 1/30 s, deceleration equal to
+  acceleration, spawn at the home station's x/z with eye 1.62 m. The camera is
+  the player's eye; a preset switch does not move the player. Collision is
+  traversed from the room's own geometry the way `boxes()` does it
   (`debug.ts:225-230`), never a hand-kept collider list (LESSONS 19). Sprint,
   crouch, jump, head bob and footsteps are out.
 - **Verify**: unit test on the integrator at a fixed step (walk, accelerate,
-  stop, pitch clamp, no idle drift); page test walking home -> bench with `mode`
-  becoming `bench` when a tape is on the mat; collision test stopping outside
-  the desk, the bench, a shelf and a wall; a preset switch leaving the player
-  in place. This task is skipped entirely if Q4 = (b), and then `plan-m3.md`
-  §2c and §6 carry one line saying walking is deferred and why.
+  stop, pitch clamp, no idle drift, `MAX_STEP` clamping); page test walking home
+  -> bench with `mode` becoming `bench` **on arrival** (no tape needed - the
+  bench answers when he stands there); collision test stopping outside the desk,
+  the bench, a shelf and a wall, measured against the room's own boxes; a preset
+  switch leaving the player in place.
 
 ### T3.2 Bench as a place, and the bench frame
 - **Files**: `threejs/src/three/layout.ts` (repair transform with fov 60 and an
