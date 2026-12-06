@@ -164,11 +164,10 @@ room and is **not** the repair view. The repair view in the approved build is
 `2.86, 1.55, 1.78` looking at `2.86, 0.87, 1.75`, fov 60
 (`repair_bench.gd:16-17`, `probe_repair.gd:42`); with the glide gone nothing
 applies it, and the view a player has at the bench is their own eye.
-(2) "Standing in reach" needs a player position, and **there is no player
-controller** (§2c, Q4). Until it exists the reach test is written against a
-`playerPosition()` accessor, and the shell satisfies it with the camera; when
-the controller lands, the accessor returns the walker's position and the reach
-test does not change. A `REPAIR_VIEW` constant carrying the approved repair
+(2) "Standing in reach" needs a player position, and there was no player
+controller (§2c). Q4 is answered below and T3.1b builds it; the reach test goes
+through a `playerPosition()` accessor either way, so it does not change when the
+controller lands. A `REPAIR_VIEW` constant carrying the approved repair
 transform and fov 60 lives in `layout.ts` for the look gate and the tests; it is
 **not** applied to the camera at runtime.
 
@@ -192,9 +191,10 @@ controller that moves but walks through the bench has not done the task.
   are in scope, not deferred.
 - **The constants §8.1 does not carry, added with their sources** (all in §5,
   none picked silently): `PLAYER_RADIUS` 0.25 m - the body that collides, chosen
-  from the room's own clearances: the bench half-depth is 0.425 m, so a 0.25 m
-  body stands with the eye about 0.3 m from the mat, which is where the close-up
-  reads; `MAX_STEP` 1/30 s - the integrator's clamp, so a long frame cannot
+  so that a player standing against the bench has the eye **0.68 m from the mat
+  centre**: the bench half-depth is 0.425 m (`room.ts:911`) and the mat sits at
+  the bench centre, so 0.425 + 0.25 = 0.675 m. At `BENCH_FOV` 34 that frames the
+  0.36 x 0.28 m mat comfortably; `MAX_STEP` 1/30 s - the integrator's clamp, so a long frame cannot
   tunnel through a wall; deceleration is the same 12 m/s^2 as acceleration
   (symmetric, stated rather than a second number); spawn at the home station's x
   and z (`layout.ts:195`) with eye 1.62 m and yaw from its look-at.
@@ -218,9 +218,12 @@ controller that moves but walks through the bench has not done the task.
   `threejs/src/three/layout.ts` (spawn point and eye height),
   `threejs/tests/unit/player.test.ts`, `threejs/tests/e2e/walk.spec.ts`.
 - **Not in it**: sprint, crouch, jumping, head bob, footsteps. None is asked
-  for and each is a tuning surface. `Esc` leaves
-the bench: it puts the tool down, discards the gesture in progress, and returns
-`mode` to `'walk'`. It never moves the player or the camera.
+  for and each is a tuning surface.
+
+**Esc, which belongs to the bench and not to the controller.** Esc leaves the
+bench: it puts the tool down, discards the gesture in progress, and returns
+`mode` to `'walk'`. It never moves the player and never moves the camera; the
+fov eases back because he is no longer in reach, not because he pressed a key.
 
 **Entry conditions, each with its T-BENCH row** (finding 13):
 
@@ -311,12 +314,13 @@ and it does not go to the corner return spot.
   approved M1 geometry (`room.ts:936-943`) and stay in the frame; no tape lands
   on it and no rule reads it. If the right-hand stack ends up covering the pad,
   that is a look question for the first bench frame, not a rule.
-- **The stack stays until he exits, then he takes it with him.** That is a carry
-  of up to N tapes, and the spec already has a home for it: the 5-slot carry
-  tray of US4 (`spec.md:296-299`, the tray FR, `loadTray`), which is M4 work.
-  Until that exists, the stack stays on the bench when he leaves - which is what
-  he described anyway. Recorded as O1 in section 6; no carry system is invented
-  here.
+- **The stack, and leaving the bench.** He takes the stack with him when he
+  exits, and the thing that would carry it is the 5-slot tray of US4
+  (`spec.md:296-299`, the tray FR, `loadTray`), which is M4 work. **Until that
+  tray exists, the stack stays on the bench when he leaves** - which is what he
+  described anyway. One rule, two futures: with the tray, he carries it; before
+  the tray, it waits where he left it. Recorded as O1 in §6; no carry system is
+  invented here.
 - **The flight**: 0.7 s eased from the mat to `REPAIR_OUT`, then the stack's own
   per-layer settle. It is the only tape motion the milestone performs without
   him, and it is the one he asked for.
@@ -465,8 +469,8 @@ surfaces no indicator beyond the visible marks the look gate already covers.
 | --- | --- | --- |
 | `constants.ts:42-47` | `defectBlocksFiling(defect)` returns `defect !== null`; the comment cites OQ-3 | the name stops being true: replaced by `tapeNeedsRepair(tape)`, which is what the bench and the marks actually ask |
 | `model.ts:132` | `'blocked-defect'` is a member of `FileOutcome.reason` | removed |
-| `model.ts:196` | `tapeIsSound` = not blocked or repaired | kept, but it moves from the filing guard to the group rule (§6, pending) |
-| `model.ts:207` and `:267` | `correct` counts a tape only if its group matches **and** it is sound | whether a correctly placed damaged tape counts in `correct` is the pending decision; it is one expression in two places |
+| `model.ts:196` | `tapeIsSound` = not blocked or repaired | kept, and it moves from the filing guard to the row-completion predicate (§6, reading (i)) |
+| `model.ts:207` and `:267` | `correct` counts a tape only if its group matches **and** it is sound | the soundness term comes out, so a correctly placed damaged tape counts: it is correctly placed. One expression in two places, unchanged by the completion rule |
 | `model.ts:291` | `file()` returns `blocked-defect` | deleted |
 | `game/shell.ts:236-241` | `canFile` re-composes the defect rule | becomes "the slot is free and the tape is loose"; the local copy of the rule goes away |
 | `interaction.ts:189-194, 424, 486, 496` | a `blocked-defect` drop kind, with a comment and three branches | deleted - a branch that can never be produced is the dormant-API mistake (LESSONS 27) |
@@ -490,11 +494,12 @@ surfaces no indicator beyond the visible marks the look gate already covers.
 - `plan.md:312` (the file-inventory row) repeats the blocked rule and is
   rewritten with them.
 
-**New assertions, once the completion rule is known.** A damaged tape files into
-its own row and `ok` is true; `filled` rises and the tape is `shelved`; the
-board's `progress` and the row's `complete` follow whichever reading he picks; a
-misfiled damaged tape is still a silent misfile; a repaired tape behaves exactly
-like a sound one; and `resync()` leaves the seated damaged tape where it is.
+**The new assertions.** A damaged tape files into its own row and `ok` is true;
+`filled` rises and the tape is `shelved`; `correct` counts it, so the row's tally
+reaches 8/8 while `complete` stays false and no ripple, sound or milestone
+fires; a misfiled damaged tape is still a silent misfile; a repaired tape
+behaves exactly like a sound one, so its row completes; and `resync()` leaves
+the seated damaged tape where it is.
 
 **The completion rule is known (06:17, reading (i)) and is written in §6:** a
 row holding a damaged tape never completes while it holds one, so the predicate
@@ -552,62 +557,55 @@ cited, not restated; new ones are marked.
 | acceleration | 12 | m/s^2 | `plan.md` §8.1 | `constants.ts` |
 | look sensitivity | 0.0022 | rad/px | `plan.md` §8.1 | `constants.ts` |
 | pitch clamp | +-1.2 | rad | `plan.md` §8.1 | `constants.ts` |
-| `PLAYER_RADIUS` | 0.25 | m | chosen here: bench half-depth 0.425 m, so the eye stands about 0.3 m from the mat | `constants.ts` |
+| `PLAYER_RADIUS` | 0.25 | m | chosen here: bench half-depth 0.425 m (`room.ts:911`) + 0.25 = the eye stands 0.68 m from the mat centre, which frames the mat at fov 34 | `constants.ts` |
 | `MAX_STEP` | 1/30 | s | chosen here: a long frame must not tunnel through a wall | `constants.ts` |
 | deceleration | 12 | m/s^2 | chosen here: symmetric with acceleration, stated rather than a second number | `constants.ts` |
 | repair camera | pos `2.86, 1.55, 1.78`, look `2.86, 0.87, 1.75`, fov 60, up `(0,1,0)` | m, deg | `repair_bench.gd:16-17`, `probe_repair.gd:42` | `layout.ts` |
 | mat rest height | `matTop + TAPE_H/2` = 0.8929 | m | `room.ts:907-909` | derived |
 
-## 6. Open questions - not filled by inference
+## 6. Decisions, each with the answer it came from
+
+Every entry here is settled. None is filled by inference. Each carries the
+question, the answer with its time, and where the plan applies it.
 
 - **Q1 - answered 06:17: the whole floor.** Any tape left anywhere on the floor
   falls and stays where it lands. It is a general rule for every tape, not a
   damaged-tape exception, so the drop surface is the whole floor and the model
   keeps the pose it is given. Section 3.5 carries it.
-
-**Answered by the user, 06:09, and now the normative flow:**
-
-- **Q2 - sequential, not simultaneous.** Tapes come in from the left, he
-  repairs them one at a time, and the finished ones accumulate on the right.
-  This also reconciles his earlier "more than one group together": several tapes
+- **Q2 - answered 06:09: sequential, not simultaneous.** Tapes come in from
+  the left, he repairs them one at a time, and the finished ones accumulate on
+  the right. This also reconciles his earlier "more than one group together": several tapes
   on the bench, repaired in sequence, not all on one press. The queue is the
   order he placed them.
-- **Q3 - onto the bench, on the right.** A repaired tape does not return to
-  where it came from and does not go to the corner return spot; it lands at
-  `REPAIR_OUT` and stacks (section 3.5). The repaired stack stays until he exits
-  the bench, then he takes it with him.
-- **The bench close-up** is a lens on his own eye, tied to standing at the
-  bench, not a mode change and not a travel (section 3.2).
+- **Q3 - answered 06:09: onto the bench, on the right.** A repaired tape does
+  not return to where it came from and does not go to the corner return spot; it
+  lands at `REPAIR_OUT` and stacks (§3.5). The stack stays until he exits the
+  bench, and he takes it with him once the M4 tray exists; until then it waits
+  on the bench (§3.5).
+- **The bench close-up - answered 06:09: a lens on his own eye**, tied to
+  standing at the bench, not a mode change and not a travel (§3.2).
 - **Q4 - answered 06:10: build the controller, properly.** His words are that
   the mechanic is the foundation and has to exist, so T3.1b is unconditional,
-  not minimal, and look and pitch are in scope. The original finding, kept
-  because it is why the task exists: walking does not exist.
-  The user's design puts repair at a bench the player walks to, and no player
-  controller is in the tree (§2c). Two ways forward, and the choice is the
-  user's: (a) M3 builds a minimal first-person player (eye 1.62 m, walk 2.6 m/s,
-  look 0.0022 rad/px, pitch +-1.2 rad, room collision - all already in
-  `plan.md` §8.1) as its own task before T3.2, which grows M3 by one task; or
-  (b) M3 ships the bench reachable from the station preset - the camera stands
-  where the approved `03_bench` shot stands and "in reach" is measured from
-  there - and the controller arrives in a later milestone, with the reach test
-  unchanged because it goes through `playerPosition()`.
+  not minimal, and look and pitch are in scope (§3.2). The finding it answers,
+  kept because it is why the task exists: walking did not exist at all - the
+  camera was only ever set by `applyPreset` (`game/shell.ts:179`) and the
+  input's `walk` effect had no consumer.
+- **Completion rule - answered 06:17: reading (i).** A group holding a damaged
+  tape **never completes while it holds one**: no completion sound, no progress
+  advance. The expression, at `model.ts:217`:
 
-**The completion rule - answered 06:17, reading (i).** A group holding a
-damaged tape **never completes while it holds one**: no completion sound, no
-progress advance. The expression, at `model.ts:217`:
+  ```
+  complete = filled === SLOTS_PER_ROW
+          && correct === SLOTS_PER_ROW
+          && every seated tape is sound
+  ```
 
-```
-complete = filled === SLOTS_PER_ROW
-        && correct === SLOTS_PER_ROW
-        && every seated tape is sound
-```
+  `correct` keeps counting a correctly placed damaged tape (`model.ts:207`,
+  `:267` unchanged), so the row's tally can read 8/8 while the row is not
+  complete; the ripple, the row-complete sound and the milestone do not fire.
+  The (ii) reading is dropped. It is one predicate and two assertions.
 
-`correct` keeps counting a correctly placed damaged tape (`model.ts:207`,
-`:267` unchanged), so the row's tally can read 8/8 while the row is not
-complete; the ripple, the row-complete sound and the milestone do not fire. The
-(ii) reading is dropped. It is one predicate and two assertions.
-
-**Two things checked in the spec rather than asked again:**
+**Decided here, checked against the spec rather than asked:**
 
 - **O1 - "the inventory" is the M4 carry tray.** `spec.md:296-299` is US4: "a
   5-slot carry tray holds tapes for batch carrying", with the tray FR and
@@ -622,7 +620,7 @@ complete; the ripple, the row-complete sound and the milestone do not fire. The
   is what he described. If he wants the queue to feed itself, that is a change
   to one line.
 
-**Decided, with the spec as authority** (not open):
+**Decided, with the spec as the authority:**
 
 - **Buried damaged tapes are acceptable.** FR-19 lets a player pull any tape
   they can see, including one under a pile, so a damaged tape under a pile is
