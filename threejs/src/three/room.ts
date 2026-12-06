@@ -13,6 +13,7 @@ import {
   rowChannel,
   type Bay,
   type Row,
+  DECOR_BAYS,
 } from './layout';
 import { labelCellOffset, labelMaterial, toonMaterial } from './materials';
 import { Rng } from '../game/rng';
@@ -557,6 +558,81 @@ export function buildRoom(options: RoomOptions = {}): THREE.Group {
   b.box('window-sill', [w.width + 0.26, 0.07, 0.22], [w.centreX, w.sillY - f, -halfZ + 0.11], frameMaterial);
 
   b.group.name = 'room-shell';
+  return b.group;
+}
+
+// --------------------------------------------------------------- decor bays
+
+/**
+ * The two declared decor bays (66 bays, 64 rows) used to stand empty and read as
+ * unfinished. They hold light, non-interactive decor, never tapes (tapes equal
+ * slots, so a decor tape would break the count): a small succulent in a pot, and
+ * two small books, one leaning. Nothing here casts a shadow or enters a row.
+ */
+export function buildDecorBays(): THREE.Group {
+  const b = new Builder();
+  const pot = toonMaterial({ color: ROOM_COLOURS.terracotta });
+  const green = toonMaterial({ color: ROOM_COLOURS.leaf });
+  const bookA = toonMaterial({ color: '#4f8a86' });
+  const bookB = toonMaterial({ color: '#b25449' });
+  const bookC = toonMaterial({ color: '#d9a441' });
+  const [first, second] = DECOR_BAYS;
+  if (first) {
+    const top = first.level + BOARD_TOP;
+    const cx = RIGHT_DECOR_X;
+    const cz = first.z0 + 0.07;
+    b.cylinder('decor-bay-pot', 0.036, 0.05, [cx, top + 0.025, cz], pot, [0, 0, 0], b.group, 16);
+    b.cylinder('decor-bay-pot-rim', 0.041, 0.012, [cx, top + 0.054, cz], pot, [0, 0, 0], b.group, 16);
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2;
+      b.cone('decor-bay-leaf-' + i, 0.002, 0.016, 0.075, [cx + Math.cos(a) * 0.022, top + 0.1, cz + Math.sin(a) * 0.022], green, [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5], b.group);
+    }
+    b.cone('decor-bay-leaf-mid', 0.002, 0.016, 0.085, [cx, top + 0.105, cz], green, [0, 0, 0], b.group);
+  }
+  if (second) {
+    const top = second.level + BOARD_TOP;
+    const cx = RIGHT_DECOR_X;
+    const z = second.z0;
+    b.box('decor-bay-book-a', [0.085, 0.13, 0.026], [cx, top + 0.065, z + 0.03], bookA, [0, 0, 0], b.group);
+    b.box('decor-bay-book-b', [0.085, 0.115, 0.022], [cx, top + 0.0575, z + 0.058], bookB, [0, 0, 0], b.group);
+    b.box('decor-bay-book-c', [0.08, 0.11, 0.02], [cx, top + 0.058, z + 0.105], bookC, [0, 0.0, -0.32], b.group);
+  }
+  return b.group;
+}
+
+/** Slot centre x on the right wall; decor sits on the same line as the tapes. */
+const RIGHT_DECOR_X = 3.66;
+
+// --------------------------------------------------------------- side tables
+
+/**
+ * The two declared `table` scatter surfaces. Layout and worldgen have always
+ * put loose stacks on them at 0.74 m, but nothing built a table there, so those
+ * tapes (39 at seed 1) hung in the air. Same wood and build as the desk, smaller.
+ */
+export function buildSideTables(): THREE.Group {
+  const b = new Builder();
+  const grain = woodGrainTexture();
+  grain.repeat.set(1.2, 1.0);
+  b.textures.push(grain);
+  const wood = texturedToon(grain, '#ffffff');
+  const thickness = 0.05;
+  const leg = 0.05;
+  for (const id of ['side-left', 'side-right'] as const) {
+    const table = surface(id);
+    const top = table.centre.y;
+    b.box(`${id}-top`, [table.half.x * 2, thickness, table.half.z * 2], [table.centre.x, top - thickness / 2, table.centre.z], wood);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        b.box(
+          `${id}-leg-${sx > 0 ? 'r' : 'l'}${sz > 0 ? 'f' : 'b'}`,
+          [leg, top - thickness, leg],
+          [table.centre.x + sx * (table.half.x - leg), (top - thickness) / 2, table.centre.z + sz * (table.half.z - leg)],
+          wood,
+        );
+      }
+    }
+  }
   return b.group;
 }
 
@@ -1230,10 +1306,10 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     }[] = [
       { id: 'plant-left', kind: 'monstera', at: [-ROOM.halfX + 0.42, 0, ROOM.halfZ - 0.95], seed: 31, note: 'terracotta pot, seven monstera leaves on curved stems' },
       { id: 'plant-right', kind: 'monstera', at: [ROOM.halfX - 0.45, 0, -ROOM.halfZ + 0.55], seed: 37, note: 'terracotta pot, seven monstera leaves on curved stems' },
-      { id: 'plant-fiddle-back', kind: 'fiddle', at: [0.45, 0, -3.1], seed: 41, note: 'terracotta pot, one trunk, nine fiddle-leaf leaves' },
+      { id: 'plant-fiddle-back', kind: 'fiddle', at: [0.2, 0, -3.14], seed: 41, note: 'terracotta pot, one trunk, nine fiddle-leaf leaves' },
       { id: 'plant-snake-corner', kind: 'snake', at: [-3.45, 0, -3.1], seed: 43, note: 'woven basket, seven banded snake-plant blades' },
-      { id: 'plant-fiddle-bench', kind: 'fiddle', at: [1.2, 0, 2.75], seed: 47, note: 'terracotta pot, one trunk, nine fiddle-leaf leaves' },
-      { id: 'plant-snake-wall', kind: 'snake', at: [1.6, 0, -3.15], seed: 53, note: 'woven basket, seven banded snake-plant blades' },
+      { id: 'plant-fiddle-bench', kind: 'fiddle', at: [1.9, 0, 3.05], seed: 47, note: 'terracotta pot, one trunk, nine fiddle-leaf leaves' },
+      { id: 'plant-snake-wall', kind: 'snake', at: [1.0, 0, -3.0], seed: 53, note: 'woven basket, seven banded snake-plant blades' },
     ];
     for (const entry of floorPlants) {
       const build = entry.kind === 'fiddle' ? fiddlePlant : entry.kind === 'snake' ? snakePlant : pottedPlant;
@@ -1330,6 +1406,15 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     group.position.set(at[0], at[1], at[2]);
     b.group.add(group);
     b.plane('poster-cassette-paper', size, [0, 0, 0], toonMaterial({ color: ROOM_COLOURS.cream }), [0, 0, 0], group);
+    // A thin wooden frame, 0.022 m wide and 0.018 m deep, so the pale cream of
+    // the art does not melt into the wall. Four boxes, same wood as the shelves.
+    const frameWood = toonMaterial({ color: ROOM_COLOURS.shelfBack });
+    const fw = 0.022;
+    const [pw, ph] = size;
+    b.box('poster-cassette-frame-top', [pw + fw * 2, fw, 0.018], [0, ph / 2 + fw / 2, 0.006], frameWood, [0, 0, 0], group);
+    b.box('poster-cassette-frame-bottom', [pw + fw * 2, fw, 0.018], [0, -ph / 2 - fw / 2, 0.006], frameWood, [0, 0, 0], group);
+    b.box('poster-cassette-frame-left', [fw, ph, 0.018], [-pw / 2 - fw / 2, 0, 0.006], frameWood, [0, 0, 0], group);
+    b.box('poster-cassette-frame-right', [fw, ph, 0.018], [pw / 2 + fw / 2, 0, 0.006], frameWood, [0, 0, 0], group);
     record('poster-cassette', 'poster', 'wall-back', 'wall-back', group, new THREE.Vector3(at[0], at[1], -ROOM.halfZ), 'cassette art on a plane, 0.6 x 0.8 m');
   }
 
@@ -1398,8 +1483,10 @@ export function buildRoomScene(options: RoomOptions & { atlas?: THREE.Texture } 
   const desk = buildDesk();
   const shelves = buildShelves();
   const bench = buildBench();
+  const sideTables = buildSideTables();
+  const decorBays = buildDecorBays();
 
-  group.add(shell, desk, shelves.group, bench.group);
+  group.add(shell, desk, shelves.group, bench.group, sideTables, decorBays);
 
   const surfaces = new Map<string, THREE.Box3>(shelves.surfaces);
   // The floor slab's top is a surface in its own right: props stand on it.

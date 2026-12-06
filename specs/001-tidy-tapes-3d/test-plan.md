@@ -62,7 +62,7 @@ contact penetration; 0.005 m for support contact distance.
 
 | Suite | File | Key assertions |
 | --- | --- | --- |
-| T-LAYOUT | unit/layout.test.ts | 512 slots; 16 per group; each group's 2 rows in different bays (24 cross walls); pitch 0.0175 > thickness 0.01575; row length 0.140 = 8 x pitch; 66 bays / 64 rows / 16 blocks; six approved camera transforms match plan §8; stations inside room |
+| T-LAYOUT | unit/layout.test.ts | 512 slots; 16 per group; each group's 2 rows in different bays (24 cross walls); pitch 0.0175 > thickness 0.01575; row length 0.140 = 8 x pitch; 66 bays / 64 rows / 18 blocks; six approved camera transforms match plan §8; stations inside room |
 | T-MATH-CORE | unit/worldgen.test.ts | 200 seeds: 16/group, 512 total; a group's two rows are never the same bay (groups 0-23 span both walls, groups 24-31 are two right-wall bays, per plan §8 - "different walls" was unsatisfiable for the last eight groups); defect count 56 with all 3 types; seed replay identical to 1e-6; stack chains <= 8; greedy filing reaches 512/512 zero misfiles |
 | T-INK | unit/materials.spec.ts | drawn line samples `#2C1B15` (a `#2b1a12` reading means the hull backstop is drawing the line: FAIL) and label ink `#2C1B15`, from rendered probe pixels within 2/255 per channel, sample rectangles recorded; grade pass present with line strength 0; symbol contrast >= 7:1 at `02_pile` and `04_shelf`; tape width >= 55 px measured on a real camera at 0.9 m (the reading-distance budget, from a rendered frame and a tapes-hidden/tapes-shown pixel diff, not from a projection); no ink pixel in a 3 px ring around the whole tape silhouette |
 | T-PALETTE | unit/materials.spec.ts | 8 shells pairwise DeltaE2000 >= 8 on rendered pixels under final rig |

@@ -78,7 +78,7 @@ look in Three.js.
   group owns exactly 2 rows, always in two different bays: 24 groups have one
   row on the right wall and one on the back wall, and the other 8 own two
   right-wall windows (`tape_manager.gd:110-116`).
-- **Cabinet block**: 4 consecutive rows on one wall. 16 blocks total.
+- **Cabinet block**: up to 4 consecutive rows on one shelf level of one wall, cut at level boundaries (user decision, 2026-12-06; supersedes "16 blocks of 4"). 18 blocks total: 12 on the right wall, 6 on the back. The right wall's levels hold 7,7,7,7,7 and 5 rows, so each gives a block of 4 plus a block of 3 (the top level 4 plus 1); each back-wall level is one block of 4.
 - **Bay**: a physical shelf opening that can host one row. 66 bays (42 on the
   right wall, 24 on the back wall); 64 host rows, 2 hold decor.
 - **Shelved / filed**: a tape sitting in a row slot. Any tape fits any free
@@ -294,8 +294,8 @@ synthetic input, roundtrip saves.
   right-wall windows, `tape_manager.gd:110-116`); 8 slots per row; 64 rows
   across 66 bays (42 right wall, 24 back wall); the 2 remaining bays are
   **declared decor bays** with ids and positions in the layout config, so no
-  bay is ever unassigned (user's OQ-2 addition); 16 cabinet
-  blocks of 4 rows; `SLOT_PITCH = 0.0175`, `ROW_LEN = 0.140` (thickness plus
+  bay is ever unassigned (user's OQ-2 addition); 18 cabinet
+  blocks (up to 4 rows, one shelf level each); `SLOT_PITCH = 0.0175`, `ROW_LEN = 0.140` (thickness plus
   1.75 mm, so seated spines never interpenetrate). Per the user's fixed
   rule **tapes = slots exactly**: exactly 16 tapes per group, 512 total, every
   slot filled at completion. No surplus, no shortfall, no top-up logic. Game
@@ -422,7 +422,7 @@ From `docs/references/look-godot-fp.md` (file:line provenance there):
   shelved, support id when stacked.
 - **Group**: colour x symbol; owns 2 rows; capacity 16; count always 16.
 - **Row**: id, group label, bay, 8 slots, occupancy.
-- **Cabinet block**: 4 rows, wall, position.
+- **Cabinet block**: up to 4 rows on one level, wall, position.
 - **SaveFile**: version, seed, tape states, tray, skills, powers, milestones,
   settings.
 - **SkillState**: unlocked flags, activeUntil/cooldownUntil per power.
@@ -434,7 +434,7 @@ From `docs/references/look-godot-fp.md` (file:line provenance there):
 - Desktop mouse + keyboard; trackpad works; touch out of scope.
 - The user runs the native-GPU FPS check on his own machine at the named gates.
 - The 66-bay shelf layout of the approved build is the shelf layout for this
-  rebuild (64 rows + 2 decor bays); 16 cabinet blocks of 4 rows map onto it.
+  rebuild (64 rows + 2 decor bays); 18 cabinet blocks (up to 4 rows, one level each) map onto it.
 - The approved renders are the look authority; the directive's prose defers to
   them where they disagree.
 
@@ -502,7 +502,7 @@ document may claim a test ran before its run output exists.
 - **OQ-2 Board size under his tapes = slots rule**: the rule fixes structure
   (tapes = slots, every slot filled, length tuned by cabinet count), so the
   only open number is how many cabinets. Options: 512 tapes / 512 slots
-  (16 blocks, 64 rows, the approved 66-bay shelf layout) or a larger board
+  (18 blocks since 2026-12-06, 64 rows, the approved 66-bay shelf layout) or a larger board
   (e.g. 768 = 24 blocks / 96 rows / 24 per group). 684 is not expressible:
   684/32 groups = 21.375. The 684 in the directive and in the approved render's
   HUD cannot be honoured exactly. **ANSWERED by the user 2026-12-05: 512

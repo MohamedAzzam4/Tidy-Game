@@ -31,6 +31,8 @@ import {
   DEFECT_TYPES,
   LOOSE_TOTAL,
   SCATTER_GAP,
+  SCATTER_KEEP_OUT,
+  DESK_FIRST_EVERY,
   SCATTER_SURFACES,
   SLOTS_PER_ROW,
   STACK_MAX_HEIGHT,
@@ -163,7 +165,16 @@ function surfaceCells(surface: (typeof SCATTER_SURFACES)[number], rng: Rng): { x
       });
     }
   }
-  return rng.shuffle(cells);
+  const kind = surface.kind === 'desk' ? 'desk' : surface.kind === 'floor' ? 'floor' : null;
+  const free = kind
+    ? cells.filter(
+        (cell) =>
+          !SCATTER_KEEP_OUT.some(
+            (box) => box.on === kind && Math.abs(cell.x - box.x) < box.hx && Math.abs(cell.z - box.z) < box.hz,
+          ),
+      )
+    : cells;
+  return rng.shuffle(free);
 }
 
 export function generateBoard(seed: number): Board {
@@ -288,13 +299,20 @@ export function generateBoard(seed: number): Board {
     );
     let surface: (typeof SCATTER_SURFACES)[number] | null = null;
     let cell: { x: number; z: number } | null = null;
-    for (let attempt = 0; attempt < SCATTER_SURFACES.length; attempt += 1) {
-      const candidate = SCATTER_SURFACES[(surfaceTurn + attempt) % SCATTER_SURFACES.length];
+    // The desk goes first every DESK_FIRST_EVERY stacks; otherwise, and when the
+    // desk is full, surfaces are taken in turn.
+    const deskIndex = SCATTER_SURFACES.findIndex((entry) => entry.kind === 'desk');
+    const deskTurn = deskIndex >= 0 && boardStacks.length % DESK_FIRST_EVERY === 0;
+    const order: number[] = [];
+    if (deskTurn) order.push(deskIndex);
+    for (let k = 0; k < SCATTER_SURFACES.length; k += 1) order.push((surfaceTurn + k) % SCATTER_SURFACES.length);
+    for (const index of order) {
+      const candidate = SCATTER_SURFACES[index];
       const next = cellsOf(candidate.id, candidate).pop();
       if (next) {
         surface = candidate;
         cell = next;
-        surfaceTurn = (surfaceTurn + attempt + 1) % SCATTER_SURFACES.length;
+        if (!(deskTurn && index === deskIndex)) surfaceTurn = (index + 1) % SCATTER_SURFACES.length;
         break;
       }
     }

@@ -8,7 +8,7 @@ import {
   rowChannels,
   type PropRecord,
 } from '../../src/three/room';
-import { BAYS, BOARD_TOP, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
+import { BAYS, BOARD_TOP, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { INK } from '../../src/three/materials';
 
 /**
@@ -212,6 +212,27 @@ describe('T-SPATIAL-STATIC: furniture surfaces', () => {
       if ((node as THREE.Light).isLight) lights.push(node.name || node.type);
     });
     expect(lights).toEqual([]);
+  });
+});
+
+describe('decor bays and side tables (user, 2026-12-06)', () => {
+  it('fills both declared decor bays, clear of every row channel', () => {
+    const decor = scene.group.getObjectByName('decor-bays') ?? scene.group.children.find((child) => child.getObjectByName('decor-bay-pot'));
+    expect(decor).toBeDefined();
+    const box = worldBox(decor as THREE.Object3D);
+    expect(box.isEmpty()).toBe(false);
+    for (const channel of rowChannels()) {
+      expect(shrunk(box).intersect(shrunk(channel.box)).isEmpty(), `row ${channel.row.index}`).toBe(true);
+    }
+    expect(scene.group.getObjectByName('decor-bay-book-a')).toBeDefined();
+  });
+
+  it('builds a table under each declared table surface, top exactly at its height', () => {
+    for (const id of ['side-left', 'side-right']) {
+      const top = scene.group.getObjectByName(`${id}-top`);
+      expect(top, id).toBeDefined();
+      expect(worldBox(top as THREE.Object3D).max.y).toBeCloseTo(SURFACES.find((entry) => entry.id === id)!.centre.y, 6);
+    }
   });
 });
 

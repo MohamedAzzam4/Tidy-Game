@@ -254,8 +254,9 @@ verbatim with no axis conversion. Only the renderer changes.
   66 bays, 64 rows, 2 decor bays. Right-wall windows sit 0.42 m apart
   (`RIGHT_WINDOWS`), back-wall windows 0.34 m apart (`BACK_WINDOWS`); both
   exceed `ROW_LEN`, so the longer rows do not reflow the shelf layout.
-  Cabinet blocks: 10 on the right wall (40 rows), 6 on the back (24 rows)
-  = 16 blocks of 4 rows. The two remaining bays are **declared decor bays**
+  Cabinet blocks (revised 2026-12-06, user: cut at level boundaries): 12 on the right
+  wall (40 rows: per level 4+3, top level 4+1), 6 on the back (24 rows) = 18
+  blocks of up to 4 rows, each on one shelf level. The two remaining bays are **declared decor bays**
   in the layout config (id, wall, position, contents = decorative tapes), not
   unassigned slots; T-LAYOUT asserts 66 = 64 playable + 2 declared.
 - Groups: each group hosts two rows in two different bays. Groups 0-23 take

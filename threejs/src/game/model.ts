@@ -28,21 +28,23 @@ export type MilestoneKind = 'row' | 'combo' | 'cabinet' | 'job';
 export interface CabinetBlock {
   index: number;
   wall: Wall;
-  /** Four row indices, in shelf order. */
+  /** Up to four row indices on one shelf level, in window order. */
   rows: number[];
 }
 
 /**
- * A cabinet block is the four consecutive bays on one wall, in shelf order.
+ * A cabinet block is up to four consecutive rows on ONE shelf level of one wall.
  *
- * `plan.md` says 16 blocks of 4 rows (10 right, 6 back) and stops there; no
- * file in the build groups rows into blocks. This is the mapping: bays sorted
- * by level then window, chunked by four. It reproduces the plan's arithmetic
- * exactly (40 / 4 and 24 / 4), and on the back wall - four windows per level -
- * a block is exactly one shelf level. On the right wall, seven windows per
- * level means one block per level boundary crosses into the next level; that
- * is a consequence of the 4-row block the plan asks for, not a choice of mine,
- * and it is asserted below rather than left to be discovered.
+ * Decision, the user's, 2026-12-06 ("Cut at level boundaries"): the first
+ * version chunked each wall's rows in shelf order by four, which on the right
+ * wall (seven windows per level) let a block cross into the next level and
+ * put its members at opposite ends of the wall, so the block-complete ripple
+ * pointed at nothing. Now rows are grouped by wall and level first, ordered by
+ * window, and each level is cut into runs of four: a level with seven rows
+ * gives a block of four and a block of three. The block size of four is a
+ * ceiling, not a promise: the last run of a level can be shorter. That changes
+ * the block count from the plan's 16; the count is derived and asserted in the
+ * tests, not written down here.
  */
 export const CABINET_BLOCKS: readonly CabinetBlock[] = (() => {
   const parseBay = (bayId: string): [number, number] => {
@@ -52,16 +54,21 @@ export const CABINET_BLOCKS: readonly CabinetBlock[] = (() => {
   };
   const blocks: CabinetBlock[] = [];
   for (const wall of ['right', 'back'] as const) {
-    const rows = ROWS.filter((row) => row.wall === wall)
-      .slice()
-      .sort((a, b) => {
-        const [levelA, windowA] = parseBay(a.bayId);
-        const [levelB, windowB] = parseBay(b.bayId);
-        return levelA - levelB || windowA - windowB;
-      })
-      .map((row) => row.index);
-    for (let i = 0; i < rows.length; i += 4) {
-      blocks.push({ index: blocks.length, wall, rows: rows.slice(i, i + 4) });
+    const byLevel = new Map<number, { row: number; window: number }[]>();
+    for (const row of ROWS.filter((entry) => entry.wall === wall)) {
+      const [level, window] = parseBay(row.bayId);
+      const list = byLevel.get(level) ?? [];
+      list.push({ row: row.index, window });
+      byLevel.set(level, list);
+    }
+    for (const level of [...byLevel.keys()].sort((a, b) => a - b)) {
+      const rows = byLevel
+        .get(level)!
+        .sort((a, b) => a.window - b.window)
+        .map((entry) => entry.row);
+      for (let i = 0; i < rows.length; i += 4) {
+        blocks.push({ index: blocks.length, wall, rows: rows.slice(i, i + 4) });
+      }
     }
   }
   return blocks;

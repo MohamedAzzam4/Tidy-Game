@@ -63,4 +63,28 @@ export const SCATTER_SURFACES = SURFACES;
 export const TAPE_FOOTPRINT = { w: TAPE_W, d: TAPE_D, h: TAPE_H } as const;
 export const SCATTER_GAP = 0.03;
 
+/**
+ * Where a stack must not be centred: under or inside furniture and props that
+ * share a scatter surface. Rectangles are centre + half-extent on the floor
+ * plane, already padded by a tape's half footprint, and apply to the desk top
+ * or to the floor patches. Measured off the built room (props, plants, bench,
+ * desk) so a stack never stands in a lamp base or a plant pot.
+ */
+export const SCATTER_KEEP_OUT: readonly { on: 'desk' | 'floor'; x: number; z: number; hx: number; hz: number }[] = [
+  { on: 'desk', x: -2.765, z: -1.9, hx: 0.22, hz: 0.2 }, // desk lamp
+  { on: 'desk', x: -0.77, z: -1.84, hx: 0.3, hz: 0.26 }, // books
+  { on: 'desk', x: -2.595, z: -1.12, hx: 0.34, hz: 0.3 }, // mug
+  { on: 'floor', x: -1.7, z: -1.5, hx: 1.42, hz: 0.67 }, // under the desk
+  { on: 'floor', x: 2.75, z: 1.75, hx: 1.02, hz: 0.5 }, // under the bench
+  { on: 'floor', x: 0.2, z: -3.14, hx: 0.42, hz: 0.42 }, // plant-fiddle-back
+  { on: 'floor', x: 1.0, z: -3.0, hx: 0.42, hz: 0.42 }, // plant-snake-wall
+  { on: 'floor', x: -3.45, z: -3.1, hx: 0.42, hz: 0.42 }, // plant-snake-corner
+  { on: 'floor', x: 3.57, z: -2.92, hx: 0.42, hz: 0.42 }, // plant-right
+  { on: 'floor', x: -3.6, z: 2.55, hx: 0.5, hz: 0.5 }, // plant-left
+  { on: 'floor', x: 1.9, z: 3.05, hx: 0.45, hz: 0.45 }, // plant-fiddle-bench
+];
+
+/** Every other stack goes to the desk first: it is the sorting desk, and the pile should be on it. */
+export const DESK_FIRST_EVERY = 2;
+
 export { GROUP_COUNT, ROWS_PER_GROUP, SLOTS_PER_ROW };

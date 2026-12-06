@@ -68,7 +68,7 @@ Orchestrator. Nothing here requires talking to the author.
   -Z forward): room 8.0x7.0x3.2 (half-extents 4.0 x 3.5); `TAPE_W = 0.1255`, `TAPE_H = 0.01575`,
   `TAPE_D = 0.060` (OQ-1 answer: 92 x 60 mm footprint, approved 15.75 mm
   thickness); `SLOT_PITCH = 0.0175`,
-  `ROW_LEN = 0.140`; 66 bays (42 right, 24 back), 64 rows, 16 blocks;
+  `ROW_LEN = 0.140`; 66 bays (42 right, 24 back), 64 rows, 18 blocks (was 16; cut at level boundaries 2026-12-06);
   right-wall windows 0.42 m apart, back-wall 0.34 m; each group's 2 rows in
   different bays (groups 0-23 cross walls, 24-31 two right-wall windows);
   4 stations + the six approved cameras with their exact transforms and FOVs
