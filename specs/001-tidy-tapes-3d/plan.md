@@ -348,7 +348,7 @@ Branch discipline: work only on `threejs-experiment`; never push to `main`,
 - **M2 Sorting** (T2.1-T2.6): model, hover, drag/snap, spine-pull, tray,
   row completion + sounds.
 - **M3 Repair** (T3.1-T3.6): defect rules, bench camera/tools, three minigames,
-  return flight, defect visuals.
+  return flight, defect visuals. The milestone's own plan is `plan-m3.md`.
 - **M4 Skills & Save** (T4.1-T4.6): skills, powers, marquee, save/load,
   first-run polish, perf pass and gate G4.
 
