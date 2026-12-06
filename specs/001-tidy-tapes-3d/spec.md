@@ -814,6 +814,13 @@ one.
 - Strict GPU resource disposal; no per-frame allocations in the loop.
 - Colour-managed: `SRGBColorSpace` output, ACES tone mapping exposure 0.80,
   palette verified on rendered pixels.
+- The desk lamp is one `SpotLight` and the pool on the desk is that light's
+  cone, not a drawn texture. Known limitation, accepted 2026-12-06: the shade
+  does not shape the pool, because the light sits inside the shade volume and
+  the shade is therefore never between the light and the desk; a ring under the
+  rim is what that shade would physically do but not what the approved art
+  shows, and a second shadow-casting light was rejected because a second shadow
+  map is the one cost the frame budget cannot refund.
 
 ### Palette and look constants (normative)
 
