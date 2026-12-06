@@ -43,7 +43,11 @@ export function tapeGeometry(): THREE.BoxGeometry {
 }
 
 /** Seated -> identity; loose/tray -> lying flat; held -> flat and tilted; repair -> flat, turned. */
-const FLAT = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+// Lying flat: the long edge (local y) and the depth (local x) go horizontal and
+// the thickness (local z) goes up. The first version sent the depth up, which
+// stood every loose tape on its 0.060 m edge - the columns the user saw on the
+// desk (2026-12-06).
+const FLAT = new THREE.Matrix4().set(0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1);
 const HELD_TILT = new THREE.Matrix4().makeRotationX(-0.21);
 const REPAIR_TURN = new THREE.Matrix4().makeRotationY(Math.PI / 2);
 
