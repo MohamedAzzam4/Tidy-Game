@@ -389,11 +389,12 @@ allowlist; it does not restate the design.
   bench, the marks and the row predicate all ask it. `correct` counts a
   correctly placed damaged tape, so **the soundness term comes out of
   `model.ts:207` and `:267`**; the row predicate at `:217` gains it, and
-  `isComplete` at `:274-277` is rebuilt on row completeness
-  (`rows.every(rowComplete)`) so the job milestone cannot fire on a full board
-  with a damaged tape seated. Every site, the truth table over (`defect`,
+  `isComplete` at `:274-277` is rebuilt on row completeness,
+  `board.rows.every((row) => rowComplete(row.index))` - the form that fits
+  `rowComplete(index)` at `:221` and the one `cabinetComplete` uses at `:230` -
+  so the job milestone cannot fire on a full board with a damaged tape seated. Every site, the truth table over (`defect`,
   `repaired`), the nine breaking assertions across three tests plus one retitle,
-  and the fifteen `spec.md` passages and five `test-plan.md` rows are
+  and the eighteen `spec.md` passages and six `test-plan.md` rows are
   enumerated in `plan-m3.md` section 3.11. The code, the tests and the three
   documents move in one commit, and its message names them.
 - **Verify**: T-DEFECT rewritten for the new rule - a damaged tape of each of
@@ -434,7 +435,8 @@ allowlist; it does not restate the design.
   `threejs/src/three/layout.ts` (spawn point, eye height, `PLAYER_FOV`,
   `BENCH_REACH_M`, `REACH_HYSTERESIS_M`), `threejs/src/game/constants.ts`,
   `threejs/src/three/drag.ts` (`maxReachM`), `threejs/src/three/cameras.ts`
-  (`cameraMode` hand-off only), `threejs/tests/unit/input.spec.ts`,
+  (`cameraMode` hand-off only), `threejs/src/three/debug.ts` (`colliderCount`;
+  `instanceBox` exported), `threejs/tests/unit/input.spec.ts`,
   `threejs/tests/unit/player.test.ts`, `threejs/tests/e2e/walk.spec.ts`.
 - **Depends**: T3.1a, T3.1.
 - **Work**: the missing consumer for FR-13 and the `walk-locked.wasd` row
@@ -452,7 +454,8 @@ allowlist; it does not restate the design.
   `BENCH_FOV` 34 and back to 60. One pitch clamp: `PITCH_CLAMP` becomes 1.2 rad,
   the matrix row's text follows, `input.spec.ts:154-157` asserts 1.2, and the
   walker reuses the exported `clampPitch`. `DRAG.maxReachM` becomes
-  `PLAYER_REACH_M` 0.8, its own comment's arm's length. Collision is the
+  `PLAYER_REACH_M` 1.04 m, derived from the desk 0.80 m below the eye at 40
+  degrees off vertical (`plan-m3.md` §3.2), and its comment is corrected. Collision is the
   collider set and the resolution rule in `plan-m3.md` §3.2.2 (named meshes from
   `room.ts`, `shelf-boards` boxed per instance, axis-separated circle against
   AABB in XZ), never a hand-kept collider list. Reach is
@@ -465,7 +468,7 @@ allowlist; it does not restate the design.
   test stopping outside the desk, the bench, a shelf and a wall, and walking over
   the mat and the return pad without stopping; a preset switch leaving the
   player in place and the camera back at the eye on the next frame; a drop
-  beyond 0.8 m refused.
+  beyond 1.04 m refused.
 
 ### T3.2 Bench as a place, and the bench frame
 - **Files**: `threejs/src/three/layout.ts` (`REPAIR_VIEW` with fov 60 and an
@@ -501,14 +504,15 @@ allowlist; it does not restate the design.
 ### T3.3 Carry, floor and the mat
 - **Files**: `threejs/src/game/repairModel.ts` (Create: shared types and the
   three machine stubs), `threejs/src/three/interaction.ts` (`setPickable`, the
-  floor surface test, `DropResult.pose`, the drop calling `setLoosePose`),
+  floor surface test, the mat kind and `'mat-busy'`, `DropResult.pose`, the drop
+  calling `setLoosePose`), `threejs/src/three/drag.ts` (the mat plane),
   `threejs/src/game/model.ts` (`setLoosePose`), `threejs/src/game/worldgen.ts`
   (`BoardTape` pose fields `setLoosePose` writes), `threejs/src/three/layout.ts`
   (`REPAIR_OUT`, `FALL_MS`), `threejs/src/game/constants.ts`,
   `threejs/src/game/shell.ts` (the session, the `'repair'` pose branch in
   `syncInstance`), `threejs/tests/unit/repairModel.test.ts`,
   `threejs/tests/unit/model.spec.ts`, `threejs/tests/e2e/carry.spec.ts`,
-  `threejs/tests/e2e/floor.spec.ts`.
+  `threejs/tests/e2e/floor.spec.ts`, `threejs/tests/e2e/bench-mat.spec.ts`.
 - **Depends**: T3.2.
 - **Work**: first the writer the model is missing: `setLoosePose(id, pose)`,
   because nothing outside `worldgen` writes a loose tape's `x/y/z/yaw` and the
@@ -517,24 +521,32 @@ allowlist; it does not restate the design.
   pick up a damaged tape from the pile or from a row (which unfiles it), carry
   it, drop it anywhere on the floor or put it on the mat. The floor is a drop
   surface across the whole room for every tape (user, 06:17): the surface test
-  is a raycast against the floor plane when `surfaceAim` returns its fallback,
+  is a raycast at y = 0 run in `dropTarget`'s `'return'` branch with the
+  pointer ray (three conditions and no distance among them, so the reach cannot
+  decide whether the floor rule exists), the landing is where the tape is held,
   the landing pose travels out of `endDrag` in `DropResult.pose` and is written
   with `setLoosePose`, the tape falls over `FALL_MS` 200 to y `TAPE_H/2`
-  0.007875 with its yaw unchanged, and `surfaceId` is the nearest declared floor
-  patch (§3.5.1). A release that hits no surface at all - a wall, a window, the
-  ceiling - still keeps the tape in his hand (the 2026-12-05 rule); that
-  boundary is D2 in `plan-m3.md` section 3.5. A tape on the mat transits 0.25 s
-  to the repair pose during `repair.phase='entering'` and is not pickable while
-  it sits there; the tape in his hand is `held` and the tape on the mat is
+  0.007875 with its yaw unchanged and the fall is owned by the drag's `advance`
+  loop, and `surfaceId` is the nearest declared floor patch (§3.5.1). A release
+  that hits no surface at all - a wall, a window, the ceiling - still keeps the
+  tape in his hand (the 2026-12-05 rule); that boundary is D2 in `plan-m3.md`
+  section 3.5. The mat is a drop surface of its own (§3.3.1): the plane bounded
+  to its rectangle, `kind: 'mat'` with the repair landing pose over 0.25 s
+  during `repair.phase='entering'`, `kind: 'mat-busy'` for a second tape while
+  one is on the mat (the tape stays in his hand, like `'return'`), and the mat
+  tape pickable only while `repair.phase` is `'idle'`, which cancels the repair; the tape in his hand is `held` and the tape on the mat is
   `repair`, both states the spec already declares (`spec.md:362`). There is no
   queue and no carry machine: he puts each tape on the mat himself, so the queue
   would only ever be observed. This task creates `repairModel.ts` with the three
   machine stubs so T3.4 and T3.5 are independent.
 - **Verify**: T-BENCH rows e and f; a dropped tape stays where it was dropped
   after `resync()` at three places in the room, each with the right
-  `surfaceId`; a release aimed at a wall keeps the tape in his hand; a mat
-  tape's matrix is unchanged by `resync()`; on the right stack the top tape is
-  pickable and the ones under it are not.
+  `surfaceId`; a release aimed at a wall keeps the tape in his hand; a downward
+  aim over the desk lands on the desk, never on the floor under it; a mat
+  tape's matrix is unchanged by `resync()`; a second tape dropped on an
+  occupied mat returns `'mat-busy'` and stays in his hand; the mat tape is
+  unpickable during a phase and picking it up when idle cancels the repair; on
+  the right stack the top tape is pickable and the ones under it are not.
 
 ### T3.4 Pencil rewind
 - **Files**: `threejs/src/game/repairModel.ts`, `threejs/src/game/constants.ts` (`rewindMachine`),

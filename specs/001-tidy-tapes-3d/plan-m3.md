@@ -1,6 +1,6 @@
 # Milestone 3 — Repair: implementation plan
 
-State: **revision 4, 2026-12-06**. Nothing in this milestone is built.
+State: **revision 6, 2026-12-06**. Nothing in this milestone is built.
 Covers tasks **T3.1a to T3.6** of `tasks.md`; it is Milestone 3 of `plan.md` §12.
 
 Revision 2 folded in the user's design correction of 06:05 (no automatic camera,
@@ -11,6 +11,17 @@ the same pass, adopted the surfaces `plan.md` §6 and `debug.ts` already declare
 instead of inventing parallel ones. Revision 4 applies the 21 findings of the
 delta review (6 blockers, 14 majors, 1 nit) and answers every one of them in
 the appendix, D1 to D21.
+
+Revision 5 folded in the parent's own read of revision 4. Revision 6 folds in
+the closure check (17 of 21 closed, D9 and D20 not closed, D7 partly, eight new
+problems of which four blocking) and the parent's correction of his own premise
+about the floor test. What changed: the floor test is decoupled from the reach
+and lands where the tape is held (§3.5.1), `PLAYER_REACH_M` is derived at 1.04 m
+(§3.2), the mat becomes a real drop surface with its own kind and a refusal for a
+second tape (§3.3.1), `REPAIR_OUT`'s y is the bench top 0.873 not the mat
+(§3.3), the fall has an owner (§3.5.1), `isComplete` uses the form that fits
+`rowComplete` (§3.11), `debug.ts` joins T3.1b, and three more passages join the
+rewrite list (§3.11).
 
 Finding numbers cited inside sections 1 to 8 are the round-1 review's 25, and
 the appendix reconciles those. The delta review's 21 are cited as D1 to D21 and
@@ -216,11 +227,21 @@ through the bench has not done the task.
   row's text (`input.ts:83`) becomes "+-1.2 rad", and `input.spec.ts:154-157`
   asserts 1.2. The walker reuses the exported `clampPitch` (`input.ts:203-205`)
   rather than carrying a second clamp.
-- **The drag's reach comes back to arm's length.** `DRAG.maxReachM` is 6.0
-  because "ours does not yet [walk]" and its own comment says to tighten it to
-  about 0.8 m when the player can walk (`drag.ts:31-41`). T3.1b is that moment:
-  the value becomes `PLAYER_REACH_M` 0.8 and `drag.ts` joins the allowlist. A
-  first-person player who can file from 6 m is not first-person.
+- **The drag's reach comes back to arm's length, and it is derived.**
+  `DRAG.maxReachM` is 6.0 because "ours does not yet [walk]" (`drag.ts:26-45`),
+  and it is a **camera-to-target** distance. T3.1b replaces it with
+  `PLAYER_REACH_M` **1.04 m**, still camera-to-target, and `drag.ts` joins the
+  allowlist. The arithmetic, because 0.8 came from a comment and a comment is
+  not a derivation: the desk surface is at y 0.82 (`layout.ts:233`) and the eye
+  at 1.62, so the drop to it is 0.80 m and the ray length to reach that plane is
+  `0.80 / |dirY|` - 0.80 straight down, and 0.80 / cos 40 deg = **1.04 m** at a
+  comfortable 40 degrees off vertical. The mat has to be reachable too, and it
+  is: from the closest legal stance (0.675 m in XZ, bench half-depth 0.425 +
+  `PLAYER_RADIUS` 0.25, `room.ts:914`) and 0.735 m below the eye (`matTop`
+  0.885), the ray length is `sqrt(0.675^2 + 0.735^2)` = **0.998 m**, inside
+  1.04. The far end of the bench is 1.2 m in XZ and 0.75 m down, 1.42 m of ray,
+  so it is out - he walks round. The drag's comment is corrected to 1.04 and to
+  the two surfaces it has to reach.
 - **Acceptance**: a unit test on the integrator at a fixed step (walk,
   accelerate, stop, pitch clamp 1.2, no drift when idle, `MAX_STEP` clamping); a
   page test that walks from the home station to the bench and sees `mode`
@@ -228,9 +249,13 @@ through the bench has not done the task.
   answers when he stands there (§3.2) - and back to `'walk'` past the hysteresis
   (§3.2.1); a collision test per §3.2.2; a test that a preset switch leaves the
   player where they stood and that the camera returns to the eye; and a test
-  that `DRAG.maxReachM` is 0.8 and a drop beyond it is refused.
+  that `PLAYER_REACH_M` is 1.04 m, that a 40-degree look-down at the desk is
+  accepted and a 60-degree one refused, and that a drop at his feet on the floor
+  lands.
 - **Files**: `threejs/src/three/player.ts` (create),
   `threejs/src/game/shell.ts`, `threejs/src/three/input.ts`,
+  `threejs/src/three/debug.ts` (`colliderCount`; `instanceBox` exported, it is
+  module-private at `debug.ts:105`),
   `threejs/tests/unit/input.spec.ts`, `threejs/src/three/layout.ts` (spawn, eye
   height, `PLAYER_FOV`, `BENCH_REACH_M`), `threejs/src/game/constants.ts`,
   `threejs/src/three/drag.ts` (`maxReachM`), `threejs/src/three/cameras.ts`
@@ -321,13 +346,18 @@ or on the floor.
   completion the finished tape is placed on the bench's right-hand end and the
   repaired ones stack there. When he leaves the bench the stack goes with him if
   the M4 tray exists (§3.5).
-- **`REPAIR_OUT`, with a number**: x **3.10**, z **1.75**, y `matTop` 0.885.
-  Derived: the mat's right edge is x 2.93 (`room.ts:935`, 0.36 m wide centred at
-  2.75), a tape is 0.092 m along its spine, so a stack centred at 3.10 spans
-  3.054 to 3.146 - clear of the mat and clear of the return pad, which spans
-  2.92 to 3.02 (`room.ts:939-941`). **Anchor y is a surface height**; a tape
-  centred on it sits at `matTop + TAPE_H/2` = 0.8929. One convention in this
-  document: anchors are surfaces, tapes are centred on them.
+- **`REPAIR_OUT`, with a number**: x **3.10**, z **1.75**, y **0.873**, the
+  bench top - not the mat. Derived: the mat's right edge is x 2.93
+  (`room.ts:935`, 0.36 m wide centred at 2.75) and the bench top runs to
+  x 3.70, so at x 3.10 the surface under the tape is `benchTop` = `matTop` -
+  `matThickness` = 0.885 - 0.012 = **0.873** (`room.ts:905-909`,
+  `ROOM_DIMS.matThickness` at `room.ts:102`); a tape centred on it sits at
+  0.873 + `TAPE_H/2` = 0.8809. A stack centred at 3.10 spans 3.054 to 3.146 -
+  clear of the mat and clear of the return pad, 2.92 to 3.02
+  (`room.ts:939-941`). **Anchor y is a surface height**: anchors are surfaces,
+  tapes are centred on them. The earlier revision said `matTop` here, which
+  would have floated the stack 12 mm - three quarters of a tape thickness -
+  above the bench in the one close-up he will look at hardest.
 - **The state-to-pose path, stated.** `TapeView.state` gains `'held'` and
   `'repair'`, the two the spec already declares (`spec.md:362`; the pose module
   already names five, T1.4). `syncInstance` (`game/shell.ts:151-161`) gains one
@@ -355,8 +385,9 @@ or on the floor.
   boolean)` is a second gate checked first:
   `pickable(id) = setPickable(id) !== false && !isLoaded(id)`. So on the right
   stack **the top tape is pickable and the ones under it are not** - the earlier
-  wording "pickable like any loose tape" was false and is corrected - and a tape
-  on the mat is `setPickable false` even when it is the only thing there.
+  wording "pickable like any loose tape" was false and is corrected - and the
+  mat tape is `setPickable(false)` **while a repair phase is live**, not for
+  ever (§3.3.1).
 - **A defect mark follows its tape.** `writeMatrix` (`cassettes.ts:201-210`)
   copies the body matrix into the defect pool but sets `needsUpdate` only on the
   shell and label buffers; the defect pool's buffer is flagged only inside
@@ -367,6 +398,42 @@ or on the floor.
   shows a hole and `rowState().correct` drops. Nothing is frozen.
 - **Esc mid-gesture**: progress is discarded and the tape stays on the mat. The
   right-hand stack is unchanged.
+
+##### 3.3.1 The mat is a drop surface
+
+Without a plane of its own the bench is not a surface at all: an aim at the mat
+today crosses the desk plane at y 0.82 (`drag.ts:140`) 65 mm *below* the mat,
+fails `overDesk` because the point is not over the desk, and falls through to
+`'return'` - so a tape aimed at the mat would land on the floor. The mat needs
+five things, and the earlier revision named none of them.
+
+- **The plane.** `surfaceAim` (`drag.ts:109-143`) gains a mat plane at `matTop`
+  0.885, tested **before** the desk plane because it is above it and a downward
+  ray meets it first, and bounded to the mat rectangle: x 2.75 +- 0.18, z
+  1.75 +- 0.14 (`room.ts:935`, 0.36 x 0.28). Outside that rectangle the plane
+  does not exist, so the rest of the bench top stays un-droppable in M3: the mat
+  is where a tape is repaired, and the bench's right-hand end is where the
+  repaired stack goes.
+- **The kind.** `dropTarget` (`interaction.ts:419`) returns `kind: 'mat'` for a
+  point inside the rectangle and within 0.01 m of `matTop`.
+- **The landing pose.** x 2.75, z 1.75, y `matTop + TAPE_H/2` = 0.8929, yaw
+  `REPAIR_YAW` on the `REPAIR_TURN` x `FLAT` basis (the state-to-pose path
+  above), reached over `TRANSIT_MS` 250 with `repair.phase = 'entering'`, and
+  written by `setLoosePose` at the start so a `resync()` mid-transit leaves the
+  tape on the mat.
+- **One tape on the mat.** A `'mat'` drop while the session already holds a tape
+  returns `kind: 'mat-busy'`, handled exactly like `'return'`
+  (`interaction.ts:486`): the tape stays in his hand, the drag stays live, the
+  `invalid` sound plays, and `onDrop` still reports it. One member, one
+  producing condition, one consuming branch; the test that keeps it honest is a
+  second tape dropped on an occupied mat, which must stay in the hand.
+- **Getting off the mat.** While a phase is live (`entering`, `rewinding`,
+  `peeling`, `placing`, `painting`, `finishing`) the mat tape is
+  `setPickable(false)`, which is what keeps a tool gesture from grabbing it.
+  When `repair.phase` is `'idle'` it is pickable, and picking it up **cancels**
+  the repair: progress is discarded, the phase stays `'idle'`, and the tape is
+  `held` again. Without that case a tape put on the mat could never leave it
+  except by being repaired.
 
 ### 3.4 The completion seam: five lines, one owner, one direction
 
@@ -421,28 +488,62 @@ return spot.
 The rule is one sentence; the mechanism is four things, and the earlier revision
 named none of them.
 
-1. **The floor becomes an aim target.** `surfaceAim` (`drag.ts:109-143`) can only
-   return a row-plane crossing, the desk plane at y 0.82, or `dragAim`'s
-   fixed-distance point floored at 0.30 - so today "aimed at the floor" and "hit
-   nothing" are the same input and a floor test on it cannot exist. `Interaction`
-   takes the floor mesh (`room-floor`, `room.ts:530`, fetched the way `desk-top`
-   is at `game/shell.ts:392`) and, when `surfaceAim` returns the fallback, casts
-   the pointer ray against the floor plane y = 0 and tests the hit against the
-   room footprint. A hit is a floor drop; no hit (aiming up or horizontally) is
-   "nothing", which keeps the 2026-12-05 rule: the tape stays in his hand and the
-   drag stays live.
+1. **The floor test lives in `dropTarget`'s `'return'` branch, and it is
+   decoupled from the reach.** Two earlier drafts of this section were wrong and
+   both are worth recording, because each looked right. Keying the test on
+   "`surfaceAim` returned the fallback" fails at the shipped `maxReachM` 6.0:
+   the desk plane at y 0.82 (`drag.ts:140`) is unbounded in XZ, so every
+   downward aim within reach meets it first and the fallback never fires. It
+   *works* at `PLAYER_REACH_M` 0.8, but for the wrong reason and with a worse
+   effect: at 0.8 the desk plane is out of reach (0.80 m straight down,
+   `0.80 / |dirY|` along the ray), every downward aim falls back, the floor cast
+   hits y 0 under the desk, and `overDesk` (`interaction.ts:398-406`, XZ inside
+   the footprint and y < 1.6) passes - so a player placing a tape on the desk
+   gets a **desk drop evaluated at floor level**. Lengthen the reach until the
+   desk is reachable again, 1.04, and the desk plane wins and the floor rule
+   dies instead. The reach value would be silently deciding whether the floor
+   rule exists, which is not a property to ship.
+   So `dropTarget` (`interaction.ts:419`, called at `:482`) takes the pointer
+   ray, and its `'return'` branch (`interaction.ts:429`) - no free slot, not
+   over the desk, not on the mat - runs the floor test. Three conditions, and
+   **no distance among them**: the ray points down (`dirY < -1e-6`); its
+   crossing of the floor plane `y = 0` (the slab's top, `room.ts:525-530`) is
+   inside the room footprint; and the held tape's XZ is inside the room. A pass
+   is `kind: 'floor'`.
+   - **The landing XZ is where the tape is in his hand**, the point
+     `dragPosition` already computes (`drag.ts:145-152`), not the ray's
+     crossing: a release is a drop, not a throw. The ray decides
+     floor-versus-nothing and nothing else, which is what removes the reach from
+     this rule entirely.
+   - `endDrag` (`interaction.ts:477-486`) recomputes the ray at release from the
+     last pointer position, the same `aim(x, y)` `updateDrag` uses at `:467`;
+     `drag.aim` is a point and all the call has today.
+   - **Behaviour change, named:** today an aim past the desk edge gives
+     `'return'` and the tape stays in his hand. After this, the same aim, if it
+     points down with the floor inside the room, puts the tape on the floor.
+     That is the rule he gave at 06:17, and it is tested by aiming past the desk
+     edge as well as at open floor.
+
 2. **The drop carries its landing pose.** `DropResult` (`interaction.ts:187-199`)
    gains `pose: {x, y, z, yaw}`, filled by `endDrag` for every kind that lands
-   (slot, desk, floor). The shell subscribes `onDrop` (`installInteraction`,
+   (slot, desk, mat, floor). The shell subscribes `onDrop` (`installInteraction`,
    `game/shell.ts:243-297`, passes none today) and calls `setLoosePose` from it.
    Reporting the aim point is not enough, which is why the field is new.
 3. **The landing pose**: y = `TAPE_H/2` = 0.007875 (a tape lying on the floor),
-   XZ = the floor-plane hit, yaw = the drag's yaw **unchanged** - a dropped tape
+   XZ = where it was held, yaw = the drag's yaw **unchanged** - a dropped tape
    lies as it fell, so no snap and no `deskYaw` (`drag.ts:184-186`). It is
    **not** routed through the desk settle (`interaction.ts:527-534`), which
-   starts at desk-centre height and snaps yaw to the 15 degree grid.
-4. **The fall**: `FALL_MS` 200, the tape's y easing from its release height to
-   `TAPE_H/2` with XZ fixed. The model pose is written at the start, so a
+   starts at desk-centre height and snaps yaw to the 15 degree grid. The reach
+   limit is about his arm, not about which parts of the floor count: the whole
+   floor is a surface, and he walks to the part he wants and drops there.
+4. **The fall, and its owner**: `FALL_MS` 200, the tape's y easing from its
+   release height to `TAPE_H/2` with XZ fixed. The owner is the drag's own
+   settle loop, `advance` (`interaction.ts:659-682`), driven by `update` and
+   never by a timer: `settleFrame` gains a fourth shape, `fall`, 200 ms ease-out
+   with no hop, and `endDrag` sets `drag.phase = 'settling'` with `settleDest`
+   at `TAPE_H/2` on the same tail the slot and desk settles use (`:535-537`).
+   The `tuck` sound at `:674` stays with the slot and desk shapes only. The
+   model pose is written at the start by `onDrop` -> `setLoosePose`, so a
    `resync()` mid-fall puts the tape on the floor immediately.
 
 **Which surface a floor tape names.** FR-2 requires a `surfaceId`, and the
@@ -593,7 +694,7 @@ its own allowlist and its own commit is the only version a reviewer can check.
 | `model.ts:196` | `tapeIsSound` = not blocked or repaired | kept, and it moves from the filing guard to the row-completion predicate |
 | `model.ts:207`, `:267` | `correct` counts a tape only if its group matches **and** it is sound | **the soundness term comes out of both**, so a correctly placed damaged tape counts: it is correctly placed |
 | `model.ts:217` | `complete = filled === 8 && correct === 8` | gains `&& every seated tape is sound` - reading (i) |
-| `model.ts:274-277` | `isComplete` = filed 512, misfiles 0, correct 512 | **rebuilt on row completeness**: `rows.every(rowComplete)`. Without this the job milestone fires at `:251` on a full board with a damaged tape seated, while the row holding it never completes - the rule would be expressed at row level and never reach the thing that ends the game |
+| `model.ts:274-277` | `isComplete` = filed 512, misfiles 0, correct 512 | **rebuilt on row completeness**: `board.rows.every((row) => rowComplete(row.index))`, the form that fits `rowComplete(index)` (`:221`) and the one `cabinetComplete` already uses (`:230`); `rows.every(rowComplete)` would pass a row object where an index is expected. Without this the job milestone fires at `:251` on a full board with a damaged tape seated, while the row holding it never completes - the rule would be expressed at row level and never reach the thing that ends the game |
 | `model.ts:291` | `file()` returns `blocked-defect` | deleted |
 | `game/shell.ts:236-241` | `canFile` re-composes the defect rule | becomes "the slot is free and the tape is loose" |
 | `interaction.ts:189-194, 424, 486, 496` | a `blocked-defect` drop kind with a comment and three branches | deleted - a branch that can never be produced is the dormant-API mistake (LESSONS 27) |
@@ -640,12 +741,16 @@ silent misfile; a repaired tape behaves exactly like a sound one, so its row
 completes; `resync()` leaves the seated damaged tape where it is.
 
 **The documents move with the code, in one commit, and the message names them.**
-Fifteen `spec.md` passages and five `test-plan.md` rows:
+Eighteen `spec.md` passages and six `test-plan.md` rows:
 
 - the blocked rule: `spec.md:141` (the `correct` definition - "a tape counts only
   when it is sound"), `:142`, `:272` (US3), `:290` (US3 acceptance scenario 2,
   not US2), `:318-320` (US4 tray), `:383-384` (FR-4), `:467` (the matrix row),
   `:957` (the OQ-3 note);
+- the old completion rule, false under D17: `spec.md:148-149` ("Job Complete:
+  all 512 slots filled, zero misfiles"), `:999` (the same sentence in the
+  worldgen section), and `test-plan.md:75` (T-MODEL: "completion requires 512
+  correct + zero misfiles");
 - the design this milestone abolishes, which the earlier list omitted entirely:
   `spec.md:260-262` (US3: camera glides to the bench preset, 3-slot tool tray),
   `:275-276` (US3: flies to the outlined return spot), `:390-394` (FR-5: return
@@ -654,7 +759,8 @@ Fifteen `spec.md` passages and five `test-plan.md` rows:
   buttons glide the player, **and "the player has no physics: no collision with
   furniture"** - which T3.1b reverses), `:464-473` (FR-13: the pitch row, the
   "no player physics" parenthetical, the bench rows);
-- `test-plan.md:72` (T-FEEL: camera glide), `:81` (T-DEFECT), `:82` (T-BENCH:
+- `test-plan.md:72` (T-FEEL: camera glide), `:75` (T-MODEL: the completion
+  sentence), `:81` (T-DEFECT), `:82` (T-BENCH:
   "restores camera and mode; correct tools in slots"), `:85` (T-PAINT), `:86`
   (T-REPAIRED: "landing inside return-spot outline");
 - `plan.md:312` (the file-inventory row).
@@ -675,10 +781,10 @@ is edited in this commit (finding 1). "Ships" is the delta only (finding 21).
 
 | Task | Files | Ships |
 | --- | --- | --- |
-| T3.1a | `game/constants.ts`, `game/model.ts`, `game/worldgen.ts`, `game/shell.ts`, `three/interaction.ts`, `tests/unit/model.spec.ts`, `tests/e2e/journey.spec.ts`, `specs/001-tidy-tapes-3d/spec.md`, `plan.md`, `test-plan.md` | damaged tapes file: `blocked-defect` gone, `tapeNeedsRepair`, `correct` without the soundness term, row completion with it, `isComplete` on row completeness, the fifteen spec passages and five test-plan rows |
+| T3.1a | `game/constants.ts`, `game/model.ts`, `game/worldgen.ts`, `game/shell.ts`, `three/interaction.ts`, `tests/unit/model.spec.ts`, `tests/e2e/journey.spec.ts`, `specs/001-tidy-tapes-3d/spec.md`, `plan.md`, `test-plan.md` | damaged tapes file: `blocked-defect` gone, `tapeNeedsRepair`, `correct` without the soundness term, row completion with it, `isComplete` on row completeness, the eighteen spec passages and six test-plan rows |
 | T3.1 | `cassettes.ts`, `game/shell.ts` (wiring, mask), `debug.ts`, `tests/unit/cassettes.spec.ts`, `tests/e2e/defects.spec.ts` | real marks replacing the placeholder, `setDefect` wired, marks in the ink mask, `defectMarks()`, the defect pool's `needsUpdate` so a mark follows its tape, the look gate |
 | T3.2 | `game/shell.ts`, `input.ts`, `layout.ts`, `game/constants.ts`, `debug.ts`, `tests/unit/input.spec.ts`, `tests/e2e/bench.spec.ts` | `mode`/`repair.phase` set and read, `GameHooks.state()` implemented, `REPAIR_VIEW` with fov 60 and an explicit up, the bench zoom (`PLAYER_FOV` to `BENCH_FOV`), `BENCH_REACH_M` and its hysteresis, `bench.r`/`bench.escape` flipped to live, the bench frame |
-| T3.3 | `game/shell.ts`, `game/model.ts`, `game/worldgen.ts` (`TapeState`), `three/interaction.ts`, `three/layout.ts` (`REPAIR_OUT`, `FALL_MS`), `game/constants.ts`, `repairModel.ts` (create: session types), `tests/unit/repairModel.test.ts`, `tests/unit/model.spec.ts`, `tests/e2e/carry.spec.ts`, `tests/e2e/floor.spec.ts` | `setLoosePose` and every caller, pick up, carry, the floor as a drop surface (`'floor'` kind, the floor-plane aim, `DropResult.pose`, the fall), place on the mat, the state-to-pose branch, `setPickable` composing with `loaded` |
+| T3.3 | `game/shell.ts`, `game/model.ts`, `game/worldgen.ts` (`TapeState`), `three/interaction.ts`, `three/drag.ts` (the mat plane, `PLAYER_REACH_M`), `three/layout.ts` (`REPAIR_OUT`, `FALL_MS`), `game/constants.ts`, `repairModel.ts` (create: session types), `tests/unit/repairModel.test.ts`, `tests/unit/model.spec.ts`, `tests/e2e/carry.spec.ts`, `tests/e2e/floor.spec.ts`, `tests/e2e/bench-mat.spec.ts` | `setLoosePose` and every caller, pick up, carry, the floor as a drop surface (`'floor'` kind, the floor test in `'return'`, the held-XZ landing, `DropResult.pose`, the fall owned by `advance`), the mat as a drop surface (`'mat'`, `'mat-busy'`, the repair landing pose), the mat tape pickable when idle, the state-to-pose branch, `setPickable` composing with `loaded` |
 | T3.4 | `repairModel.ts`, `game/constants.ts`, `interaction.ts`, `game/shell.ts`, `sfx.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/rewind.spec.ts` | `rewindMachine`, the pencil gesture, ratchet sound |
 | T3.5 | `repairModel.ts`, `game/constants.ts`, `interaction.ts`, `game/shell.ts`, `sfx.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/sticker.spec.ts` | `stickerMachine`, the sticker stack, foley |
 | T3.6 | `repairModel.ts`, `game/constants.ts`, `interaction.ts`, `game/shell.ts`, `model.ts`, `sfx.ts`, `layout.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/paint.spec.ts`, `tests/e2e/repaired.spec.ts` | `paintMachine`, the completion seam, the way back, the repaired end state |
@@ -705,12 +811,12 @@ cited, not restated; new ones are marked.
 | `REPAIR_YAW` | 0.15 | rad | `repair_bench.gd:54` | `constants.ts` |
 | `BENCH_FOV` | 34 | deg | chosen here | `constants.ts` |
 | `ZOOM_MS` | 350 | ms | chosen here | `constants.ts` |
-| `REPAIR_OUT` | x 3.10, z 1.75, y `matTop` 0.885 | m | chosen here (user's right-out, 06:09); derivation in §3.3 | `layout.ts` |
+| `REPAIR_OUT` | x 3.10, z 1.75, y **0.873** (`benchTop`) | m | chosen here (user's right-out, 06:09); derivation in §3.3 | `layout.ts` |
 | `BENCH_REACH_M` | 1.2 | m | derived: bench half-length 0.95 (`room.ts:913`) + `PLAYER_RADIUS` 0.25 (§3.2.1) | `layout.ts` |
 | `REACH_HYSTERESIS_M` | 0.1 | m | chosen here: no flicker on the threshold | `constants.ts` |
 | `PLAYER_FOV` | 60 | deg | `plan.md` §8 (default gameplay fov) | `layout.ts` |
-| `PLAYER_REACH_M` | 0.8 | m | `drag.ts:31-41` (its own comment: arm's length once the player walks) | `drag.ts` |
-| `FALL_MS` | 200 | ms | chosen here: a dropped tape falls and settles (§3.5.1) | `constants.ts` |
+| `PLAYER_REACH_M` | 1.04 | m, camera-to-target | derived: desk 0.80 m below the eye (`layout.ts:233`) at 40 deg off vertical = 0.80 / cos 40; the mat is 0.998 m from the closest stance (§3.2) | `drag.ts` |
+| `FALL_MS` | 200 | ms | chosen here: a dropped tape falls and settles (§3.5.1), owned by `advance` (`interaction.ts:659-682`) | `constants.ts` |
 | eye height | 1.62 | m | `plan.md` §8.1 | `constants.ts` |
 | walk speed | 2.6 | m/s | `plan.md` §8.1 | `constants.ts` |
 | acceleration | 12 | m/s^2 | `plan.md` §8.1 | `constants.ts` |
@@ -811,9 +917,15 @@ T-STICKER, T-PAINT, T-REPAIRED); this milestone adds no parallel set. What is
 - the camera hand-off: a preset switch leaves the player where they stood and
   the camera returns to the eye on the next frame;
 - a damaged tape's mark follows it after a move of 0.5 m;
-- the floor drop: a release aimed at the floor at three places in the room lands
-  and stays with the right `surfaceId`, while a release aimed at nothing keeps
-  the tape in his hand;
+- the floor drop, stated as the rule he gave: a **downward** aim at open floor
+  lands with `kind: 'floor'`, at the held position, with the right `surfaceId`,
+  at three places in the room; an aim at a wall, out of the room or at the
+  ceiling keeps the tape in his hand; a downward aim over the desk lands on the
+  desk and never on the floor under it;
+- the mat: a tape aimed at the mat lands in the repair pose; a second tape
+  dropped while one is on the mat returns `'mat-busy'` and stays in his hand;
+  the mat tape is unpickable while a phase is live and pickable when idle, and
+  picking it up cancels the repair;
 - a full board with one damaged tape seated does not fire the job milestone;
 - the conveyor: one tape on the mat at a time, a finished tape at
   `REPAIR_OUT`, the second finished tape resting on the first, and the stack
@@ -913,25 +1025,44 @@ confirmed by the parent against the tree before this revision (17, 13, 1).
 | D2 | Fixed | §3.2.1: `BENCH_REACH_M` 1.2 m, derived as bench half-length 0.95 (`room.ts:913`) + `PLAYER_RADIUS` 0.25, with `REACH_HYSTERESIS_M` 0.1 m; both in §5; the page test asserts the pair (in at 1.2, out at 1.3) |
 | D3 | Fixed | §3.2 "Camera ownership, settled": `cameraMode` `'player'`/`'preset'`, a preset suspends the walker's writes and does not move the player, switching back snaps the camera to the eye next frame; one fov per thing (`PLAYER_FOV` 60, presets keep their own 62/58/70); FR-12 `spec.md:446-449` and FR-13 `:464-473` are in §3.11's rewrite list, including "no player physics", which T3.1b reverses |
 | D4 | Fixed | §3.2 "One pitch clamp": `PITCH_CLAMP` (`input.ts:98`) becomes 1.2 rad, the matrix row (`input.ts:83`) follows, `input.spec.ts:154-157` asserts 1.2, and the walker reuses the exported `clampPitch` (`input.ts:203-205`). No second clamp |
-| D5 | Fixed | §3.2 "The drag's reach comes back to arm's length": `maxReachM` 6.0 becomes `PLAYER_REACH_M` 0.8, `drag.ts` joins T3.1b's allowlist, and the acceptance test asserts 0.8 and a refusal beyond it |
+| D5 | Fixed | §3.2 "The drag's reach comes back to arm's length, and it is a horizontal limit": `maxReachM` 6.0 becomes `PLAYER_REACH_M` **1.04 m** camera-to-target, derived from the desk 0.80 m below the eye at 40 deg off vertical, `drag.ts` joins T3.1b's allowlist. **Corrected twice:** revision 4's 0.8 came from the comment; revision 5's 1.0 m XZ came from the mat and is withdrawn in revision 6 for the 1.04 arithmetic |
 | D6 | Fixed | `layout.ts:193` is `home` and is the spawn (§3.2); `room.ts:914` is `benchHalfZ` and is the half-depth (§5); `room.ts:913` is `benchHalfX` 0.95 and is the half-length (§3.2.1, §5). Both corrections are right |
 | D7 | Fixed | `game/constants.ts` is on T3.1a, T3.1b, T3.2, T3.3, T3.4, T3.5 and T3.6; `game/worldgen.ts` is on T3.1a (`TapeState`) and T3.3 (the `BoardTape` pose fields `setLoosePose` writes). `tasks.md` carries both |
 | D8 | Fixed by removal | §3.3: no queue object and no `carryMachine` - under D1 the player puts each tape on the mat himself, so a queue could only be observed and never consumed, the dormant-API shape LESSONS 27 names; `REPAIR_IN` is gone with it. §3.7 still defines three machines, and T3.3 no longer names a fourth |
-| D9 | Fixed | §3.3: `REPAIR_OUT` = x 3.10, z 1.75, y `matTop` 0.885, derived from the mat's right edge 2.93 (`room.ts:935`) and `TAPE_W` 0.092, clear of the return pad 2.92-3.02 (`room.ts:939-941`). One convention: **anchors are surface heights, tapes are centred on them**. `REPAIR_IN` deleted, and T3.2 no longer ships the return spot as a surface |
+| D9 | Fixed | §3.3: `REPAIR_OUT` = x 3.10, z 1.75, y `matTop` 0.885, derived from the mat's right edge 2.93 (`room.ts:935`) and `TAPE_W` 0.092, clear of the return pad 2.92-3.02 (`room.ts:939-941`). One convention: **anchors are surface heights, tapes are centred on them**. `REPAIR_IN` deleted, T3.2 no longer ships the return spot as a surface, and revision 6 adds §3.3.1: the mat as a drop surface with its own plane, kind, landing pose, `'mat-busy'` refusal and idle pick-up, which is what the closure check found missing |
 | D10 | Fixed | §3.3: "**No pose override exists**". The state-to-pose path is one `syncInstance` branch, `poseFor('repair', matPose, REPAIR_YAW)`, whose basis is `REPAIR_TURN` x `FLAT` (`cassettes.ts:54-64`) with yaw applied outside it, so the tape is turned 90 degrees and then 0.15 rad - stated, rather than left to be read two ways. Appendix row 4 and T3.3's Ships column corrected |
 | D11 | Fixed | §3.3 "Pickability composes": `pickable(id) = setPickable(id) !== false && !isLoaded(id)`, so on the right stack the top tape is pickable and the ones under it are not; the false sentence is withdrawn and named as withdrawn |
 | D12 | Fixed | §2a corrected (true of the CPU array, false of the frame, and the section now says which), §3.3 states it, and T3.1 ships the `needsUpdate` line with a 0.5 m test |
-| D13 | Fixed | §3.5.1: the floor test is a raycast against the floor plane, run when `surfaceAim` returns its fallback - `surfaceAim` never returns floor height (`drag.ts:109-143`) and `DropResult` carries only the aim point (`interaction.ts:187-199`), so the landing pose travels out in a new `DropResult.pose` written by `endDrag`; landing y is `TAPE_H/2` 0.007875 with yaw unchanged over `FALL_MS` 200, not the desk settle; `:486` is no longer cited as the change site |
+| D13 | Fixed | §3.5.1: the floor test is a raycast at `y = 0`, run in `dropTarget`'s `'return'` branch (`interaction.ts:429`), which is the seam that already knows nothing was hit; `dropTarget` (`:419`, called `:482`) takes the pointer ray, because `surfaceAim` never returns floor height (`drag.ts:140-142`) and `DropResult` carries only the aim point (`interaction.ts:187-199`); the landing pose travels out in a new `DropResult.pose`; landing y is `TAPE_H/2` 0.007875 with yaw unchanged over `FALL_MS` 200, not the desk settle. **Corrected in revision 5:** keying on the fallback could never fire for a downward aim; `:484`/`:486` withdrawn for `:419`/`:429`/`:482` |
 | D14 | Fixed | §3.5.1: `surfaceId` is the **nearest declared floor patch** (`floor-back`, `floor-left`, `floor-right`, `layout.ts:232-239`). No new id, so `supportGraphSchema` (`layout.ts:254`) and the 200-seed sweep are untouched, and `null` is not written because FR-2 requires an id (`spec.md:363-364`) |
 | D15 | Fixed | §3.5: the shell owns the flight, `repair.phase` is `'finishing'` while it runs, and the model pose is written at the start, so a `resync()` mid-flight lands the tape on the stack instead of snapping it back to the mat |
 | D16 | Fixed | New task **T3.1a** in §4 and `tasks.md`, with the five code files, three test files and three documents on its allowlist. T3.1 is now the look only |
-| D17 | Fixed | §3.11: `isComplete` (`model.ts:274-277`) is rebuilt on `rows.every(rowComplete)`, so the job milestone cannot fire while a row never completes; the assertion that pins it is named in "New assertions" and in T3.1a's Verify |
+| D17 | Fixed | §3.11: `isComplete` (`model.ts:274-277`) is rebuilt on `board.rows.every((row) => rowComplete(row.index))`, the form that fits `rowComplete(index)` (`:221`), so the job milestone cannot fire while a row never completes; the assertion that pins it is named in "New assertions" and in T3.1a's Verify |
 | D18 | Fixed | §6 now says "the soundness term comes out of `model.ts:207` and `:267`", matching the 3.11 table; `tapeNeedsRepair(tape) = tape.defect !== null && !tape.repaired` is written with its four-row truth table, including the repaired-not-cleared state FR-8 can load |
 | D19 | Fixed | §3.11 lists nine assertions across three tests (`model.spec.ts:148-161` rewritten whole, `:204-223` rewritten whole, `:352-369` with `:365` flipped) plus the retitle of `:352-369`; J-defect becomes the positive journey; `tray.spec.ts` is stated as unaffected, for the reason the reviewer gives |
-| D20 | Fixed | §3.11 lists fifteen `spec.md` passages: it adds `:141`, adds `:272`, relabels `:290` as US3, and adds the seven design passages the earlier list omitted (`:260-262`, `:275-276`, `:390-394`, `:441-443`, `:446-449`, `:464-473`), plus five `test-plan.md` rows (`:72`, `:81`, `:82`, `:85`, `:86`). The conflict the reviewer notes between §7 adopting `:81-86` and the plan removing what T-BENCH and T-REPAIRED assert is exactly why those rows are rewritten in the same commit |
+| D20 | Fixed | §3.11 lists eighteen `spec.md` passages: it adds `:141`, adds `:272`, relabels `:290` as US3, and adds the seven design passages the earlier list omitted (`:260-262`, `:275-276`, `:390-394`, `:441-443`, `:446-449`, `:464-473`), plus six `test-plan.md` rows (`:72`, `:75`, `:81`, `:82`, `:85`, `:86`), including the three that stated the old completion rule (`spec.md:148-149`, `:999`, `test-plan.md:75`), which the closure check found missing. The conflict the reviewer notes between §7 adopting `:81-86` and the plan removing what T-BENCH and T-REPAIRED assert is exactly why those rows are rewritten in the same commit |
 | D21 | Fixed | `tasks.md`: T3.2's Depends is now `T3.1b`; the "Blocked on Q4" sentence and the "until Q4 is answered" clause are deleted; the return-spot-surface clause is gone; T3.1b carries `drag.ts`, `cameras.ts`, `constants.ts` and `input.spec.ts`; T3.3 loses the queue, the carry machine and the pose override |
 
 **Nothing in this delta needs a decision from the user.** The three that would
 have (job-level completion, the floor as a real drop surface, which meshes block)
 were answered by the parent against the tree, and the rest are facts about the
 tree or consequences of the answers already given.
+
+### Closure check on revision 4, and the parent's correction
+
+The closure pass returned 17 of 21 closed, D9 and D20 not closed, D7 partly, and
+eight new problems of which four blocking. All of it is folded in above; this
+table says where. It also records the correction the parent made to his own
+premise, because that correction changed the floor rule's design.
+
+| # | What was open | Where it is answered |
+| --- | --- | --- |
+| C1 | D9/D7: the mat had no placement mechanism - no drop surface, no rectangle, no settle height, no rule for a second tape | §3.3.1: the mat plane bounded to 0.36 x 0.28, `kind: 'mat'`, the repair landing pose over `TRANSIT_MS` with `phase='entering'`, `'mat-busy'` for a second tape (handled like `'return'`, tape stays in his hand), and the mat tape pickable when idle, which cancels the repair |
+| C2 | D20: three passages stating the old completion rule were missing | `spec.md:148-149`, `spec.md:999`, `test-plan.md:75` added to §3.11's list; the counts are now eighteen `spec.md` passages and six `test-plan.md` rows |
+| C3 | `debug.ts` was not on T3.1b's allowlist although §3.2.2 needs a `colliderCount` field there, and `instanceBox` (`debug.ts:105`) is module-private | `threejs/src/three/debug.ts` added to T3.1b's files in §4 and in `tasks.md`, with `instanceBox` exported |
+| C4 | `REPAIR_OUT`'s y was `matTop` 0.885, but at x 3.10 the surface is `benchTop` 0.873, so the stack floated 12 mm | §3.3 and §5: y **0.873**, derived from `matTop - matThickness` (`room.ts:905-909`, `:102`), tape centred at 0.8809 |
+| C5 | the 200 ms floor fall had no owner | §3.5.1 item 4: the drag's `advance` (`interaction.ts:659-682`) via a fourth `settleFrame` shape, `drag.phase='settling'`, no `tuck` sound |
+| C6 | `rows.every(rowComplete)` does not fit `rowComplete(index)` (`model.ts:221`) | §3.11, §6, T3.1a and D17: `board.rows.every((row) => rowComplete(row.index))`, the form `cabinetComplete` already uses at `:230` |
+| C7 | **The parent's correction:** the fallback *does* fire for a downward aim at `PLAYER_REACH_M` 0.8, because the desk plane is 0.80 m below the eye and out of reach; and the combination is worse than the original worry - the floor cast hits y 0 under the desk and `overDesk` passes on XZ alone, so a desk placement becomes a desk drop evaluated at floor level; at any reach long enough to make the desk reachable, the desk plane wins and the floor rule dies | §3.5.1 item 1: the floor test moves into `dropTarget`'s `'return'` branch with the pointer ray, and its three conditions contain no distance, so the reach no longer decides whether the floor rule exists; the landing XZ is where the tape is held, so the ray decides floor-versus-nothing and nothing else |
+| C8 | `PLAYER_REACH_M` was taken from a comment (0.8), then derived from the mat (1.0 m in XZ) | §3.2 and §5: **1.04 m** camera-to-target, `0.80 / cos 40`, with the mat checked at 0.998 m from the closest stance |
+| C9 | wrong line citations in the floor section | `dropTarget` is defined at `interaction.ts:419`, called at `:482`, its `'return'` branch is `:429`; `surfaceAim`'s desk plane is `drag.ts:140` and the fallback `:142`; `:484`/`:486` are withdrawn as change sites |
