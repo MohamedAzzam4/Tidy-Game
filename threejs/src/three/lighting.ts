@@ -48,12 +48,14 @@ export const LIGHTING = {
     target: [-1.05, 1.8, -3.5] as const,
     shadowMapSize: 2048,
     /**
-     * Ortho half-extent: the shaft's own footprint. The room projected along a
-     * 30-degree light is about 7.7 m across, so 4.5 covers it with margin and
-     * leaves ~4.4 mm per texel at 2048 - enough for a 60 mm mullion to read as
-     * a bar rather than a smear.
+     * Ortho half-extent: every surface the sun can reach, not only the shaft's
+     * footprint. Measured in the shadow camera's own axes, the room needs 5.05
+     * on the -x side (the right wall and the floor beside it) and 4.71 at the
+     * top-front corner; 4.5 left both outside, which is a hard edge where
+     * shadowing stops rather than where the light does. 5.5 covers both and
+     * still leaves ~5.4 mm per texel at 2048, so a 60 mm mullion reads as a bar.
      */
-    frustum: 4.5,
+    frustum: 5.5,
     near: 0.5,
     far: 30,
     /** Godot `shadow_bias` 0.04 and `shadow_normal_bias` 2.5, in metres. */

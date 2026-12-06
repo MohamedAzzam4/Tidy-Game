@@ -40,10 +40,12 @@ describe('T-LIGHT rig', () => {
     expect(rig.sun.color.getHexString()).toBe('ffeecb');
     expect(rig.sun.intensity).toBeCloseTo(1.75, 5);
     expect(rig.sun.shadow.mapSize.x).toBe(2048);
-    // The shaft's footprint, not the whole room: 4.5 m half-extent since the
-    // sun moved onto the window's line, which is ~4.4 mm per texel at 2048.
-    expect(rig.sun.shadow.camera.left).toBe(-4.5);
-    expect(rig.sun.shadow.camera.right).toBe(4.5);
+    // Every surface the sun can reach, in the shadow camera's own axes: 5.05 m
+    // to the right wall, 4.71 m to the top-front corner, so 5.5 with margin.
+    // A smaller extent is a hard edge where shadowing stops, not where the
+    // light does.
+    expect(rig.sun.shadow.camera.left).toBe(-5.5);
+    expect(rig.sun.shadow.camera.right).toBe(5.5);
     expect(rig.sun.shadow.camera.far).toBe(30);
     // The sun's axis passes through the window's centre, so the light goes
     // through the opening rather than past it.
