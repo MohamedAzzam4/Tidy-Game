@@ -73,6 +73,8 @@ export interface LightingRig {
   shelfFill: THREE.PointLight;
   shelfFillRight: THREE.PointLight;
   tableFill: THREE.PointLight;
+  /** The desk lamp: the only shadow-casting point light in the room. */
+  lamp: THREE.SpotLight;
   ambient: THREE.AmbientLight;
 }
 
@@ -122,6 +124,32 @@ export function createLightingRig(scene: THREE.Scene): LightingRig {
     return light;
   };
 
+  /**
+   * The desk lamp as a real light (user's direction, 2026-12-06): the engine
+   * computes the pool instead of the room painting one. It sits where the shade
+   * is and points at the desk under it; the cone half-angle is the shade's own
+   * 0.34 rad, opened to 0.55 so light spills past the rim.
+   *
+   * The shadow camera is tight on purpose. With near 0.05 and far 3.0 the map
+   * returned shadow everywhere and the light contributed nothing at all -
+   * measured, four desk pixels byte-identical at two energies - and at near
+   * 0.15 / far 1.2 the pool appears. A lamp 0.37 m above its desk needs no more
+   * than that.
+   */
+  const lamp = new THREE.SpotLight('#ffd9a0', 0.6, 3.0, 0.55, 0.5, 2);
+  lamp.position.set(-2.765, 1.19, -1.9);
+  lamp.target.position.set(-2.765, 0.82, -1.9);
+  lamp.castShadow = true;
+  lamp.shadow.mapSize.set(1024, 1024);
+  lamp.shadow.camera.near = 0.15;
+  lamp.shadow.camera.far = 1.2;
+  lamp.shadow.bias = -0.0006;
+  lamp.shadow.normalBias = 0.01;
+  lamp.name = 'lamp';
+  scene.add(lamp);
+  scene.add(lamp.target);
+  lamp.target.updateMatrixWorld();
+
   const ambient = new THREE.AmbientLight(LIGHTING.ambient.colour, LIGHTING.ambient.energy);
   ambient.name = 'ambient';
   scene.add(ambient);
@@ -135,6 +163,7 @@ export function createLightingRig(scene: THREE.Scene): LightingRig {
     shelfFill: point('shelfFill', LIGHTING.shelfFill),
     shelfFillRight: point('shelfFillRight', LIGHTING.shelfFillRight),
     tableFill: point('tableFill', LIGHTING.tableFill),
+    lamp,
     ambient,
   };
 }

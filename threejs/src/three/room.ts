@@ -1301,14 +1301,6 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
   // a mapped curve darkens them into the wall instead of reading as light.
   const lampShade = new THREE.MeshBasicMaterial({ color: '#b25449', toneMapped: false });
   const lampGlow = new THREE.MeshBasicMaterial({ color: '#f6e2ae', toneMapped: false });
-  const lampPool = new THREE.MeshBasicMaterial({
-    map: lightPoolTexture(),
-    transparent: true,
-    opacity: 0.55,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    toneMapped: false,
-  });
   const dark = toonMaterial({ color: ROOM_COLOURS.dark });
   const cream = toonMaterial({ color: ROOM_COLOURS.cream });
 
@@ -1329,11 +1321,9 @@ export function buildProps(surfaces: Map<string, THREE.Box3>): { group: THREE.Gr
     // desk below, which is the part of the art the pick was made for.
     b.cone('desk-lamp-shade', 0.055, 0.13, 0.11, [0.045, 0.37, 0], lampShade, [0, 0, -0.35], group);
     b.plane('desk-lamp-bulb', [0.09, 0.09], [0.045, 0.335, 0], lampGlow, [-Math.PI / 2, 0, 0], group);
-    // The pool is light on the desk, not a decal in it: 4 mm clear of the top so
-    // it never fights the desk's own depth, and drawn after every opaque object
-    // so the additive blend lands on the finished desk rather than under it.
-    const pool = b.plane('desk-lamp-pool', [0.40, 0.40], [0.10, 0.010, 0.10], lampPool, [-Math.PI / 2, 0, 0], group);
-    pool.renderOrder = 2;
+    // No drawn pool: `lighting.ts` puts a real spot light in the shade and the
+    // desk receives the computed pool, so a painted one underneath would be a
+    // second, contradictory light.
 
     record('desk-lamp', 'lamp', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'metal shade, dark stem, 0.37 m tall');
   }
@@ -1611,29 +1601,6 @@ export function rowChannels(): { row: Row; box: THREE.Box3 }[] {
  * the shade and gone by the rim. Procedural rather than a file so the pool can
  * be resized with one constant and never ships as a second copy of the art.
  */
-function lightPoolTexture(): THREE.DataTexture {
-  // A DataTexture, not a canvas: the room also builds in node, where there is no
-  // document, and the unit tests build the whole room.
-  const size = 64;
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const dx = (x + 0.5) / size - 0.5;
-      const dy = (y + 0.5) / size - 0.5;
-      const r = Math.min(1, Math.sqrt(dx * dx + dy * dy) * 2);
-      const falloff = Math.max(0, 1 - r) ** 2;
-      const at = (y * size + x) * 4;
-      data[at] = 255;
-      data[at + 1] = 226 - Math.round(30 * r);
-      data[at + 2] = 168 - Math.round(40 * r);
-      data[at + 3] = Math.round(242 * falloff);
-    }
-  }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
-}
 
 /** Put the clock's drawn dial on the clock plane. */
 export function loadClockArt(root: THREE.Object3D, url = '/room/clock_numerals.png'): Promise<void> {

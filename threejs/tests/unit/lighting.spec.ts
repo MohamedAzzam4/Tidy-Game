@@ -13,9 +13,20 @@ describe('T-LIGHT rig', () => {
   const scene = new THREE.Scene();
   const rig = createLightingRig(scene);
 
-  it('has exactly one shadow-casting light', () => {
-    const casters = scene.children.filter((child) => (child as THREE.Light).isLight && (child as THREE.DirectionalLight).castShadow);
-    expect(casters.map((light) => light.name)).toEqual(['sun']);
+  it('casts shadow from the sun and the desk lamp, and from nothing else', () => {
+    // Two casters since 2026-12-06: the sun, and the desk lamp as a real spot
+    // light so its pool is computed rather than painted. Every other light is
+    // fill and must stay cheap.
+    const casters = scene.children.filter((child) => (child as THREE.Light).isLight && (child as THREE.Light).castShadow);
+    expect(casters.map((light) => light.name).sort()).toEqual(['lamp', 'sun']);
+    expect(rig.lamp.castShadow).toBe(true);
+    expect(rig.lamp.color.getHexString()).toBe('ffd9a0');
+    expect(rig.lamp.intensity).toBeCloseTo(0.6, 5);
+    expect(rig.lamp.angle).toBeCloseTo(0.55, 5);
+    // The shadow camera has to be tight: at near 0.05 / far 3.0 the map returned
+    // shadow everywhere and the lamp contributed nothing to the frame.
+    expect(rig.lamp.shadow.camera.near).toBeCloseTo(0.15, 5);
+    expect(rig.lamp.shadow.camera.far).toBeCloseTo(1.2, 5);
   });
 
   it('locks the sun to the approved constants', () => {
