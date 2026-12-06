@@ -11,7 +11,7 @@
  * without a browser, and keeps the browser test to the wiring.
  */
 
-export type Mode = 'walk-free' | 'walk-locked' | 'drag';
+export type Mode = 'walk-free' | 'walk-locked' | 'drag' | 'bench';
 
 export interface InputState {
   mode: Mode;
@@ -38,7 +38,9 @@ export interface InputEvent {
     | 'powerExpired'
     | 'doubleClick'
     | 'outsideClick'
-    | 'key';
+    | 'key'
+    | 'benchEnter'
+    | 'benchExit';
   /** Click landed on a tape. */
   onTape?: boolean;
   /** A drag is in progress and the pointer was released over this target. */
@@ -58,7 +60,8 @@ export type Effect =
   | 'walk'
   | 'pan'
   | 'closePanels'
-  | 'hintFreeCursor';
+  | 'hintFreeCursor'
+  | 'exitBench';
 
 export interface Transition {
   state: InputState;
@@ -87,8 +90,12 @@ export const INPUT_MATRIX: readonly MatrixRow[] = [
   { id: 'drag.releaseElsewhere', mode: 'drag (any)', action: 'click on empty air', result: 'nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05)', status: 'live' },
   { id: 'drag.escape', mode: 'drag (any)', action: 'Esc', result: 'cancel: return to prior pose', status: 'live' },
   { id: 'drag.powerExpires', mode: 'drag (any)', action: 'power expires', result: 'no effect on drag', status: 'live' },
-  { id: 'bench.r', mode: 'bench', action: 'R on damaged tape', result: 'enter repair (camera glide)', status: 'later', task: 'T3.2' },
-  { id: 'bench.escape', mode: 'bench', action: 'Esc / finish', result: 'exit to walk at bench station', status: 'later', task: 'T3.2' },
+  // T3.4's, not T3.2's (corrected 2026-12-06): "enter repair" needs the mat's tape
+  // state (T3.3) and the repair machines (T3.4/T3.5), and the camera glide that
+  // used to sit beside it is dead by the user's 06:05 decision. Flipping it in
+  // T3.2 would mean a live row whose case asserts nothing.
+  { id: 'bench.r', mode: 'bench', action: 'R on damaged tape', result: 'enter repair', status: 'later', task: 'T3.4' },
+  { id: 'bench.escape', mode: 'bench', action: 'Esc / finish', result: 'exit to walk at bench station', status: 'live' },
   { id: 'tray.doubleClick', mode: 'tray', action: 'double-click tape', result: 'load first free slot; if full: hint + invalid sound', status: 'later', task: 'T2.5' },
   { id: 'tray.headerDrop', mode: 'tray', action: 'drag header onto row', result: 'batch file what fits', status: 'later', task: 'T2.5' },
   { id: 'panel.escape', mode: 'skills panel', action: 'Esc / outside click', result: 'close; powers unaffected', status: 'later', task: 'T4.x' },
@@ -131,6 +138,19 @@ export function reduce(state: InputState, event: InputEvent): Transition {
     return { state: next, effects };
   }
 
+  if (event.type === 'benchEnter') {
+    // The bench answers to the body: the shell says when the player is standing
+    // in its reach, and this machine records it. A drag keeps the machine,
+    // because a tape in the hand outranks where he is standing.
+    if (next.mode === 'walk-free' || next.mode === 'walk-locked') next.mode = 'bench';
+    return { state: next, effects };
+  }
+
+  if (event.type === 'benchExit') {
+    if (next.mode === 'bench') next.mode = next.pointerLocked ? 'walk-locked' : 'walk-free';
+    return { state: next, effects };
+  }
+
   if (event.type === 'escape') {
     if (next.panelsOpen > 0) {
       next.panelsOpen -= 1;
@@ -141,6 +161,14 @@ export function reduce(state: InputState, event: InputEvent): Transition {
       next.mode = next.pointerLocked ? 'walk-locked' : 'walk-free';
       next.held = null;
       effects.push('cancelDrag');
+      return { state: next, effects };
+    }
+    if (next.mode === 'bench') {
+      // Puts the bench down and stays on his feet where he is. The shell latches
+      // this, so standing in reach does not put him back at the bench on the
+      // next frame; walking out of reach and back in re-arms it.
+      next.mode = next.pointerLocked ? 'walk-locked' : 'walk-free';
+      effects.push('exitBench');
       return { state: next, effects };
     }
     if (next.pointerLocked) {

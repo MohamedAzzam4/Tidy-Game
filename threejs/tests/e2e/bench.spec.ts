@@ -21,6 +21,7 @@ import path from 'node:path';
 type Shell = {
   ready: boolean;
   player: () => { x: number; z: number; yaw: number; mode: 'walk' | 'bench'; camera: 'player' | 'preset'; fov: number };
+  input: () => { mode: string };
   setPlayerCamera: () => void;
   look: (dx: number, dy: number) => void;
 };
@@ -112,7 +113,7 @@ test('T-BENCH: standing at the bench is the whole condition, and the lens is the
   expect((await player(page)).fov).toBeCloseTo(60, 0);
 });
 
-test('T-BENCH: the bench frame, at the M1 viewports, from his eye at the bench lens', async ({ page }, testInfo) => {
+test('T-BENCH: the bench frame, at the M1 viewports, from his eye at the bench lens', async ({ page }) => {
   test.setTimeout(300_000);
   await open(page);
   await walkToBench(page);
@@ -139,9 +140,60 @@ test('T-BENCH: the bench frame, at the M1 viewports, from his eye at the bench l
     return shell.player();
   }, MAT);
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-  const dir = path.join('tests', 'visual', 'shots', 't3.2', testInfo.project.name);
-  await page.screenshot({ path: path.join(dir, 'bench.png') });
-  console.log(`[bench-frame] ${JSON.stringify({ ...at, viewport: page.viewportSize(), shot: path.join(dir, 'bench.png') })}`);
+  // Both viewports from one walk. The 1920x1080 frame is the same scene at the
+  // same eye, resized: walking twice would double a two-minute test for a second
+  // aspect, and the resize is the same path the game takes when the window
+  // changes size.
+  const shots: string[] = [];
+  for (const viewport of [
+    { width: 1280, height: 800 },
+    { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const dir = path.join('tests', 'visual', 'shots', 't3.2', `${viewport.width}x${viewport.height}`);
+    await page.screenshot({ path: path.join(dir, 'bench.png') });
+    shots.push(path.join(dir, 'bench.png'));
+  }
+  console.log(`[bench-frame] ${JSON.stringify({ ...at, shots })}`);
   expect(at.mode).toBe('bench');
   expect(at.fov).toBeCloseTo(34, 0);
+});
+
+test('T-BENCH: Esc puts the bench down where he stands, and standing still does not pick it back up', async ({
+  page,
+}) => {
+  await open(page);
+  await walkToBench(page);
+  const atBench = await player(page);
+  expect(atBench.mode).toBe('bench');
+  expect((await page.evaluate(() => (window as unknown as { __shell: Shell }).__shell.input())).mode, 'the input machine agrees he is at the bench').toBe('bench');
+
+  // Esc is the real key on the real listener, not a reducer call.
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  const down = await player(page);
+  expect(down.mode, 'Esc puts the bench down').toBe('walk');
+  expect((await page.evaluate(() => (window as unknown as { __shell: Shell }).__shell.input())).mode).not.toBe('bench');
+  expect(down.x).toBeCloseTo(atBench.x, 6);
+  expect(down.z).toBeCloseTo(atBench.z, 6);
+
+  // The latch: he is still inside the reach, and the bench must stay down.
+  await page.waitForTimeout(1500);
+  expect((await player(page)).mode, 'standing in reach does not put him back at the bench').toBe('walk');
+  expect((await state(page)).mode).toBe('walk');
+
+  // And leaving the reach re-arms it, so the latch is not a permanent off switch.
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true })));
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyS', bubbles: true })));
+  const away = await player(page);
+  expect(Math.hypot(away.x - MAT.x, away.z - MAT.z), 'he has left the 1.3 m hysteresis').toBeGreaterThan(1.3);
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', bubbles: true })));
+  await page.waitForFunction(
+    () => (window as unknown as { __shell: Shell }).__shell.player().mode === 'bench',
+    undefined,
+    { polling: 100, timeout: 60_000 },
+  );
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', bubbles: true })));
+  expect((await player(page)).mode, 'coming back re-arms the bench').toBe('bench');
 });

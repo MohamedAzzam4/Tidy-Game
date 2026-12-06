@@ -121,7 +121,9 @@ let five findings through. Only the third list is new work.
 - The tape pool's ink mask (`game/shell.ts:170-173`) clones the shell pool
   only; the defect pools are not in it.
 - The two bench input rows, `bench.r` and `bench.escape`, both
-  `status: 'later', task: 'T3.2'` (`input.ts:90-91`). The reducer's `Mode` is
+  `status: 'later'` (`input.ts:90-91`): `bench.escape` flips in T3.2 and
+  `bench.r` in T3.4 (corrected 2026-12-06 - "enter repair" needs T3.3's mat and
+  T3.4's machine, and the glide beside it is dead by the user's 06:05 call). The reducer's `Mode` is
   `'walk-free' | 'walk-locked' | 'drag'` (`input.ts:14`) and has no `bench`.
 - `plan.md` §8.1's repair thresholds: wind 3.0 rad, peel 0.35 m, 3 marker
   strokes (`repair_bench.gd:19-21`). The 0.7 s camera glide that used to sit
@@ -893,7 +895,7 @@ is edited in this commit (finding 1). "Ships" is the delta only (finding 21).
 | --- | --- | --- |
 | T3.1a | `game/constants.ts`, `game/model.ts`, `game/worldgen.ts`, `game/shell.ts`, `three/interaction.ts`, `tests/unit/model.spec.ts`, `tests/e2e/journey.spec.ts`, `specs/001-tidy-tapes-3d/spec.md`, `plan.md`, `test-plan.md` | damaged tapes file: `blocked-defect` gone, `tapeNeedsRepair`, `correct` without the soundness term, row completion with it, `isComplete` on row completeness, the twenty-four spec passages and seven test-plan rows |
 | T3.1 | `cassettes.ts`, `game/shell.ts` (wiring, mask), `debug.ts`, `tests/unit/cassettes.spec.ts`, `tests/e2e/defects.spec.ts` | real marks replacing the placeholder, `setDefect` wired, marks in the ink mask, `defectMarks()`, the defect pool's `needsUpdate` so a mark follows its tape, the look gate |
-| T3.2 | `game/shell.ts`, `input.ts`, `layout.ts`, `game/constants.ts`, `debug.ts`, `tests/unit/input.spec.ts`, `tests/e2e/bench.spec.ts` | `mode`/`repair.phase` set and read, `GameHooks.state()` implemented, `REPAIR_VIEW` with fov 60 and an explicit up, the bench zoom (`PLAYER_FOV` to `BENCH_FOV`), `BENCH_REACH_M` and its hysteresis, `bench.r`/`bench.escape` flipped to live, the bench frame |
+| T3.2 | `game/shell.ts`, `input.ts`, `layout.ts`, `game/constants.ts`, `debug.ts`, `tests/unit/input.spec.ts`, `tests/e2e/bench.spec.ts` | `mode`/`repair.phase` set and read, `GameHooks.state()` implemented, `REPAIR_VIEW` with fov 60 and an explicit up, the bench zoom (`PLAYER_FOV` to `BENCH_FOV`), `BENCH_REACH_M` and its hysteresis, `bench.escape` flipped to live (`bench.r` moved to T3.4), the bench frame |
 | T3.3 | `game/shell.ts`, `game/model.ts`, `game/worldgen.ts` (`TapeState`), `three/interaction.ts`, `three/drag.ts` (the mat plane, `PLAYER_REACH_M`), `three/layout.ts` (`REPAIR_OUT`, `FALL_MS`, `floor-room`), `game/constants.ts` (`SCATTER_SURFACES` pinned), `specs/001-tidy-tapes-3d/spec.md`, `repairModel.ts` (create: session types), `tests/unit/repairModel.test.ts`, `tests/unit/model.spec.ts`, `tests/e2e/carry.spec.ts`, `tests/unit/worldgen.test.ts`, `tests/e2e/floor.spec.ts`, `tests/e2e/bench-mat.spec.ts` | `setLoosePose` and every caller, pick up, carry, the floor as a drop surface (`'floor'` kind, the floor test in `'return'`, the held-XZ landing, `DropResult.pose`, the fall owned by `advance`), the mat as a drop surface (`'mat'`, `'mat-busy'`, the repair landing pose), the mat tape pickable when idle, the state-to-pose branch, `setPickable` composing with `loaded` |
 | T3.4 | `repairModel.ts`, `game/constants.ts`, `interaction.ts`, `game/shell.ts`, `sfx.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/rewind.spec.ts` | `rewindMachine`, the pencil gesture, ratchet sound |
 | T3.5 | `repairModel.ts`, `game/constants.ts`, `interaction.ts`, `game/shell.ts`, `sfx.ts`, `tests/unit/repairModel.test.ts`, `tests/e2e/sticker.spec.ts` | `stickerMachine`, the sticker stack, foley |

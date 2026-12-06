@@ -273,6 +273,9 @@ export function bootGame(options: ShellOptions): Shell {
    */
   const MAT = { x: 2.75, z: 1.75 } as const;
   let atBench = false;
+  // Set when Esc puts the bench down, cleared when he leaves its reach: a
+  // keypress must not be undone by standing still.
+  let benchSuppressed = false;
   let fov = PLAYER_FOV;
   let fovFrom = PLAYER_FOV;
   let fovT0 = 0;
@@ -412,6 +415,12 @@ export function bootGame(options: ShellOptions): Shell {
     },
     onEvent: (_event, transition) => {
       if (transition.effects.includes('cancelDrag')) interaction.cancelDrag();
+      if (transition.effects.includes('exitBench')) {
+        benchSuppressed = true;
+        atBench = false;
+        fovFrom = fov;
+        fovT0 = performance.now();
+      }
     },
   });
 
@@ -454,11 +463,19 @@ export function bootGame(options: ShellOptions): Shell {
       // and back, and the camera's position never leaves his eye.
       const here = walker.position();
       const distance = Math.hypot(here.x - MAT.x, here.z - MAT.z);
+      if (benchSuppressed && distance > BENCH_REACH_M + REACH_HYSTERESIS_M) benchSuppressed = false;
       const wasAtBench = atBench;
-      atBench = atBench ? distance <= BENCH_REACH_M + REACH_HYSTERESIS_M : distance <= BENCH_REACH_M;
+      atBench = benchSuppressed
+        ? false
+        : atBench
+          ? distance <= BENCH_REACH_M + REACH_HYSTERESIS_M
+          : distance <= BENCH_REACH_M;
       if (atBench !== wasAtBench) {
         fovFrom = fov;
         fovT0 = now;
+        // The input machine records the place too, so `__shell.input()` and
+        // `__TIDY_DEBUG__.state()` agree about where he is standing.
+        input.send({ type: atBench ? 'benchEnter' : 'benchExit' });
       }
       const wanted = atBench ? BENCH_FOV : PLAYER_FOV;
       const t = Math.min(1, (now - fovT0) / ZOOM_MS);

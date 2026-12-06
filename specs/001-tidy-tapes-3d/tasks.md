@@ -479,8 +479,8 @@ allowlist; it does not restate the design.
 - **Files**: `threejs/src/three/layout.ts` (`REPAIR_VIEW` with fov 60 and an
   explicit up vector; `PLAYER_FOV`/`BENCH_FOV` and the zoom),
   `threejs/src/game/constants.ts` (`BENCH_FOV`, `ZOOM_MS`),
-  `threejs/src/three/input.ts` (`bench` added to `Mode`; `bench.r` and
-  `bench.escape` flipped to live), `threejs/src/game/shell.ts`
+  `threejs/src/three/input.ts` (`bench` added to `Mode`; `bench.escape` flipped
+  to live - `bench.r` moved to T3.4, see the note there), `threejs/src/game/shell.ts`
   (`GameHooks.state()` implemented; `mode`/`repair.phase` set; `repairDone`
   emitted), `threejs/src/three/debug.ts` (only if a field is missing),
   `threejs/tests/unit/input.spec.ts`, `threejs/tests/e2e/bench.spec.ts`.
@@ -563,6 +563,13 @@ allowlist; it does not restate the design.
   camera preset - and that the lens eases to `BENCH_FOV` and back to `PLAYER_FOV`
   when he steps away. The mat stays out of T3.1b: it is not a drop surface until
   this task gives it a kind.
+
+**Correction (2026-12-06): `bench.r` moved out of T3.2.** The plan's T3.2 file
+list had both bench rows flipping there. `bench.escape` did; `bench.r` cannot,
+because "enter repair" needs the mat's tape state (T3.3) and the repair machines
+(T3.4/T3.5), and the camera glide that used to sit beside it is dead by the
+user's 06:05 decision. It stays `status: 'later'` in the matrix with its task
+naming T3.4, so the row never exists without a case that asserts something.
 
 ### T3.4 Pencil rewind
 - **Files**: `threejs/src/game/repairModel.ts`, `threejs/src/game/constants.ts` (`rewindMachine`),

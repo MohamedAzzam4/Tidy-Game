@@ -38,6 +38,7 @@ const CASES: Record<string, () => Transition> = {
     run(at({ mode: 'drag', held: 3, pointerLocked: true }), [{ type: 'release', target: 'none' }]),
   'drag.escape': () => run(at({ mode: 'drag', held: 3 }), [{ type: 'escape' }]),
   'drag.powerExpires': () => run(at({ mode: 'drag', held: 3 }), [{ type: 'powerExpired' }]),
+  'bench.escape': () => run(at({ mode: 'bench' }), [{ type: 'escape' }]),
 };
 
 describe('T-INPUT: every live row of the matrix has a case', () => {
