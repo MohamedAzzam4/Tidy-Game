@@ -394,7 +394,7 @@ allowlist; it does not restate the design.
   `rowComplete(index)` at `:221` and the one `cabinetComplete` uses at `:230` -
   so the job milestone cannot fire on a full board with a damaged tape seated. Every site, the truth table over (`defect`,
   `repaired`), the nine breaking assertions across three tests plus one retitle,
-  and the eighteen `spec.md` passages and six `test-plan.md` rows are
+  and the twenty-two `spec.md` passages and seven `test-plan.md` rows are
   enumerated in `plan-m3.md` section 3.11. The code, the tests and the three
   documents move in one commit, and its message names them.
 - **Verify**: T-DEFECT rewritten for the new rule - a damaged tape of each of
@@ -454,8 +454,9 @@ allowlist; it does not restate the design.
   `BENCH_FOV` 34 and back to 60. One pitch clamp: `PITCH_CLAMP` becomes 1.2 rad,
   the matrix row's text follows, `input.spec.ts:154-157` asserts 1.2, and the
   walker reuses the exported `clampPitch`. `DRAG.maxReachM` becomes
-  `PLAYER_REACH_M` 1.04 m, derived from the desk 0.80 m below the eye at 40
-  degrees off vertical (`plan-m3.md` §3.2), and its comment is corrected. Collision is the
+  `PLAYER_REACH_M` 1.05 m, derived from the desk 0.80 m below the eye: 1.0444
+  at 40 degrees off vertical in, 1.131 at 45 out (`plan-m3.md` §3.2), and its
+  comment is corrected. Collision is the
   collider set and the resolution rule in `plan-m3.md` §3.2.2 (named meshes from
   `room.ts`, `shelf-boards` boxed per instance, axis-separated circle against
   AABB in XZ), never a hand-kept collider list. Reach is
@@ -468,7 +469,7 @@ allowlist; it does not restate the design.
   test stopping outside the desk, the bench, a shelf and a wall, and walking over
   the mat and the return pad without stopping; a preset switch leaving the
   player in place and the camera back at the eye on the next frame; a drop
-  beyond 1.04 m refused.
+  beyond 1.05 m refused.
 
 ### T3.2 Bench as a place, and the bench frame
 - **Files**: `threejs/src/three/layout.ts` (`REPAIR_VIEW` with fov 60 and an
@@ -527,14 +528,18 @@ allowlist; it does not restate the design.
   the landing pose travels out of `endDrag` in `DropResult.pose` and is written
   with `setLoosePose`, the tape falls over `FALL_MS` 200 to y `TAPE_H/2`
   0.007875 with its yaw unchanged and the fall is owned by the drag's `advance`
-  loop, and `surfaceId` is the nearest declared floor patch (§3.5.1). A release
+  loop, and `surfaceId` is the patch it landed in, else `floor-room` - added to
+  `SURFACES` with `SCATTER_SURFACES` pinned to the six so the 200-seed sweep
+  does not move (§3.5.1). A release
   that hits no surface at all - a wall, a window, the ceiling - still keeps the
   tape in his hand (the 2026-12-05 rule); that boundary is D2 in `plan-m3.md`
   section 3.5. The mat is a drop surface of its own (§3.3.1): the plane bounded
   to its rectangle, `kind: 'mat'` with the repair landing pose over 0.25 s
   during `repair.phase='entering'`, `kind: 'mat-busy'` for a second tape while
-  one is on the mat (the tape stays in his hand, like `'return'`), and the mat
-  tape pickable only while `repair.phase` is `'idle'`, which cancels the repair; the tape in his hand is `held` and the tape on the mat is
+  one is on the mat (the tape stays in his hand, like `'return'`); the transit is
+  ended by the session's own tick, which returns `repair.phase` to `'idle'` and
+  makes the tape pickable again, and the mat tape is `setPickable(false)` while
+  `repair.phase !== 'idle'`, so picking it up when idle cancels the repair; the tape in his hand is `held` and the tape on the mat is
   `repair`, both states the spec already declares (`spec.md:362`). There is no
   queue and no carry machine: he puts each tape on the mat himself, so the queue
   would only ever be observed. This task creates `repairModel.ts` with the three
