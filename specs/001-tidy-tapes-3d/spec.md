@@ -449,11 +449,38 @@ synthetic input, roundtrip saves.
   collision with furniture, no ragdoll, no momentum. The **loose tapes** are
   simulated (FR-17), which is the one place a rigid-body step exists. The approved build also had a Shift sprint (4.2 m/s, `player.gd:5-6`);
   it is not carried unless the user asks for it.
-- **FR-13 Input state machine**: the matrix in plan.md §7 is normative:
+- **FR-13 Input state machine**: **the matrix below is normative** (moved here
+  from plan.md §7 on 2026-12-06; plan.md §7 is now a pointer to this table and
+  carries no rules of its own). Modes:
   locked/unlocked x idle/hover/press/drag/bench/tray/skills-panel, key capture
   policy (TAB captured with preventDefault; the game is not keyboard-navigable
   beyond documented keys in this experiment), and the fallback when pointer
   lock is refused or released by the browser.
+  | Mode | Action | Result |
+  | --- | --- | --- |
+  | walk + free cursor | click tape | select the tape the ray hits first, start the pull drag (FR-19) |
+  | walk + free cursor | right-drag | pan view (or marquee once the skill is unlocked) |
+  | walk + free cursor | TAB | request pointer lock |
+  | walk + locked | mouse move | look; pitch clamp ±1.2 rad (about ±68.7°) |
+  | walk + locked | WASD | walk; collision keeps the player in the room (no player physics, FR-12) |
+  | walk + locked | Esc | the browser releases the lock, so the game returns to free cursor; also cancels a drag |
+  | drag (any) | release over a row channel | seat in the nearest free slot, or bounce back if the tape is defective (FR-4) |
+  | drag (any) | release over a pile or a surface | drop: the tape falls and the pile reacts (FR-17) |
+  | drag (any) | click on empty air | nothing: the tape stays in the hand and the drag stays live (player rule, 2026-12-05) |
+  | drag (any) | Esc | cancel: return to the prior pose |
+  | drag (any) | power expires | no effect on the drag |
+  | bench | R on a damaged tape | enter repair (camera glide) |
+  | bench | Esc / finish | exit to walk at the bench station |
+  | tray | double-click tape | load the first free slot; if full, hint plus invalid sound |
+  | tray | drag the header onto a row | batch file what fits |
+  | skills panel | Esc / click outside | close; powers unaffected |
+
+  **Pointer lock**: if the browser refuses, the game stays in free-cursor mode
+  with a HUD hint, and every gameplay action is reachable in free-cursor mode
+  (the E2E suite runs free-cursor; pointer lock is a manual check at G2).
+  **Keyboard**: documented keys only; full keyboard navigation is out of scope
+  for this experiment.
+
 - **FR-14 Picking**: raycast against per-tape box proxies resolved to the tape
   under the cursor in depth order. **The ray resolves to the first tape it
   hits**, so what the player can select is exactly what the player can see: a
@@ -495,7 +522,12 @@ synthetic input, roundtrip saves.
   fails loudly rather than overlapping quietly. **Acceptance**: a unit test on
   the predicate with three cases (clear, intersecting, parent and child
   touching) and a board test over BOARD_SEED_SWEEP asserting no pair of tape
-  boxes intersects by more than CONTACT_TOL. **Board constraints**: compatible
+  boxes intersects by more than CONTACT_TOL. **After the simulation has run,
+  the assertion is contact-based, not position-based**: pairs that are in
+  contact are exempt within PENETRATION_EPS, and pairs that are not in contact
+  must not intersect at all. That is a different assertion from the pre-play
+  one, and this sentence exists so nobody reads the pre-play exemption as still
+  holding on a played board. **Board constraints**: compatible
   with 512 tapes and 512 slots; it constrains placement and never adds or
   removes a tape, but it does move tapes once, which the board tests record.
 - **FR-17 A pile reacts when a tape is dropped on it, and the board is
@@ -512,7 +544,12 @@ synthetic input, roundtrip saves.
   than a subset moving. A tape pulled from the middle of a pile is the
   **removal case** of FR-19. **Acceptance**: (a) dropping a tape on a pile
   changes the pile's shape, and the change is a simulation result rather than a
-  scripted curve; (b) exactly 512 tapes before and after; (c) every body comes
+  scripted curve, checked in two parts against a named signature: **the shape
+  signature** of a pile is the sorted list of every body's world position
+  rounded to 1 mm (CONTACT_TOL), and the check is (i) two different drop points
+  on the same start board produce **different** signatures, and (ii) replaying
+  one recorded action log reproduces its signature **exactly**; (b) exactly 512
+  tapes before and after; (c) every body comes
   to rest within a bounded time (speed below a stated threshold) and idle
   bodies are slept so the frame budget holds; (d) the outcome is reproducible
   from (seed, ordered action log) per FR-20. **Board constraints**: this is the
@@ -760,9 +797,14 @@ one.
 
 ### Non-Functional Requirements
 
-- 60 FPS at 1080p on the named reference hardware (plan.md §11), measured as
-  frame-time p95 over 60 s, idle and during drag; draw calls <= 400 and
-  triangles <= 900k with the full board; instanced tapes.
+- **Frame time gate**: 60 FPS at 1080p on the named reference hardware,
+  measured as **frame-time p95 <= 20 ms over a 60 s window, with the first 5 s
+  dropped** so shader compilation does not land in the sample, under the same
+  six-preset capture conditions and on the same machine as the capture harness.
+  The machine and the scene are recorded next to this number when it is
+  measured, and the number is a **gate, not an aspiration**: the user set it on
+  2026-12-06 and can move it. Draw calls <= 400 and triangles <= 900k with the
+  full board; tapes instanced.
 - Boot to first interactive frame with zero console/shader/WebGL errors.
 - Strict GPU resource disposal; no per-frame allocations in the loop.
 - Colour-managed: `SRGBColorSpace` output, ACES tone mapping exposure 0.80,
