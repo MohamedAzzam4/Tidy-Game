@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { createTapePhysics } from '../three/tape-physics';
 import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
-import { buildRoomScene, buildSkillProps, loadClockArt, loadPosterArt, type OwnedSkills } from '../three/room';
+import { buildRoomScene, buildRowTabs, buildSkillProps, loadClockArt, loadPosterArt, type OwnedSkills } from '../three/room';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
 import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
@@ -195,6 +195,17 @@ export function bootGame(options: ShellOptions): Shell {
   const ceiling = room.group.getObjectByName('room-ceiling');
   if (ceiling) ceiling.castShadow = true;
   scene.add(room.group);
+  // T8.3: the red tab a row carries while a tape in it needs the bench. One per
+  // row, built once, shown from the model each frame: 64 visibility checks is
+  // cheaper than a listener per row and cannot drift from the board.
+  const rowTabs = buildRowTabs();
+  room.group.add(rowTabs.group);
+  const updateRowTabs = (): void => {
+    for (const row of ROWS) {
+      const tab = rowTabs.tabs[row.index];
+      if (tab) tab.visible = model.rowState(row.index).unsound > 0;
+    }
+  };
   const fanRotor = room.group.getObjectByName('ceiling-fan-rotor');
 
   // The window backdrop: the same approved sunset photo the probe uses,
@@ -1398,6 +1409,7 @@ export function bootGame(options: ShellOptions): Shell {
       fov = fovFrom + (wanted - fovFrom) * t;
       walker.applyTo(camera, fov);
     }
+    updateRowTabs();
     if (centerAim()) interaction.updateCenteredAim(now);
     interaction.update(now);
     const hoverId = centerAim() ? interaction.hovered() : null;
@@ -1608,6 +1620,7 @@ export function bootGame(options: ShellOptions): Shell {
     }
     record.unlocked = result.record.unlocked;
     applySkills();
+
     const entry = skillEntry(id);
     if (entry) hud.hint(`Bought: ${entry.name}`);
     // The page he bought from re-renders where he stands, so the row goes from
@@ -1630,6 +1643,7 @@ export function bootGame(options: ShellOptions): Shell {
   };
 
   applySkills();
+
 
   // The debug surface reads the rendered mesh, never the layout config, so the
   // game page reports the same boxes the probe does (LESSONS 19).

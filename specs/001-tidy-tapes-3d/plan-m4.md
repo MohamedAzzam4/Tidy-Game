@@ -1029,6 +1029,28 @@ every new sound goes through the same `gain`, so mute and the five sliders cover
 
 ---
 
+### 8.1 The row that is not tidy, and how he sees it (T8.1-T8.3)
+
+The rule he approved on 6 Dec: a row holding an unrepaired tape completes, and says it is not tidy
+instead of refusing to complete. `rowState` carries `tidy` and `unsound` beside `complete`, so the
+row milestone, the combo, the cabinet and the job can all finish with defects still on the shelves;
+repairing is a tidy-up, not a gate.
+
+A lenient rule reads as a bug unless the player is told, so it is said twice:
+
+- **A red paper tab** clipped over the shelf lip under that row's run of slots, gone the moment
+  every tape in the row is sound (`buildRowTabs`). It is lit paper, not a glow and not a tint, it
+  does not pulse, and it sits on the shelf furniture rather than on the tapes, because the tapes are
+  what he looks at. It means *not tidy*, never *not finished*: a row that is complete and untidy
+  keeps its tab until it is repaired.
+- **A number in the notebook**: *This run* carries "Rows with a red tab", read from the same
+  `unsound` field the tabs read, so the count and the tabs cannot disagree.
+
+The row milestone's banner also says it in words at the moment it happens, for the case where he is
+watching the row rather than the shelf.
+
+---
+
 ## 14. Risks, biggest first
 
 1. **The tray capacity is a constant that five files and two suites depend on, and the HUD bug is

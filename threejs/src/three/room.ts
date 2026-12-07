@@ -729,6 +729,49 @@ export function buildSideTables(): THREE.Group {
   return b.group;
 }
 
+// --------------------------------------------------------------- the row tabs
+
+/**
+ * T8.3 — the red paper tab a row carries while it holds a tape that needs the
+ * bench. One tab per row, clipped over the shelf lip under that row's run of
+ * slots, hidden until the row needs one.
+ *
+ * Three constraints are the user's, and they are why this is a flat lit tab and
+ * not a glow, a tint or a pulse: it is paper on the shelf furniture, it does not
+ * move, and it does not touch the tapes, because the tapes are what he looks at
+ * and tinting them would fight the art direction. It means *not tidy*, never
+ * *not finished*, so a row that is complete and untidy keeps it until it is
+ * repaired.
+ *
+ * The tab hangs on the channel's front face, which is the only geometry a row
+ * declares: `rowChannel` is the box the row's tapes occupy, so the lip is its
+ * front edge and the run is its length.
+ */
+export function buildRowTabs(): { group: THREE.Group; tabs: THREE.Object3D[] } {
+  const group = new THREE.Group();
+  group.name = 'row-tabs';
+  // Lit, not unlit: paper in a sunlit room, and the ink pass grades lit surfaces.
+  const paper = toonMaterial({ color: '#b3352c' });
+  const tabs: THREE.Object3D[] = [];
+  for (const row of ROWS) {
+    const channel = rowChannel(row);
+    const centreZ = (channel.min.z + channel.max.z) / 2;
+    const tab = new THREE.Group();
+    tab.name = `row-tab-${row.index}`;
+    // The face of the tab, a few millimetres proud of the lip so it cannot
+    // z-fight with the shelf, and the fold that goes over the lip.
+    const face = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.03, 0.05), paper);
+    face.position.set(channel.max.x + 0.004, channel.min.y - 0.017, centreZ);
+    const fold = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.004, 0.05), paper);
+    fold.position.set(channel.max.x + 0.001, channel.min.y - 0.001, centreZ);
+    tab.add(face, fold);
+    tab.visible = false;
+    group.add(tab);
+    tabs[row.index] = tab;
+  }
+  return { group, tabs };
+}
+
 // --------------------------------------------------------- the skills' props
 
 /** What the player has bought, as the room needs to know it (T4.3b). */

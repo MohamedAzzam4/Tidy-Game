@@ -5,11 +5,12 @@ import {
   ROOM_COLOURS,
   ROW_TAG,
   buildRoomScene,
+  buildRowTabs,
   buildSkillProps,
   rowChannels,
   type PropRecord,
 } from '../../src/three/room';
-import { BAYS, BOARD_TOP, DECOR_BAYS, SKILL_SURFACES, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
+import { BAYS, BOARD_TOP, DECOR_BAYS, SKILL_SURFACES, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W, rowChannel } from '../../src/three/layout';
 import { INK } from '../../src/three/materials';
 
 /**
@@ -450,5 +451,44 @@ describe('the skills put their props in the room (T4.3b)', () => {
     for (const surface of SKILL_SURFACES) {
       expect(declared).not.toContain(surface.id as string);
     }
+  });
+});
+
+describe('the red row tabs (T8.3)', () => {
+  it('builds one tab per row, every one hidden until its row needs one', () => {
+    const { tabs } = buildRowTabs();
+    expect(tabs).toHaveLength(ROWS.length);
+    for (const tab of tabs) expect(tab.visible).toBe(false);
+  });
+
+  it('hangs each tab on its own row lip, under the run and clear of the slots', () => {
+    const { tabs } = buildRowTabs();
+    const problems: string[] = [];
+    for (const row of ROWS) {
+      const channel = rowChannel(row);
+      const box = worldBox(tabs[row.index]);
+      // In front of the lip, and not floating off it.
+      if (box.max.x <= channel.max.x) problems.push(`row ${row.index}: behind the lip`);
+      if (box.max.x > channel.max.x + 0.02) problems.push(`row ${row.index}: off the lip`);
+      // Below the tapes, and not covering them.
+      if (box.max.y > channel.min.y + 0.003) problems.push(`row ${row.index}: covers the slots`);
+      if (box.min.y < channel.min.y - 0.05) problems.push(`row ${row.index}: hangs too low`);
+      // Under the middle of the run of slots.
+      const centreZ = (channel.min.z + channel.max.z) / 2;
+      if (Math.abs((box.min.z + box.max.z) / 2 - centreZ) > 0.001) problems.push(`row ${row.index}: not under the run`);
+      if (box.max.z - box.min.z > 0.06) problems.push(`row ${row.index}: wider than a tab`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('is paper: red, lit, and nothing else', () => {
+    const { tabs } = buildRowTabs();
+    const face = (tabs[0] as THREE.Group).children[0] as THREE.Mesh;
+    const material = face.material as THREE.MeshToonMaterial;
+    expect(material.color.getHexString()).toBe('b3352c');
+    // No glow: a toon material has no emissive of its own, and nothing here
+    // animates, so a tab cannot pulse.
+    expect((material as unknown as { emissive?: THREE.Color }).emissive?.getHex() ?? 0).toBe(0);
+    expect(material.type).toBe('MeshToonMaterial');
   });
 });
