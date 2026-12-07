@@ -828,7 +828,7 @@ floating** (§8 says why the file alone cannot tell; his visual pass is the only
 | `tests/e2e/debug.spec.ts` | reads `state()`; additive fields are fine, but `save.loaded` stops being always true |
 
 The unit rows are runnable here and are run as part of the change, against the baseline described
-above. As of T10.1 the suite is 27 files and 380 tests, all passing here (`npx vitest run`),
+above. As of T10.2 the suite is 28 files and 389 tests, all passing here (`npx vitest run`),
 `tsc --noEmit` clean; the e2e rows and the visual pass are still his, and so is every judgement
 about how the room looks. The three e2e rows and the visual pass need his machine, and the documentation says so, row
 by row.
@@ -1099,9 +1099,18 @@ built against something testable rather than the other way round:
   colour is not the tape's (`wrong-colour`), so the bench holds a set and the tape decides which
   one is right. The other two take no colour at all.
 
-**Not built yet:** the bench view (the tape under the lamp, the spool he turns), the gesture input,
-and the marker set as props. `markRepaired` still records nothing and a repair still completes only
-on re-file (`model.ts`), which is the seam this will hang from.
+**The station is built (T10.2):** `three/bench-view.ts` puts a spindle, a crank, a sticker strip and
+a rack of eight markers on the bench top, placed from a `Box3` of the top rather than from
+constants, so moving the bench moves the station. The markers are painted with `shellForColorId`,
+the same function the tapes use, so "the matching marker" is the same colour by construction rather
+than by a second palette. Nine scene-graph tests hold the structure: it stands on the top, stays
+inside it, stays under the close-up camera, moves with the bench, and the rack holds one marker per
+tape colour in that colour.
+
+**Not built yet:** the session that puts a tape on the spindle when he brings one to the bench, the
+gesture input that turns the crank and feeds `wind`, and the fetch in his hand (the sticker off the
+strip, the marker off the rack). `markRepaired` still records nothing and a repair still completes
+only on re-file (`model.ts`), which is the seam this will hang from.
 
 ---
 
