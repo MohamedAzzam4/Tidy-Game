@@ -875,7 +875,10 @@ by row.
    no capacity in any effect, the pointer released for the notebook, `+1 spool` on the banner and a
    sound on a purchase. **T10.1** (`game/repair.ts`, §8.2) the repair loop as rules: one winding
    gesture, the three defects' fetches, and the marker's colour match, with its own suite.
-   **The bench view, the gesture input and the marker props are still to build.**
+   **T10.2** the station (`three/bench-view.ts`) with nine scene-graph tests; **T10.3** the session
+   (`game/bench.ts`) with thirteen; **T10.4** the wiring - the tray's damaged tape onto the spindle,
+   the crank drag, the marker and sticker clicks, and `markRepaired` at the end. The bench loop is
+   closed; what is left is his judgement on how it looks and feels.
 
 Each step is one commit on `threejs-experiment`, pushed once its tests pass. Pushing to that
 branch is authorised and expected; nothing is pushed anywhere else, and no pull request is opened
@@ -1114,10 +1117,20 @@ condition on the rewind), turns a drag across the crank into turns by the knob's
 (`benchView`: which marker matches, whether the strip or the tape's own end is wanted, whether the
 crank is live yet, and the crank's angle). Thirteen tests cover it.
 
-**Not built yet:** the shell wiring that puts a tape on the spindle when he brings a damaged one to
-the bench, the pointer input that measures the drag on the crank, and the fetch in his hand (the
-sticker off the strip, the marker off the rack). `markRepaired` still records nothing and a repair still completes
-only on re-file (`model.ts`), which is the seam this will hang from.
+**The bench is wired (T10.4).** Standing at the bench with a damaged tape in the tray puts it on the
+spindle: the tray is the hand (D3), so nothing new has to be carried or stored, and the station shows
+only while a session is live. The fetch is a click - the strip for a sticker, the matching marker
+for a scuff, with "That marker does not match" for the wrong one - and a rewind's fetch is taken at
+once, because the end is already in his hand. The gesture is a drag round the crank: the angle he
+sweeps times the knob's radius is the arc, and `turnsForDrag` turns that into turns, so one
+circumference mends the tape. Finishing calls `model.markRepaired` and sets the cassette's own flag,
+so the row's `unsound` clears, the red tab goes out, and the save carries it; the defect itself
+still clears on re-file, which is the seam the model already had. Walking away drops the session
+without mending anything.
+
+**What is left is his to judge, not mine to build:** whether the station reads at the bench, whether
+the drag is the right distance for one turn, and whether the marker set is legible at that angle.
+None of it can be seen from this box.
 
 ---
 
