@@ -1,5 +1,5 @@
 import { TAPES_TOTAL, type DefectType } from './constants';
-import { GROUP_COUNT, ROWS, SLOTS_PER_ROW, STACK_LIMITS, SURFACES } from '../three/layout';
+import { GROUP_COUNT, ROWS, SKILL_SURFACES, SLOTS_PER_ROW, STACK_LIMITS, SURFACES } from '../three/layout';
 import { CABINET_BLOCKS } from './model';
 import { isAchievementId } from './achievements';
 import { MAX_SPOOLS, SPOOLS_PER_ROW, spoolsAfterRows } from './skills';
@@ -208,7 +208,9 @@ export interface SaveContext {
 }
 
 const DEFECTS: readonly string[] = ['rewind', 'sticker', 'paint'];
-const SURFACE_IDS: readonly string[] = SURFACES.map((surface) => surface.id);
+// Both lists: a bought container is a legal place for a tape to rest, and a
+// save written with a tape on the cart has to load in a room that still has it.
+const SURFACE_IDS: readonly string[] = [...SURFACES, ...SKILL_SURFACES].map((surface) => surface.id);
 
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);

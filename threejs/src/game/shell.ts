@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { createTapePhysics } from '../three/tape-physics';
 import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
-import { buildRoomScene, loadClockArt, loadPosterArt } from '../three/room';
+import { buildRoomScene, buildSkillProps, loadClockArt, loadPosterArt, type OwnedSkills } from '../three/room';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
 import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
@@ -22,6 +22,7 @@ import {
   SLOTS_PER_ROW,
   STATIONS,
   ROOM,
+  SKILL_SURFACES,
   TAPE_D,
   TAPE_H,
   TAPE_W,
@@ -51,7 +52,7 @@ import {
   type AchievementInput,
 } from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
-import { skillStates, spoolsAfterRows, spoolsBalance } from './skills';
+import { SKILLS, isUnlocked, purchaseSkill, skillEntry, skillStates, spoolsAfterRows, spoolsBalance } from './skills';
 import { TAPE_SIZE } from '../three/layout';
 import {
   SAVE_VERSION,
@@ -897,6 +898,9 @@ export function bootGame(options: ShellOptions): Shell {
     dom: renderer.domElement,
     tapes,
     writePose: writeVisibleTapePose,
+    // T4.3b: the cart and the second tray are surfaces only while they are
+    // owned, read per drop so a purchase mid-session takes effect at once.
+    extraSurfaces: () => ownedSkillSurfaces(),
     centerAim: playerControls ? centerAim : undefined,
     onLooseRest: (id, matrix, supportId) => {
       recordLoosePose(id, matrix, supportId);
@@ -1433,6 +1437,82 @@ export function bootGame(options: ShellOptions): Shell {
     setCenterAim(true);
   }
 
+  // --- The skills (T4.3a/b) -------------------------------------------------
+  //
+  // What he owns, the surfaces that exist because of it, and the one way a
+  // purchase happens. The ledger's arithmetic lives in `skills.ts`; this owns
+  // the live record and the room's reaction to it.
+  const ownedSkills = (): OwnedSkills => ({
+    cart: isUnlocked(record, 'cart'),
+    'far-tray': isUnlocked(record, 'far-tray'),
+    lamp: isUnlocked(record, 'lamp'),
+  });
+
+  const ownedSkillSurfaces = () => SKILL_SURFACES.filter((surface) => record.unlocked[surface.id] === true);
+
+  let skillProps: THREE.Group | null = null;
+
+  /** Rebuild the bought props. Called once at boot and after every purchase. */
+  const applySkills = (): void => {
+    if (skillProps) {
+      room.group.remove(skillProps);
+      skillProps.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        const material = mesh.material;
+        if (Array.isArray(material)) material.forEach((entry) => entry.dispose());
+        else material.dispose();
+      });
+      skillProps = null;
+    }
+    skillProps = buildSkillProps(ownedSkills());
+    // The room's own traversal ran before this group existed, so it takes the
+    // same rule itself: everything in the room receives the sun's shadow.
+    skillProps.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) mesh.receiveShadow = true;
+    });
+    room.group.add(skillProps);
+  };
+
+  /**
+   * Buy one skill. The only door: the debug surface and (from step 5) the
+   * notebook's order book both come through here, so a price can never be
+   * argued with in one place and honoured in another.
+   */
+  const buySkill = (id: string): boolean => {
+    const result = purchaseSkill(record, id);
+    if (result.outcome !== 'bought') {
+      if (result.outcome === 'short') {
+        const entry = skillEntry(id);
+        const short = `${result.missing} more spool${result.missing === 1 ? '' : 's'}`;
+        hud.hint(entry ? `${short} for the ${entry.name.toLowerCase()}` : short);
+      }
+      return false;
+    }
+    record.unlocked = result.record.unlocked;
+    applySkills();
+    const entry = skillEntry(id);
+    if (entry) hud.hint(`Bought: ${entry.name}`);
+    markDirty();
+    return true;
+  };
+
+  /**
+   * A probe's door: every skill, paid for properly. The spools are granted
+   * rather than invented flags, because a probe that set `unlocked` by hand
+   * would be testing a state the game cannot reach.
+   */
+  const unlockAllSkills = (): void => {
+    const needed = SKILLS.reduce((total, entry) => total + entry.cost, 0);
+    record.spools = Math.max(record.spools, needed);
+    for (const entry of SKILLS) buySkill(entry.id);
+    markDirty();
+  };
+
+  applySkills();
+
   // The debug surface reads the rendered mesh, never the layout config, so the
   // game page reports the same boxes the probe does (LESSONS 19).
   const boards = room.group.getObjectByName('shelf-boards') as THREE.InstancedMesh;
@@ -1471,6 +1551,8 @@ export function bootGame(options: ShellOptions): Shell {
       // the sandbox renders this room in software at well under one frame a
       // second, and a 1,140 ms sequence starts and finishes between two frames.
       // Same curves, same colours, same lift - only the clock is stretched.
+      buySkill,
+      unlockAllSkills,
       replayCelebration: (row, speed = 1) => {
         if (!ROWS[row]) return false;
         startRipple('combo', row, performance.now(), null, Math.max(1, speed));

@@ -285,6 +285,36 @@ export const SURFACES = [
   { id: 'floor-right', kind: 'floor', centre: { x: 2.4, y: 0, z: 1.9 }, half: { x: 0.8, y: 0, z: 0.7 } },
 ] as const;
 
+/**
+ * T4.3b - the two containers the skills add, as support surfaces.
+ *
+ * They are not in `SURFACES` on purpose: `SCATTER_SURFACES` is that list
+ * (`constants.ts`), and the opening pile is scattered over every entry in it, so
+ * a cart the player has not bought must not be able to have tapes on it. They
+ * are legal in a save (`save.ts` reads both lists), and the interaction counts
+ * them as surfaces only while they are owned.
+ *
+ * Placement is a first pass and the user's to move: the cart stands in the floor
+ * band in front of the right-hand shelves, the second tray in front of the back
+ * shelves, both clear of the bench and the desk.
+ */
+export const SKILL_SURFACES = [
+  {
+    id: 'cart',
+    kind: 'table',
+    centre: { x: 2.2, y: 0.78, z: -0.55 },
+    half: { x: 0.36, y: 0, z: 0.2 },
+  },
+  {
+    id: 'far-tray',
+    kind: 'table',
+    centre: { x: -2.75, y: 0.78, z: -2.65 },
+    half: { x: 0.31, y: 0, z: 0.13 },
+  },
+] as const;
+
+export type SkillSurfaceId = (typeof SKILL_SURFACES)[number]['id'];
+
 export interface SupportGraph {
   surfaceId: string;
   /** Layer 0 rests on the surface, layer n on layer n-1. */

@@ -13,6 +13,37 @@ import {
   type GrabState,
 } from './drag';
 import { ROOM, ROWS, SLOTS_PER_ROW, SURFACES, TAPE_D, TAPE_H, TAPE_W, slotWorld, type Row } from './layout';
+
+/** What a support surface has to offer for a drop: a top and a footprint. */
+export interface SkillSurfaceBox {
+  readonly centre: { readonly x: number; readonly y: number; readonly z: number };
+  readonly half: { readonly x: number; readonly z: number };
+}
+
+/**
+ * The height a dropped tape comes to rest at: the highest surface top at
+ * `origin` that is at or below the tape's lowest point. Floor is 0, so an empty
+ * answer means the floor. Authored table tops and tape boxes provide support;
+ * other furniture does not.
+ *
+ * Exported since T4.3b so the two bought containers can be proven to hold a tape
+ * without a browser: the cart's top is a surface only while it is owned.
+ */
+export function surfaceTopUnder(
+  surfaces: readonly SkillSurfaceBox[],
+  origin: { readonly x: number; readonly z: number },
+  lowestY: number,
+): number {
+  let top = 0;
+  for (const { centre, half } of surfaces) {
+    if (centre.y <= lowestY + 0.002 &&
+        Math.abs(origin.x - centre.x) < half.x &&
+        Math.abs(origin.z - centre.z) < half.z) {
+      top = Math.max(top, centre.y);
+    }
+  }
+  return top;
+}
 import type { Sfx, SoundName } from '../audio/sfx';
 import { batchFile, emptyTray, loadTape, unloadTape, type BatchResult, type TrayState } from './tray';
 
@@ -194,6 +225,12 @@ export interface InteractionOptions {
   onDragEnd?: () => void;
   /** T2.5: the tray changed, so the HUD can paint it. */
   onTrayChange?: (tray: TrayState) => void;
+  /**
+   * T4.3b: support surfaces that exist only while the skill that adds them is
+   * owned. Read on every drop rather than captured once, because a purchase
+   * happens mid-session and a tape dropped on the cart has to land on it.
+   */
+  extraSurfaces?: () => readonly SkillSurfaceBox[];
   /** A tape entered the tray: the page unfiles it in the model. */
   onTrayEnter?: (id: number) => void;
   /** A tray hint: "tray full" today. */
@@ -616,16 +653,8 @@ export function installInteraction(options: InteractionOptions): Interaction {
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const bounds = geometry.boundingBox!.clone().applyMatrix4(pose);
 
-    let top = 0;
+    let top = surfaceTopUnder([...SURFACES, ...(options.extraSurfaces?.() ?? [])], origin, bounds.min.y);
     let supportId: number | null = null;
-    // shortcut: authored table tops and tape boxes provide support, extend to other furniture if tapes need to land there.
-    for (const { centre, half } of SURFACES) {
-      if (centre.y <= bounds.min.y + 0.002 &&
-          Math.abs(origin.x - centre.x) < half.x &&
-          Math.abs(origin.z - centre.z) < half.z) {
-        top = Math.max(top, centre.y);
-      }
-    }
     refresh();
     for (const proxy of proxies) {
       const box = proxy.box;

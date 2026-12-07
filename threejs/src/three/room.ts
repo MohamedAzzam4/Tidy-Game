@@ -8,12 +8,14 @@ import {
   ROW_LEN,
   SLOTS_PER_ROW,
   SLOT_PITCH,
+  SKILL_SURFACES,
   SURFACES,
   TAPE_W,
   rowChannel,
   type Bay,
   type Row,
   DECOR_BAYS,
+  type SkillSurfaceId,
 } from './layout';
 import { labelCellOffset, labelMaterial, toonMaterial } from './materials';
 import { Rng } from '../game/rng';
@@ -722,6 +724,112 @@ export function buildSideTables(): THREE.Group {
       }
     }
   }
+  return b.group;
+}
+
+// --------------------------------------------------------- the skills' props
+
+/** What the player has bought, as the room needs to know it (T4.3b). */
+export interface OwnedSkills {
+  cart: boolean;
+  'far-tray': boolean;
+  lamp: boolean;
+}
+
+const skillSurface = (id: SkillSurfaceId) => {
+  const entry = SKILL_SURFACES.find((surface) => surface.id === id);
+  if (!entry) throw new Error(`no skill surface ${id}`);
+  return entry;
+};
+
+/**
+ * The three things a skill puts in the room, built from what is owned. A room
+ * with nothing bought gets an empty group, so the caller can add the result
+ * unconditionally and rebuild it when a purchase lands.
+ *
+ * None of this is load-bearing. The cart and the second tray are declared
+ * support surfaces (`SKILL_SURFACES` in `layout.ts`), so a tape dropped on one
+ * lands on it through the interaction's ordinary drop test and needs no new
+ * rule; the lamp is a light with nothing attached to it, and that is on purpose:
+ * the defect marks are unlit (`cassettes.ts`), so no lighting constant can make
+ * them easier to read, and the lamp is not sold as a reading aid (plan 5.4).
+ */
+export function buildSkillProps(owned: OwnedSkills): THREE.Group {
+  const b = new Builder();
+  const grain = woodGrainTexture();
+  const wood = texturedToon(grain, '#ffffff');
+  const metal = toonMaterial({ color: '#7d7f84' });
+  b.textures.push(grain);
+
+  if (owned.cart) {
+    const cart = skillSurface('cart');
+    const { x, y, z } = cart.centre;
+    const hx = cart.half.x;
+    const hz = cart.half.z;
+    const thick = 0.04;
+    b.box('cart-top', [hx * 2, thick, hz * 2], [x, y - thick / 2, z], wood);
+    b.box('cart-shelf', [hx * 2 - 0.1, 0.028, hz * 2 - 0.1], [x, 0.24, z], wood);
+    const legH = y - thick;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const corner = `${sx > 0 ? 'r' : 'l'}${sz > 0 ? 'b' : 'f'}`;
+        b.box(`cart-leg-${corner}`, [0.045, legH, 0.045], [x + sx * (hx - 0.05), legH / 2, z + sz * (hz - 0.05)], metal);
+        // A wheel read from the side: a disc turned to face along the cart's
+        // short axis, which is the direction it would roll.
+        b.disc(`cart-wheel-${corner}`, 0.05, [x + sx * (hx - 0.05), 0.05, z + sz * (hz - 0.05)], metal, [0, Math.PI / 2, 0], b.group, 16);
+      }
+    }
+    // The handle, at the -x end, where he would stand to push it.
+    for (const sz of [-1, 1]) {
+      b.box(`cart-handle-${sz > 0 ? 'b' : 'f'}`, [0.03, 0.32, 0.03], [x - hx + 0.04, y + 0.14, z + sz * (hz - 0.06)], metal);
+    }
+    b.box('cart-handle-bar', [0.03, 0.03, hz * 2 - 0.1], [x - hx + 0.04, y + 0.29, z], metal);
+  }
+
+  if (owned['far-tray']) {
+    const tray = skillSurface('far-tray');
+    const { x, y, z } = tray.centre;
+    const hx = tray.half.x;
+    const hz = tray.half.z;
+    const thick = 0.035;
+    b.box('far-tray-top', [hx * 2, thick, hz * 2], [x, y - thick / 2, z], wood);
+    // A low lip on four sides, short enough that a tape lying inside it is not
+    // hidden behind it.
+    const lip = 0.022;
+    b.box('far-tray-lip-front', [hx * 2, lip, 0.016], [x, y + lip / 2, z + hz - 0.008], wood);
+    b.box('far-tray-lip-back', [hx * 2, lip, 0.016], [x, y + lip / 2, z - hz + 0.008], wood);
+    b.box('far-tray-lip-left', [0.016, lip, hz * 2 - 0.032], [x - hx + 0.008, y + lip / 2, z], wood);
+    b.box('far-tray-lip-right', [0.016, lip, hz * 2 - 0.032], [x + hx - 0.008, y + lip / 2, z], wood);
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        b.box(
+          `far-tray-leg-${sx > 0 ? 'r' : 'l'}${sz > 0 ? 'b' : 'f'}`,
+          [0.035, y - thick, 0.035],
+          [x + sx * (hx - 0.04), (y - thick) / 2, z + sz * (hz - 0.04)],
+          metal,
+        );
+      }
+    }
+  }
+
+  if (owned.lamp) {
+    // Behind the bench, arm reaching over its back edge. The bench top is at
+    // 0.87 and its back edge at z 2.175, so the post at 2.4 stands clear of it.
+    const postX = 3.3;
+    const postZ = 2.4;
+    const shadeZ = 1.98;
+    b.disc('skill-lamp-base', 0.15, [postX, 0.012, postZ], metal, [-Math.PI / 2, 0, 0], b.group, 24);
+    b.box('skill-lamp-post', [0.032, 1.5, 0.032], [postX, 0.76, postZ], metal);
+    b.box('skill-lamp-arm', [0.028, 0.028, postZ - shadeZ + 0.08], [postX, 1.52, (postZ + shadeZ) / 2], metal);
+    b.box('skill-lamp-shade', [0.2, 0.1, 0.2], [postX, 1.46, shadeZ], toonMaterial({ color: '#3f4b56' }));
+    b.disc('skill-lamp-bulb', 0.072, [postX, 1.4, shadeZ], toonMaterial({ color: '#ffe2b0' }), [Math.PI / 2, 0, 0], b.group, 20);
+    const light = new THREE.PointLight('#ffcf94', 1.2, 2.6, 2);
+    light.name = 'skill-lamp';
+    light.position.set(postX, 1.36, shadeZ);
+    b.group.add(light);
+  }
+
+  b.group.name = 'skill-props';
   return b.group;
 }
 

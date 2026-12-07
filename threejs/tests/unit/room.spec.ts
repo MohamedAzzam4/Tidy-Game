@@ -5,10 +5,11 @@ import {
   ROOM_COLOURS,
   ROW_TAG,
   buildRoomScene,
+  buildSkillProps,
   rowChannels,
   type PropRecord,
 } from '../../src/three/room';
-import { BAYS, BOARD_TOP, DECOR_BAYS, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
+import { BAYS, BOARD_TOP, DECOR_BAYS, SKILL_SURFACES, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { INK } from '../../src/three/materials';
 
 /**
@@ -373,3 +374,80 @@ describe('room materials', () => {
 
 /** Board depth is a room dimension, read from the built mesh rather than the config. */
 const ROOM_BOARD_DEPTH = 0.34;
+
+describe('the skills put their props in the room (T4.3b)', () => {
+  const none = { cart: false, 'far-tray': false, lamp: false };
+  const all = { cart: true, 'far-tray': true, lamp: true };
+
+  it('builds nothing at all when nothing is owned', () => {
+    expect(buildSkillProps(none).children).toHaveLength(0);
+  });
+
+  it('builds the cart, the second tray and the lamp, each by name', () => {
+    const group = buildSkillProps(all);
+    for (const name of ['cart-top', 'far-tray-top', 'skill-lamp-shade', 'skill-lamp-post']) {
+      expect(group.getObjectByName(name), name).toBeTruthy();
+    }
+    const light = group.getObjectByName('skill-lamp');
+    expect(light).toBeInstanceOf(THREE.PointLight);
+    expect((light as THREE.PointLight).color.getHexString()).toBe('ffcf94');
+  });
+
+  it('builds only what was bought', () => {
+    const lampOnly = buildSkillProps({ cart: false, 'far-tray': false, lamp: true });
+    expect(lampOnly.getObjectByName('cart-top')).toBeUndefined();
+    expect(lampOnly.getObjectByName('skill-lamp')).toBeInstanceOf(THREE.PointLight);
+  });
+
+  it('puts each container top at the height its surface declares', () => {
+    const group = buildSkillProps(all);
+    for (const id of ['cart', 'far-tray'] as const) {
+      const surface = SKILL_SURFACES.find((entry) => entry.id === id)!;
+      const box = worldBox(group.getObjectByName(`${id}-top`)!);
+      expect(Math.abs(box.max.y - surface.centre.y), id).toBeLessThan(0.001);
+      expect(box.min.x).toBeLessThanOrEqual(surface.centre.x - surface.half.x + 0.001);
+      expect(box.max.x).toBeGreaterThanOrEqual(surface.centre.x + surface.half.x - 0.001);
+      expect(box.min.z).toBeLessThanOrEqual(surface.centre.z - surface.half.z + 0.001);
+      expect(box.max.z).toBeGreaterThanOrEqual(surface.centre.z + surface.half.z - 0.001);
+    }
+  });
+
+  it('stands on the floor, touching it and never below it', () => {
+    const group = buildSkillProps(all);
+    let lowest = Infinity;
+    group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh) lowest = Math.min(lowest, worldBox(mesh).min.y);
+    });
+    expect(lowest).toBeGreaterThanOrEqual(-0.001);
+    expect(lowest).toBeLessThan(0.02);
+  });
+
+  it('keeps out of the desk and the two side tables', () => {
+    const group = buildSkillProps(all);
+    const occupied = ['desk-top', 'side-left-top', 'side-right-top'].map((id) => {
+      const object = scene.group.getObjectByName(id);
+      if (!object) throw new Error(`no ${id}`);
+      return { id, box: worldBox(object) };
+    });
+    const problems: string[] = [];
+    for (const child of group.children) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) continue;
+      const box = worldBox(mesh);
+      for (const { id, box: other } of occupied) {
+        if (shrunk(box).intersectsBox(shrunk(other))) problems.push(`${mesh.name} runs into ${id}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('keeps the two containers out of the declared scatter surfaces', () => {
+    // The opening pile is scattered over SURFACES, so a container in that list
+    // would start the game with tapes on a cart nobody has bought.
+    const declared: string[] = SURFACES.map((entry) => entry.id);
+    for (const surface of SKILL_SURFACES) {
+      expect(declared).not.toContain(surface.id as string);
+    }
+  });
+});

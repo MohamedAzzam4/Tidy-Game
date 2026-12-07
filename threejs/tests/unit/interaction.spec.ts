@@ -7,8 +7,10 @@ import {
   nudgeOffset,
   pickTopmost,
   proxiesFromInstances,
+  surfaceTopUnder,
   type TapeProxy,
 } from '../../src/three/interaction';
+import { SKILL_SURFACES, SURFACES } from '../../src/three/layout';
 import { CassettePools } from '../../src/three/cassettes';
 
 /**
@@ -192,5 +194,44 @@ describe('hovering writes the instance matrix and nothing else', () => {
       pose.elements.map((value) => Number(value.toFixed(6))),
     );
     interaction.dispose();
+  });
+});
+
+describe('a dropped tape comes to rest on what is under it (T4.3b)', () => {
+  const cart = SKILL_SURFACES.find((surface) => surface.id === 'cart')!;
+  const farTray = SKILL_SURFACES.find((surface) => surface.id === 'far-tray')!;
+  const over = { x: cart.centre.x, z: cart.centre.z };
+
+  it('falls to the floor where no table top is under it', () => {
+    expect(surfaceTopUnder(SURFACES, { x: 0, z: 0 }, 0.5)).toBe(0);
+  });
+
+  it('is the floor above the cart until the cart is bought', () => {
+    expect(surfaceTopUnder(SURFACES, over, 0.9)).toBe(0);
+  });
+
+  it('rests on the cart once the cart is a surface', () => {
+    expect(surfaceTopUnder([...SURFACES, ...SKILL_SURFACES], over, 0.9)).toBeCloseTo(cart.centre.y, 6);
+  });
+
+  it('rests on the second tray at the far wall', () => {
+    const there = { x: farTray.centre.x, z: farTray.centre.z };
+    expect(surfaceTopUnder([...SURFACES, ...SKILL_SURFACES], there, 0.9)).toBeCloseTo(farTray.centre.y, 6);
+  });
+
+  it('ignores a top that is above the tape it would have to hold', () => {
+    expect(surfaceTopUnder([...SURFACES, ...SKILL_SURFACES], over, 0.5)).toBe(0);
+  });
+
+  it('takes the highest top it is over, not the first one found', () => {
+    const low = { centre: { x: 0.2, y: 0.4, z: -0.2 }, half: { x: 0.5, z: 0.5 } };
+    const high = { centre: { x: 0.2, y: 0.9, z: -0.2 }, half: { x: 0.3, z: 0.3 } };
+    expect(surfaceTopUnder([low, high], { x: 0.2, z: -0.2 }, 1.2)).toBeCloseTo(0.9, 6);
+    expect(surfaceTopUnder([high, low], { x: 0.2, z: -0.2 }, 1.2)).toBeCloseTo(0.9, 6);
+  });
+
+  it('needs the tape inside the footprint, not merely near it', () => {
+    const outside = { x: cart.centre.x + cart.half.x + 0.05, z: cart.centre.z };
+    expect(surfaceTopUnder([...SURFACES, ...SKILL_SURFACES], outside, 0.9)).toBe(0);
   });
 });

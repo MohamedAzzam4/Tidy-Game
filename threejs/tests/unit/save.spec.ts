@@ -471,6 +471,19 @@ describe('the collection in the record (T4.4)', () => {
   });
 });
 
+describe('a tape can rest on what the skills added (T4.3b)', () => {
+  it('accepts the cart and the second tray as surfaces, and nothing else', () => {
+    const save = makeSave();
+    const tape = save.run.tapes[0];
+    for (const id of ['cart', 'far-tray']) {
+      tape.surfaceId = id;
+      expect(problemsFor(save), id).toEqual([]);
+    }
+    tape.surfaceId = 'nowhere';
+    expect(problemsFor(save).join(' ')).toContain('unknown surface nowhere');
+  });
+});
+
 describe('the spool ledger in the file (T4.3a)', () => {
   it('a fresh save has none, and the file is valid', () => {
     const save = makeSave();
