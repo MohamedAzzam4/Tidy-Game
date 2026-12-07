@@ -1,5 +1,5 @@
 import { ACHIEVEMENTS } from './achievements';
-import { SKILLS, skillStates, spoolsBalance, spoolsSpent, type SkillLedgerRecord } from './skills';
+import { SKILLS, skillStates, spoolsBalance, spoolsCharged, spoolsEarned, type SkillLedgerRecord } from './skills';
 import type { SavedAchievement } from './save';
 
 /**
@@ -104,7 +104,7 @@ const unlocksPage = (input: NotebookInput): NotebookPage => {
   return {
     id: 'unlocks',
     title: 'Unlocks',
-    note: `${balance} spool${balance === 1 ? '' : 's'} to spend, ${input.record.spools} earned, ${spoolsSpent(input.record)} spent`,
+    note: `${balance} spool${balance === 1 ? '' : 's'} to spend, ${spoolsEarned(input.record)} earned, ${spoolsCharged(input.record)} spent`,
     rows: states.map((state) => ({
       id: state.entry.id,
       name: state.entry.name,

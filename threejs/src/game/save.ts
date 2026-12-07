@@ -2,7 +2,6 @@ import { TAPES_TOTAL, type DefectType } from './constants';
 import { GROUP_COUNT, ROWS, SKILL_SURFACES, SLOTS_PER_ROW, STACK_LIMITS, SURFACES } from '../three/layout';
 import { CABINET_BLOCKS } from './model';
 import { isAchievementId } from './achievements';
-import { MAX_SPOOLS, SPOOLS_PER_ROW, spoolsAfterRows } from './skills';
 import { TRAY_SLOTS } from '../three/tray';
 
 /**
@@ -96,12 +95,17 @@ export interface SavedRecord {
   unlocked: Record<string, boolean>;
   switchedOn: Record<string, boolean>;
   /**
-   * Spools earned, lifetime: one per finished row, never spent down. What is
+   * The rows that have paid a spool, each id once, ever (T9.1). This is the
+   * income: what he has earned is derived from its length, and what he has
    * *spent* is derived from `unlocked` and the catalogue's prices (`skills.ts`),
    * so a price change re-prices what he already owns instead of leaving the
    * balance and the flags disagreeing.
+   *
+   * A set rather than a total because a total has to be policed against the run
+   * that produced it, and the run is cleared by "New game" while the income is
+   * not. With a set, paying is idempotent and there is nothing to police.
    */
-  spools: number;
+  paidRows: number[];
   achievements: SavedAchievement[];
   notebook: { lastOpenedAt: number };
 }
@@ -157,7 +161,7 @@ export const emptyMilestones = (): SavedMilestones => ({
 export const emptyRecord = (): SavedRecord => ({
   unlocked: {},
   switchedOn: {},
-  spools: 0,
+  paidRows: [],
   achievements: [],
   notebook: { lastOpenedAt: 0 },
 });
@@ -305,9 +309,12 @@ const validateRecord = (record: unknown, problems: string[]): void => {
   // unknown achievement id is rejected instead, and the difference is what the
   // two are for: the collection would draw a nameless row, and the order book
   // simply has one entry fewer.
-  if (!isIntegerInRange(record.spools, 0, MAX_SPOOLS)) {
-    problems.push(`record.spools is not a whole number of spools in 0..${MAX_SPOOLS}`);
-  }
+  // The paid set is the only thing that decides what he has earned, and it is
+  // checked as a set: whole row indices, unique, inside the board. Nothing is
+  // rejected for disagreeing with a *run* — the balance is clamped on read
+  // (`skills.ts`), so a re-price or a board change cannot make every existing
+  // save unloadable (T9.1).
+  uniqueInRange(record.paidRows, 0, ROWS.length - 1, 'record.paidRows', problems);
   if (!Array.isArray(record.achievements)) {
     problems.push('record.achievements is not a list');
   } else {
@@ -380,17 +387,6 @@ export const validateSave = (value: unknown, context: SaveContext): string[] => 
     problems.push('run.milestones is not an object');
   } else {
     uniqueInRange(milestones.rowIds, 0, ROWS.length - 1, 'milestones.rowIds', problems);
-    // Every row in this run paid a spool when it completed, so a file holding
-    // fewer spools than its own run's rows is corrupt in a way the player would
-    // notice as a missing purchase rather than as a broken board. What was
-    // *spent* is not checked: prices are tunable, so a rise must not invalidate
-    // a save (`skills.ts` clamps the balance instead).
-    const raw = isPlainObject(value.record) ? value.record.spools : undefined;
-    const earned = typeof raw === 'number' && Number.isInteger(raw) ? raw : null;
-    if (earned !== null && Array.isArray(milestones.rowIds)) {
-      const paid = milestones.rowIds.length * SPOOLS_PER_ROW;
-      if (earned < paid) problems.push(`record.spools holds ${earned}, fewer than this run's ${paid} finished rows`);
-    }
     uniqueInRange(milestones.groupIds, 0, GROUP_COUNT - 1, 'milestones.groupIds', problems);
     uniqueInRange(milestones.blockIds, 0, CABINET_BLOCKS.length - 1, 'milestones.blockIds', problems);
     if (typeof milestones.jobComplete !== 'boolean') problems.push('milestones.jobComplete is not a boolean');
@@ -512,21 +508,25 @@ export type ParseResult =
   | { ok: false; problems: string[] };
 
 /**
- * Files written before T4.3a have no `record.spools`. They do not need a new
- * version: what a run's finished rows earned is derivable from the file itself,
- * so the field is filled from `run.milestones.rowIds` rather than from zero. A
- * save from before the ledger keeps the spools its own board already paid for,
- * and the player who tidied twenty rows does not have to tidy them again.
+ * Files written before T9.1 carry a `record.spools` total instead of the paid
+ * set. They do not need a new version: a run's finished rows are in the file, so
+ * the set is filled from `run.milestones.rowIds` — the rows that paid — and the
+ * old total is dropped rather than trusted, because it is the number that could
+ * disagree. The player who tidied twenty rows does not have to tidy them again.
  */
-const adoptPreSpools = (value: unknown): void => {
+const adoptPaidRows = (value: unknown): void => {
   if (!isPlainObject(value)) return;
   const record = value.record;
-  if (!isPlainObject(record) || record.spools !== undefined) return;
+  if (!isPlainObject(record)) return;
+  // The old total is dropped even when the set is already there: it is the
+  // number that could disagree with the set, so nothing downstream may read it.
+  delete record.spools;
+  if (record.paidRows !== undefined) return;
   const run = value.run;
-  const rows = isPlainObject(run) && isPlainObject(run.milestones) && Array.isArray(run.milestones.rowIds)
-    ? run.milestones.rowIds.length
-    : 0;
-  record.spools = spoolsAfterRows({ spools: 0, unlocked: {} }, rows);
+  const rowIds = isPlainObject(run) && isPlainObject(run.milestones) && Array.isArray(run.milestones.rowIds)
+    ? run.milestones.rowIds.filter((id): id is number => Number.isInteger(id))
+    : [];
+  record.paidRows = [...new Set(rowIds)];
 };
 
 export const parseSave = (raw: string | null, context: SaveContext): ParseResult => {
@@ -537,7 +537,7 @@ export const parseSave = (raw: string | null, context: SaveContext): ParseResult
   } catch {
     return { ok: false, problems: ['the save is not valid JSON'] };
   }
-  adoptPreSpools(value);
+  adoptPaidRows(value);
   const problems = validateSave(value, context);
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, save: value as SaveFile };

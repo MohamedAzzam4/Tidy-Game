@@ -55,7 +55,7 @@ import {
   type AchievementInput,
 } from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
-import { SKILLS, isUnlocked, purchaseSkill, skillEntry, skillStates, spoolsAfterRows, spoolsBalance } from './skills';
+import { SKILLS, isUnlocked, payRow, purchaseSkill, skillEntry, skillStates, spoolsBalance, spoolsEarned } from './skills';
 import { notebookPages, openingPage, type NotebookInput, type NotebookPageId } from './notebook';
 import { installNotebook } from '../three/notebook-view';
 import { TAPE_SIZE } from '../three/layout';
@@ -1082,11 +1082,11 @@ export function bootGame(options: ShellOptions): Shell {
       const skip = playerControls ? id : null;
       const named = new Set<string>();
       for (const kind of outcome.milestones) {
-        // T4.3a: one spool per finished row. The model records each milestone
-        // once (`recordMilestones`), so a row broken and rebuilt pays once,
-        // which is what makes the spool count a lifetime total rather than a
-        // count of how often he tidied the same row.
-        if (kind === 'row') record.spools = spoolsAfterRows(record);
+        // T4.3a: one spool per finished row. T9.1: paying is a set membership
+        // test rather than an increment, so this is safe however often it runs
+        // and whoever else pays the same row — the debug door's `fileTape` does
+        // not come through here, and it does not need to.
+        if (kind === 'row') record.paidRows = payRow(record, row).paidRows;
         // R10: an achievement that arrived with this milestone puts its name on
         // the banner's first line and keeps the kind's class.
         const entry = fired.find((candidate) => candidate.kinds?.includes(kind));
@@ -1631,13 +1631,13 @@ export function bootGame(options: ShellOptions): Shell {
   };
 
   /**
-   * A probe's door: every skill, paid for properly. The spools are granted
-   * rather than invented flags, because a probe that set `unlocked` by hand
-   * would be testing a state the game cannot reach.
+   * A probe's door: every skill, paid for properly. The income is granted as
+   * paid rows rather than as invented flags, because a probe that set `unlocked`
+   * by hand would be testing a state the game cannot reach — every row on the
+   * board paid is a run that finished, which is reachable.
    */
   const unlockAllSkills = (): void => {
-    const needed = SKILLS.reduce((total, entry) => total + entry.cost, 0);
-    record.spools = Math.max(record.spools, needed);
+    record.paidRows = ROWS.map((_, index) => index);
     for (const entry of SKILLS) buySkill(entry.id);
     markDirty();
   };
@@ -1677,7 +1677,7 @@ export function bootGame(options: ShellOptions): Shell {
             { unlocked: state.unlocked, cost: state.entry.cost, affordable: state.affordable },
           ]),
         ),
-        spools: { earned: record.spools, balance: spoolsBalance(record) },
+        spools: { earned: spoolsEarned(record), balance: spoolsBalance(record) },
       }),
       // The celebration at a slower speed, so a frame can be taken inside it:
       // the sandbox renders this room in software at well under one frame a

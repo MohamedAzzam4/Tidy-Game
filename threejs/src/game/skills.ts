@@ -96,13 +96,40 @@ export const isSkillId = (value: unknown): value is SkillId =>
 export const skillEntry = (id: string): SkillEntry | null => SKILL_BY_ID.get(id) ?? null;
 
 /**
- * The slice of the save the ledger reads. `spools` is the lifetime total earned
- * and only ever goes up; `unlocked` is the set of ids that are on (D8: the
- * loader trusts it, and nothing here ever clears a flag).
+ * The slice of the save the ledger reads.
+ *
+ * `paidRows` is the income: the rows that have paid, each id once, ever. It is
+ * a set rather than a counter because a counter is written by whoever happens
+ * to notice a milestone, and there is more than one such place (the milestone
+ * loop in `shell.ts`, the debug door's `fileTape`, a restored save). With a
+ * set, paying is idempotent, so every writer can pay and none of them can pay
+ * twice — and `New game` cannot re-pay a row either, because the run's
+ * milestones are cleared and this set is in the record half (T9.1).
+ *
+ * `unlocked` is the set of ids that are on (D8: the loader trusts it, and
+ * nothing here ever clears a flag).
  */
 export interface SkillLedgerRecord {
-  spools: number;
+  paidRows: number[];
   unlocked: Record<string, boolean>;
+}
+
+/**
+ * What he has earned, lifetime. Derived from the paid set, so there is no
+ * second number to disagree with it. The clamp is belt and braces: the loader
+ * already rejects a paid set with a duplicate or an out-of-range row.
+ */
+export const spoolsEarned = (record: SkillLedgerRecord): number =>
+  Math.min(MAX_SPOOLS, record.paidRows.length * SPOOLS_PER_ROW);
+
+/**
+ * Mark one row as paid. Idempotent: a row already in the set leaves the record
+ * untouched, which is what makes every caller safe to call on every milestone.
+ */
+export function payRow<T extends SkillLedgerRecord>(record: T, row: number): T {
+  if (!Number.isInteger(row) || row < 0 || row >= ROWS.length) return record;
+  if (record.paidRows.includes(row)) return record;
+  return { ...record, paidRows: [...record.paidRows, row] };
 }
 
 export const isUnlocked = (record: SkillLedgerRecord, id: SkillId): boolean => record.unlocked[id] === true;
@@ -118,14 +145,16 @@ export const spoolsSpent = (record: SkillLedgerRecord): number =>
  * invalid. Losing a few spools to a price rise is the smaller harm.
  */
 export const spoolsBalance = (record: SkillLedgerRecord): number =>
-  Math.max(0, record.spools - spoolsSpent(record));
+  Math.max(0, spoolsEarned(record) - spoolsSpent(record));
 
 /**
- * The spool total after paying for `rows` finished rows. The ceiling is the
- * board, not a timer: 64 rows is everything the catalogue can ever need.
+ * What the owned skills actually took out of the balance, for the order book's
+ * one-line ledger. Clamped to what he has earned: after a price rise the
+ * derived spend can exceed the income, and "0 to spend, 10 earned, 15 spent" is
+ * a sentence that reads as a bug in the arithmetic rather than a re-price.
  */
-export const spoolsAfterRows = (record: SkillLedgerRecord, rows = 1): number =>
-  Math.min(MAX_SPOOLS, record.spools + rows * SPOOLS_PER_ROW);
+export const spoolsCharged = (record: SkillLedgerRecord): number =>
+  Math.min(spoolsSpent(record), spoolsEarned(record));
 
 export type PurchaseOutcome = 'bought' | 'owned' | 'unknown' | 'short';
 

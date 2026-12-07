@@ -14,7 +14,12 @@ import { ACHIEVEMENTS } from '../../src/game/achievements';
  */
 
 const input = (patch: Partial<NotebookInput> = {}): NotebookInput => ({
-  record: { spools: 8, unlocked: {}, achievements: [], notebook: { lastOpenedAt: 0 } },
+  record: {
+    paidRows: Array.from({ length: 8 }, (_, row) => row),
+    unlocked: {},
+    achievements: [],
+    notebook: { lastOpenedAt: 0 },
+  },
   run: { filed: 0, correct: 0, rows: 0, groups: 0, blocks: 0, jobComplete: false, playSeconds: 0, rowsWithTab: 0 },
   totals: { tapes: 512, rows: 64, groups: 32, blocks: 16 },
   ...patch,
@@ -79,7 +84,14 @@ describe('the notebook overlay', () => {
   it('re-renders after a purchase without reopening', () => {
     const { view, pages } = setup();
     view.open(pages, 'unlocks');
-    view.show(notebookPages(input({ record: { spools: 8, unlocked: { lamp: true }, achievements: [], notebook: { lastOpenedAt: 0 } } })));
+    view.show(notebookPages(input({
+      record: {
+        paidRows: Array.from({ length: 8 }, (_, row) => row),
+        unlocked: { lamp: true },
+        achievements: [],
+        notebook: { lastOpenedAt: 0 },
+      },
+    })));
     const row = document.querySelector('[data-row="lamp"]')!;
     expect(row.getAttribute('data-state')).toBe('owned');
     expect(document.querySelector('[data-buy="lamp"]')).toBeNull();

@@ -22,9 +22,17 @@ import { SKILLS } from '../../src/game/skills';
  * progress is counted (D4).
  */
 
+/** A record with `spools` worth of income: the first that many rows paid. */
+const withIncome = (spools: number, unlocked: Record<string, boolean> = {}) => ({
+  paidRows: Array.from({ length: spools }, (_, row) => row),
+  unlocked,
+  achievements: [],
+  notebook: { lastOpenedAt: 0 },
+});
+
 const input = (patch: Partial<NotebookInput> = {}): NotebookInput => ({
   record: {
-    spools: 0,
+    paidRows: [],
     unlocked: {},
     achievements: [],
     notebook: { lastOpenedAt: 0 },
@@ -64,7 +72,7 @@ describe('the notebook has three pages, in the order they are read', () => {
 
 describe('Unlocks is the order book', () => {
   it('lists every entry in catalogue order with its price and what it does', () => {
-    const page = pageOf(notebookPages(input({ record: { ...input().record, spools: 8 } })), 'unlocks');
+    const page = pageOf(notebookPages(input({ record: withIncome(8) })), 'unlocks');
     expect(page.rows.map((row) => row.id)).toEqual(SKILLS.map((entry) => entry.id));
     for (const row of page.rows) {
       expect(row.cost, row.id).toBeGreaterThan(0);
@@ -73,7 +81,7 @@ describe('Unlocks is the order book', () => {
   });
 
   it('says what he can afford and how far short the rest are', () => {
-    const page = pageOf(notebookPages(input({ record: { ...input().record, spools: 8 } })), 'unlocks');
+    const page = pageOf(notebookPages(input({ record: withIncome(8) })), 'unlocks');
     expect(page.rows.map((row) => row.state)).toEqual(['buyable', 'short', 'short']);
     expect(page.rows[1].shortBy).toBe(1);
     expect(page.rows[2].shortBy).toBe(4);
@@ -85,7 +93,7 @@ describe('Unlocks is the order book', () => {
     // cost and what it does, so an owned row cannot lose either.
     const page = pageOf(
       notebookPages(
-        input({ record: { ...input().record, spools: 20, unlocked: { cart: true, lamp: true } } }),
+        input({ record: withIncome(20, { cart: true, lamp: true }) }),
       ),
       'unlocks',
     );

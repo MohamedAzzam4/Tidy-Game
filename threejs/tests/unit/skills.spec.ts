@@ -9,7 +9,8 @@ import {
   purchaseSkill,
   skillEntry,
   skillStates,
-  spoolsAfterRows,
+  payRow,
+  spoolsEarned,
   spoolsBalance,
   spoolsSpent,
   storageContainers,
@@ -28,14 +29,16 @@ import { TRAY_SLOTS } from '../../src/three/tray';
  * tray slot, and the tray's size must not appear as a price anywhere.
  */
 
-const record = (patch: Partial<SkillLedgerRecord> = {}): SkillLedgerRecord => ({
-  spools: 0,
-  unlocked: {},
-  ...patch,
-});
+/** `spools` worth of income: the first that many rows paid, which is a reachable state. */
+const paid = (spools: number): number[] => Array.from({ length: spools }, (_, row) => row);
+
+const record = (patch: Partial<SkillLedgerRecord> & { spools?: number } = {}): SkillLedgerRecord => {
+  const { spools = 0, ...rest } = patch;
+  return { paidRows: paid(spools), unlocked: {}, ...rest };
+};
 
 const allOwned = (): SkillLedgerRecord => ({
-  spools: CATALOGUE_TOTAL,
+  paidRows: paid(CATALOGUE_TOTAL),
   unlocked: Object.fromEntries(SKILLS.map((entry) => [entry.id, true])),
 });
 
@@ -89,12 +92,23 @@ describe('the catalogue is a list of things in the room', () => {
 });
 
 describe('the spool ledger', () => {
-  it('pays one spool a row and stops at the board', () => {
+  it('pays one spool a row, and a row pays once however often it is tidied', () => {
     expect(SPOOLS_PER_ROW).toBe(1);
     expect(MAX_SPOOLS).toBe(ROWS.length);
-    expect(spoolsAfterRows(record())).toBe(1);
-    expect(spoolsAfterRows(record({ spools: 63 }), 4)).toBe(64);
-    expect(spoolsAfterRows(record({ spools: 0 }), ROWS.length)).toBe(MAX_SPOOLS);
+    const first = payRow(record(), 7);
+    expect(spoolsEarned(first)).toBe(1);
+    // The same row again — broken and rebuilt, or filed through the debug door:
+    // the record comes back untouched, which is what makes every caller safe.
+    expect(payRow(first, 7)).toBe(first);
+    expect(spoolsEarned(payRow(first, 8))).toBe(2);
+  });
+
+  it('stops at the board: every row paid is every spool there is', () => {
+    const all = ROWS.reduce((acc, _, row) => payRow(acc, row), record());
+    expect(spoolsEarned(all)).toBe(MAX_SPOOLS);
+    // A row the board does not have is not income either.
+    expect(payRow(all, ROWS.length)).toBe(all);
+    expect(payRow(all, -1)).toBe(all);
   });
 
   it('can pay for the whole catalogue out of the board', () => {
