@@ -68,12 +68,18 @@ permanent, none on a timer:
 
 | Skill | Spools | What it puts in the room |
 | --- | --- | --- |
-| Bench lamp | 7 | a warm lamp on a stand behind the bench. Light, no rule. |
-| Second tray | 9 | a tray table in front of the back shelves, so unloading there is not a crossing back to the bench. |
-| Rolling cart | 12 | a cart beside the right-hand shelves whose top holds a row's worth of tapes. |
+| Second tray | 6 | a tray table in front of the back shelves: somewhere to put tapes down near the far rows. |
+| Rolling cart | 16 | a cart beside the right-hand shelves, to stage a row's worth of tapes by the right wall. |
+| Bench lamp | 30 | a warm lamp on a stand behind the bench. Light, no rule. |
 
-Prices are a first pass and tunable: what has been spent is derived from the
-catalogue, so changing a price re-prices what is already owned.
+The order is the price order, so the first thing you can afford is the one that
+does something: the three purchases land around rows 6, 22 and 52 of the 64.
+Neither container saves a trip — the hand holds five tapes and a row is eight,
+and a row is one trip either way once the tray holds eight — so they are places
+to put tapes down, not faster carrying.
+
+Prices are tunable: what has been spent is derived from the catalogue, so
+changing a price re-prices what is already owned. No entry states a capacity.
 
 **The tray's capacity is not for sale.** It is what it is for everyone, and no
 entry above adds a slot.

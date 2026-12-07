@@ -29,7 +29,9 @@ was left for him.
    go and steal the ideas from the 2D game; be creative"). **The unlock design itself is open:**
    he rejected the first draft of §5 outright and a genre-research pass is running, so §5 is a
    placeholder with what survives and what the redesign must settle. The tray upgrade (D2) is
-   his and stands.
+   his and stands. **§5 is no longer a placeholder:** it is built and shipped (§5.4 is the
+   catalogue as it stands, `skills.ts`), and where this section and §5 disagree, §5 is the
+   current one.
 2. **Unlocks live in a notebook you walk up to in the room, not a HUD panel.** §6.
 3. **Achievements get names and a collection he can look back at.** §7.
 4. **Repair (later, but it constrains this work): lenient — the row completes and is marked not
@@ -54,7 +56,7 @@ Each of these replaces a spec clause, so the next reader does not find two answe
 | D8 | **Unlock monotonicity lives in the loader, not only in the pure function.** The loader takes the stored `unlocked` list as truth and never recomputes it from `correct`. | A save with 3 correct filings and every unlock is legal, because he earned them in an earlier run and the collection is lifetime (D6). Recomputing on load would silently re-lock everything a pulled-back tape undid. | Nothing; it is what makes R2 true across a reload, and `save.spec.ts` asserts it. |
 | D9 | **A rejected save is kept for one boot, then deleted.** The bad bytes are copied to `tidy-tapes-3d-save-v1-rejected`, the notice is shown, and the copy is deleted on the next boot. | One corrupt byte should not destroy hours with no export and no second slot. Keeping the copy for one boot leaves a recoverable file and still stops the notice becoming furniture. | R15's earlier "deleted when the notice is created". |
 | D10 | **Sound and feel is its own step (§13), and its numbers are rules rather than adjectives:** pitch 0.9–1.1 per play, one-shots 80–200 ms with an attack under 5 ms, never the same recording twice in a row, a burst limiter, and categories with variants instead of 512 recordings. | Five recordings for 512 tapes is the audible version of the problem the save had: one asset pretending to be a system. The category approach is the one Unpacking used to get from 75,000 files to under 15,000 (§13.2). | `sfx.ts:3-9`'s "the random variation the 2D build applied per play is deliberately dropped here: a sound that cannot be reproduced cannot be asserted" — variation comes back, but as a seeded picker with a range the tests can assert, which is the part that comment was actually protecting. |
-| D11 | **The skills are a spool economy with three permanent entries, and capacity is still not for sale.** One spool per finished row (`MAX_SPOOLS` = 64), a bench lamp at 7, a second tray at 9, a rolling cart at 12; every entry permanent, no timers, no HUD panel, spent only at the notebook's order book. | He rejected the previous unlocks and never answered the redesign; Main took the decision on 7 Dec 2026 so the build was not blocked, recording that he never approved it. The shape follows his own D2 (capacity is not sold) and D3 (no new skill keys). | The whole of the previous §5's four unlocks, and `spec.md` FR-7's timed powers where they still stand. §5 records the reasoning and the one place the build departs from Main's wording. |
+| D11 | **The skills are a spool economy with three permanent entries, and capacity is still not for sale.** One spool per finished row (`MAX_SPOOLS` = 64), a second tray at 6, a rolling cart at 16 and a bench lamp at 30 in that order, so the first thing he can afford is the one with a use; every entry permanent, no timers, no HUD panel, no entry stating a capacity, spent only at the notebook's order book. | He rejected the previous unlocks and never answered the redesign; Main took the decision on 7 Dec 2026 so the build was not blocked, recording that he never approved it. The shape follows his own D2 (capacity is not sold) and D3 (no new skill keys). | The whole of the previous §5's four unlocks, and `spec.md` FR-7's timed powers where they still stand. §5 records the reasoning and the one place the build departs from Main's wording. |
 
 ---
 
@@ -312,7 +314,7 @@ taste:
 | --- | --- |
 | Identifying a row from a distance | a tag is 0.030 m (`room.ts:907`); at FOV 60 and an 800 px tall viewport that is **13.9 px at 1.5 m and 6.9 px at 3 m**. The repo's only legibility budget is tape width at 900 mm, minimum 55 px (`layout.ts:262-264`), and nothing establishes that 13.9 px of tag is identifiable, so the tag is only readable close to the row and any claim about reading it at a distance has to name its basis (§5.5) |
 | Knowing where a group's *other* row is | 64 rows on two walls; every group is one row on each wall (`layout.ts:155-177`), so its second row is always a crossing away |
-| Carrying | a row is exactly 8 slots (`layout.ts:49`); the tray is 5 today (`tray.ts:18`) and 8 after D2, so a row costs two trips today and one after |
+| Carrying | a row is exactly 8 slots (`layout.ts:49`); the tray is 5 today (`tray.ts:18`) and 8 after D2, so a row costs two trips today and one after. Nothing in §5.4 changes this number: the second trip is the hand's size, not the room's |
 | Which tape needs the bench | 56 tapes carry a defect (`constants.ts:31-32`); the mark is drawn on the tape but is small and low-contrast at a metre |
 | The walk itself | a crossing is ~5.4 m, **2.1 s** at 2.6 m/s (`constants.ts:71`); the room is 8 m wide (`layout.ts:15`). Transport is not the dominant cost |
 | Digging the bottom out of a stack | stacks run to 8 (`layout.ts:265-269`), and his D2 decision of 30 Nov 2026 makes "lift one tape, discover another" core identity |
@@ -325,22 +327,32 @@ taste:
 **The currency is a spool, and there is one per finished row.** `SPOOLS_PER_ROW = 1` and the
 ceiling is the board: `MAX_SPOOLS = ROWS.length` = 64 ever, in whatever order he works
 (`skills.ts:26-31`). The payment is the row milestone the model already records once
-(`model.ts recordMilestones`), so a row broken and rebuilt pays once, and the total is a lifetime
-number rather than a count of how often he tidied the same shelf. It lives in the `record` half of
-the save, so "New game" keeps it (D6, R16).
+(`model.ts recordMilestones`), so a row broken and rebuilt pays once. Since T9.1 the income is a
+**set of paid row ids** (`record.paidRows`) rather than a running total: paying is a membership
+test, so every writer can pay and none can pay twice — including the debug door's `fileTape`,
+which used to write a total the next boot rejected. It lives in the `record` half of the save, so
+"New game" keeps it and a row re-filed in the next run pays nothing (D6, R16).
 
 | # | Entry | Cost | What it is | What it answers (§5.3) |
 | --- | --- | --- | --- | --- |
-| 1 | **Bench lamp** | 7 | a warm lamp on a stand behind the bench; light, no rule | nothing, and it says so: it is the one entry bought for the room rather than for the hands |
-| 2 | **Second tray** | 9 | a tray table in front of the back shelves: a place to put tapes down near the far rows | "the walk itself" and "carrying" — unloading at the far shelves stops meaning a crossing to the bench |
-| 3 | **Cart** | 12 | a rolling cart beside the right-hand shelves whose top holds a row's worth of tapes | "carrying": a row is 8 and the tray is 5 today, so staging a row beside the shelves is what makes one trip possible before D2 lands |
+| 1 | **Second tray** | 6 | a tray table in front of the back shelves: a place to put tapes down near the far rows | "knowing where a group's other row is": the far wall gets somewhere to put tapes down that is not the floor. **Not a trip**: the hand holds 5 and a row is 8, and after D2 a row is one trip with or without it |
+| 2 | **Rolling cart** | 16 | a rolling cart beside the right-hand shelves, to stage a row's worth of tapes by the wall he is working | "carrying", as a place to stage a row beside the wall rather than carrying it. **Not a trip**, for the same reason: the second trip is the hand's size |
+| 3 | **Bench lamp** | 30 | a warm lamp on a stand behind the bench; light, no rule | nothing, and it says so: it is the one entry bought for the room rather than for the hands |
 
-Prices total 28. **They are a first pass and Main said so:** the last one arrives around row 28 of
-64, and the catalogue carries the rest of the board. Re-pricing is safe by construction, because
+Prices total 52, and the order is the price order, so the first entry he can afford is the one that
+does something. **They are even on purpose:** income arrives in twos — a group is two rows — and an
+odd price makes the "N more" line jump by two against an odd target. The purchases land around
+rows 6, 22 and 52 of 64, which leaves the back half of the board with something still coming; the
+first pass (7, 9, 12) exhausted the shop at row 28 and opened with the lamp, which does nothing.
+Re-pricing is safe by construction, because
 what was spent is derived from the flags and this table rather than stored beside them
 (`spoolsSpent`), so a price change re-prices every copy already sold instead of leaving two saves
 disagreeing about what they own. A rise can never invalidate a save either: the balance clamps at
 zero (`spoolsBalance`).
+
+**The earning is said out loud (T9.3).** A finished row's banner carries `+1 spool` on its second
+line, and a purchase lands with the seat sound rather than only a line of text: the shop is not
+discoverable if the currency is invisible.
 
 **Where it is spent: the notebook's order book (§6), and nowhere else.** There is no HUD panel and
 no hotbar (D3, D4). Until the order book lands in step 5 the only door is the debug surface
@@ -350,8 +362,10 @@ order book will call, so a price can never be argued with in one place and honou
 ### 5.5 What the shop refuses
 
 - **Capacity.** D2 stands: the tray is 8 for everyone, `CAPACITY_UNLOCKS` stays empty, and the two
-  containers are room furniture that holds tapes the player carried there himself. The 5 to 8
-  change is its own unbuilt piece of work and this section does not do it.
+  containers are room furniture that holds tapes the player carried there himself. **No entry
+  states a size at all** — `SkillEffect` is `{ kind: 'storage' }` or `{ kind: 'light' }` and a test
+  fails if an entry grows a number. The 5 to 8 change is its own unbuilt piece of work and this
+  section does not do it.
 - **Timers.** Nothing here expires, cools down or is held for a number of seconds. Every entry is
   permanent, which is the direct answer to the genre complaint in §5.1.
 - **Legibility claims.** The lamp is not sold as making a defect easier to see. It could not: the
@@ -365,7 +379,8 @@ order book will call, so a price can never be argued with in one place and honou
 
 Main's design was "a rolling cart that holds twenty tapes for 4 spools, a second tray on the far
 wall for 3, and a lamp on a stand for 3", with the second tray following "the same rules as the
-tray". The cart and the tray are built as **flat tops that tapes rest and stack on**, not as slot
+tray". (Neither the count nor those prices shipped: the entries state no capacity at all, and the
+prices are §5.4's.) The cart and the tray are built as **flat tops that tapes rest and stack on**, not as slot
 containers with the tray's five-slot, key-numbered, batch-drop rules.
 
 The reason is §5.2: a slot container the player loads with keys is a second carry tray, and the
@@ -385,7 +400,8 @@ the parked tapes. It is not a small change and it is his call, not a detail to b
   −2.65), the lamp behind the bench at (3.3, 2.4). The room's own tests prove they stand on the
   floor and keep out of the desk and the two side tables; whether they are where he wants them is
   a matter of looking.
-- **The prices** (7, 9, 12) are first pass, tunable after he plays it.
+- **The prices** (6, 16, 30) are decided (three reviewers, 7 Dec 2026) and still tunable after he
+  plays it.
 - **The lamp's switch.** It is lit whenever it is owned. A switch is not built, and `switchedOn`
   in the save is the field it would use.
 
@@ -421,6 +437,11 @@ reach closes it, which is the same rule the bench uses. While it is open, E and 
 are ignored by the room so they cannot collect or file behind the page, and the held tape stays
 held (`spec.md:328-329`'s rule). Esc closes the notebook before it cancels a drag (the ordering
 `tests/unit/input.spec.ts` already asserts for panels).
+
+**The pointer is released on open and taken again on close (T9.3).** A locked pointer hides the
+cursor and sends every mouse event to the canvas, so without this the Buy buttons and the tabs
+could never be clicked — the page would render and be unusable. `openNotebook` exits the lock and
+remembers whether it was held; `closeNotebook` requests it again, and only if it was.
 
 **Pages:** *Unlocks* (R4), *Collected* (§7), *This run* (D4: this is where progress lives now).
 Styling is plain DOM in the spirit of `hud.ts:48-79`; it is a look decision for the approved look
@@ -807,7 +828,9 @@ floating** (§8 says why the file alone cannot tell; his visual pass is the only
 | `tests/e2e/debug.spec.ts` | reads `state()`; additive fields are fine, but `save.loaded` stops being always true |
 
 The unit rows are runnable here and are run as part of the change, against the baseline described
-above. The three e2e rows and the visual pass need his machine, and the documentation says so, row
+above. As of `5096ef4` the suite is 26 files and 365 tests, all passing here (`npx vitest run`),
+`tsc --noEmit` clean; the e2e rows and the visual pass are still his, and so is every judgement
+about how the room looks. The three e2e rows and the visual pass need his machine, and the documentation says so, row
 by row.
 
 ---
@@ -842,6 +865,15 @@ by row.
    suite by suite what ran and what is his, and the README describes the shop and the notebook.
 8. Documentation pass: what shipped, the supersessions, the test ledger with what ran and what is
    his.
+9. ✅ **Built on the way to the repair loop, from the three reviews:** T8.1 (`e8881aa`) a row
+   completes with an unrepaired tape and says so; T8.2 (`7a020d8`) *This run* carries the count of
+   rows with a red tab; T8.3 (`daa6813`) the red paper tab clipped over the shelf lip under the
+   row, gone when every tape in it is sound; T9.1 (`0d371be`) `record.paidRows` as the ledger, so a
+   row pays once ever and the save can no longer reject a file it wrote; T9.2 (`368dded`) the
+   bought props in the walk and physics sets, `tape.surfaceId` set where a tape lands, and
+   `hasSkillSurface` before a charge; T9.3 (`5096ef4`) the catalogue re-priced and re-ordered with
+   no capacity in any effect, the pointer released for the notebook, `+1 spool` on the banner and a
+   sound on a purchase. **The bench work is next and is not in any of them.**
 
 Each step is one commit on `threejs-experiment`, pushed once its tests pass. Pushing to that
 branch is authorised and expected; nothing is pushed anywhere else, and no pull request is opened
