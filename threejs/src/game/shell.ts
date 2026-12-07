@@ -533,10 +533,20 @@ export function bootGame(options: ShellOptions): Shell {
 
   let notebookOpen = false;
 
+  /** Whether the look lock was held when the notebook opened, so it can be given back (T9.4). */
+  let lockBeforeNotebook = false;
+
   const closeNotebook = (): void => {
     if (!notebook) return;
     notebook.close();
     notebookOpen = false;
+    // The book is closed, so the pointer goes back to the room and the look
+    // lock is taken again if he had it. Without this, closing the book would
+    // leave him unable to look around until he clicked the canvas.
+    if (lockBeforeNotebook) {
+      lockBeforeNotebook = false;
+      requestLookLock();
+    }
   };
 
   const notebook = playerControls
@@ -553,6 +563,11 @@ export function bootGame(options: ShellOptions): Shell {
    */
   const openNotebook = (page?: NotebookPageId): boolean => {
     if (!notebook) return false;
+    // T9.4: a locked pointer hides the cursor and sends every mouse event to the
+    // canvas, so the order book's tabs and Buy buttons could never be clicked.
+    // The lock is released here and taken again when the book closes.
+    lockBeforeNotebook = document.pointerLockElement === canvas;
+    if (lockBeforeNotebook) document.exitPointerLock();
     const pages = notebookPages(notebookInput());
     notebook.open(pages, page ?? openingPage(pages));
     notebookOpen = true;
@@ -1165,11 +1180,13 @@ export function bootGame(options: ShellOptions): Shell {
         // in words the moment it happens. (A mark that stays on the row itself
         // is still owed; this is the first half of that.)
         const untidy = kind === 'row' && !model.rowState(row).tidy;
-        hud.milestone(kind, entry
-          ? { name: entry.name, line: entry.line }
-          : untidy
-            ? { name: 'Row finished', line: 'A tape in it still needs the bench' }
-            : undefined);
+        // T9.5: a finished row is what pays, so the banner says so. The earning
+        // is the second line, whatever else that line is carrying.
+        const earned = kind === 'row' ? ' · +1 spool' : '';
+        const line = entry ? entry.line : untidy ? 'A tape in it still needs the bench' : '';
+        hud.milestone(kind, entry || line || earned
+          ? { name: entry ? entry.name : 'Row finished', line: `${line}${earned}`.trim() }
+          : undefined);
         achievements.push(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : kind === 'job' ? 'job' : 'cabinet');
         if (reducedMotion() || kind === 'job') continue;
         startRipple(kind, row, performance.now(), skip);
@@ -1709,6 +1726,9 @@ export function bootGame(options: ShellOptions): Shell {
 
     const entry = skillEntry(id);
     if (entry) hud.hint(`Bought: ${entry.name}`);
+    // T9.5: a purchase is a thing arriving in the room, so it lands with the
+    // sound of one rather than only a line of text.
+    sfx.play('tape-seat', 0.9);
     // The page he bought from re-renders where he stands, so the row goes from
     // "Buy" to "Owned" without him closing and reopening the book.
     if (notebookOpen && notebook) notebook.show(notebookPages(notebookInput()));

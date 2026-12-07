@@ -1,5 +1,4 @@
 import { ROWS } from '../three/layout';
-import { TRAY_SLOTS } from '../three/tray';
 
 /**
  * T4.3a — the skills catalogue and the spool ledger, as data and as rules.
@@ -13,10 +12,11 @@ import { TRAY_SLOTS } from '../three/tray';
  * did not exist before, and the currency is spools.
  *
  * **What this does not sell is capacity.** D2: the tray holds 8 for everyone
- * and the number is never bought. `CAPACITY_UNLOCKS` in `save.ts` stays empty,
- * and the two storage entries here are room furniture, not tray slots — a cart
- * beside the shelves and a second tray on the far wall, both of which hold
- * tapes the player carried there himself.
+ * and the number is never bought, and no entry here states a size at all — not
+ * as a tray slot and not as a shelf count (§5.6). The two storage entries are
+ * room furniture, not capacities: a cart beside the shelves and a second tray
+ * on the far wall, places to put tapes down, and what they hold is whatever he
+ * carries there.
  */
 
 /**
@@ -27,18 +27,18 @@ export const SPOOLS_PER_ROW = 1;
 export const MAX_SPOOLS = ROWS.length * SPOOLS_PER_ROW;
 
 /** Total price of the whole catalogue, for the ledger's own sanity test. */
-export const CATALOGUE_TOTAL = 28;
+export const CATALOGUE_TOTAL = 52;
 
 export type SkillId = 'lamp' | 'far-tray' | 'cart';
 
 /**
- * What a skill adds to the room. `storage` is a container of `tapes` slots that
- * follows the tray's rules; `light` is a lamp with no mechanic at all, and the
- * plan says so where it lists the entry, so nobody later reads a missing effect
- * as a bug.
+ * What a skill adds to the room. `storage` is a surface tapes can be put down
+ * on; `light` is a lamp with no mechanic at all, and the plan says so where it
+ * lists the entry, so nobody later reads a missing effect as a bug. Neither
+ * states a size: a capacity is the one thing this shop does not sell (§5.6).
  */
 export type SkillEffect =
-  | { kind: 'storage'; tapes: number }
+  | { kind: 'storage' }
   | { kind: 'light' };
 
 export interface SkillEntry {
@@ -53,38 +53,41 @@ export interface SkillEntry {
 }
 
 /**
- * Catalogue order is price order, cheapest first: the order book is read from
- * the top and the first thing he can afford should be the first thing he reads.
- * Prices are a first pass (plan §5.4) and are tunable — the ledger derives what
- * was spent from this table rather than storing it, so re-pricing a skill
- * re-prices every copy already sold instead of leaving two players' saves
- * disagreeing about what they own.
+ * Catalogue order is price order, cheapest first, and the cheapest thing is the
+ * one with a use: the order book is read from the top, so the first entry is
+ * the first thing he can afford and the first thing that does something (§5.4).
+ * The prices land the three purchases around rows 6, 22 and 52 of 64, which
+ * leaves the back half of the board with something still coming; the old 7/9/12
+ * exhausted the shop at row 28.
+ *
+ * Every price is even, because income arrives in twos — a group is two rows —
+ * and an odd price makes the "N more" line jump by two against an odd target.
+ *
+ * Prices are tunable: the ledger derives what was spent from this table rather
+ * than storing it, so re-pricing a skill re-prices every copy already sold
+ * instead of leaving two players' saves disagreeing about what they own.
  */
 export const SKILLS: readonly SkillEntry[] = [
   {
-    id: 'lamp',
-    name: 'Bench lamp',
-    line: 'A warm lamp on a stand over the bench.',
-    cost: 7,
-    effect: { kind: 'light' },
-  },
-  {
     id: 'far-tray',
     name: 'Second tray',
-    line: 'A tray on the far wall, so unloading there does not mean walking back to the bench.',
-    cost: 9,
-    // Same rules as the carry tray, so it is the same size as one: if D2 ever
-    // moves the tray, this moves with it rather than drifting out of step.
-    effect: { kind: 'storage', tapes: TRAY_SLOTS },
+    line: 'A tray on the far wall, a place to put tapes down near the far rows.',
+    cost: 6,
+    effect: { kind: 'storage' },
   },
   {
     id: 'cart',
     name: 'Rolling cart',
-    line: "A cart beside the shelves that holds a row's worth of tapes.",
-    cost: 12,
-    // Two and a half rows' worth: enough to stage the row he is working on
-    // without turning the room into a warehouse.
-    effect: { kind: 'storage', tapes: 20 },
+    line: "A cart beside the shelves, to stage a row's worth of tapes by the right wall.",
+    cost: 16,
+    effect: { kind: 'storage' },
+  },
+  {
+    id: 'lamp',
+    name: 'Bench lamp',
+    line: 'A warm lamp on a stand over the bench.',
+    cost: 30,
+    effect: { kind: 'light' },
   },
 ];
 
@@ -204,11 +207,9 @@ export const skillStates = (record: SkillLedgerRecord): SkillState[] => {
 };
 
 /** Every storage container the player owns, in catalogue order, for the room to build. */
-export const storageContainers = (record: SkillLedgerRecord): Array<{ id: SkillId; tapes: number }> =>
+export const storageContainers = (record: SkillLedgerRecord): Array<{ id: SkillId }> =>
   SKILLS.flatMap((entry) =>
-    isUnlocked(record, entry.id) && entry.effect.kind === 'storage'
-      ? [{ id: entry.id, tapes: entry.effect.tapes }]
-      : [],
+    isUnlocked(record, entry.id) && entry.effect.kind === 'storage' ? [{ id: entry.id }] : [],
   );
 
 /** Whether a bought lamp is lit. It has no mechanic; this is only what it looks like. */

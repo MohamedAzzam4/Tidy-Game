@@ -83,8 +83,8 @@ describe('Unlocks is the order book', () => {
   it('says what he can afford and how far short the rest are', () => {
     const page = pageOf(notebookPages(input({ record: withIncome(8) })), 'unlocks');
     expect(page.rows.map((row) => row.state)).toEqual(['buyable', 'short', 'short']);
-    expect(page.rows[1].shortBy).toBe(1);
-    expect(page.rows[2].shortBy).toBe(4);
+    expect(page.rows[1].shortBy).toBe(8);
+    expect(page.rows[2].shortBy).toBe(22);
     expect(page.note).toContain('8 spools to spend');
   });
 
@@ -93,13 +93,13 @@ describe('Unlocks is the order book', () => {
     // cost and what it does, so an owned row cannot lose either.
     const page = pageOf(
       notebookPages(
-        input({ record: withIncome(20, { cart: true, lamp: true }) }),
+        input({ record: withIncome(40, { cart: true, lamp: true }) }),
       ),
       'unlocks',
     );
     const cart = page.rows.find((row) => row.id === 'cart')!;
     expect(cart.state).toBe('owned');
-    expect(cart.cost).toBe(12);
+    expect(cart.cost).toBe(16);
     expect(cart.line).toMatch(/cart/i);
     expect(cart.shortBy).toBeUndefined();
     expect(page.rows.find((row) => row.id === 'far-tray')!.state).toBe('short');

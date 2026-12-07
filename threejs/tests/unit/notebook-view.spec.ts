@@ -68,17 +68,17 @@ describe('the notebook overlay', () => {
       expect(row.textContent).toContain(entry.name);
       expect(row.textContent).toContain(entry.line);
     }
-    // 8 spools: the lamp at 7 is buyable, the other two say how far short they are.
-    expect(document.querySelector('[data-buy="lamp"]')).toBeTruthy();
+    // 8 spools: the second tray at 6 is buyable, the other two say how far short.
+    expect(document.querySelector('[data-buy="far-tray"]')).toBeTruthy();
     expect(document.querySelector('[data-buy="cart"]')).toBeNull();
-    expect(document.querySelector('[data-row="cart"]')!.textContent).toContain('4 more');
+    expect(document.querySelector('[data-row="cart"]')!.textContent).toContain('8 more');
   });
 
   it('asks the shell to buy, and does not spend anything itself', () => {
     const { view, pages, onBuy } = setup();
     view.open(pages, 'unlocks');
-    (document.querySelector('[data-buy="lamp"]') as HTMLButtonElement).click();
-    expect(onBuy).toHaveBeenCalledWith('lamp');
+    (document.querySelector('[data-buy="far-tray"]') as HTMLButtonElement).click();
+    expect(onBuy).toHaveBeenCalledWith('far-tray');
   });
 
   it('re-renders after a purchase without reopening', () => {

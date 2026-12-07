@@ -529,10 +529,10 @@ describe('the spool ledger in the file (T4.3a, T9.1)', () => {
   it('keeps an unlock the catalogue does not have, and charges nothing for it', () => {
     const save = makeSave();
     save.record.unlocked = { 'reading-glass': true, lamp: true };
-    save.record.paidRows = paid(12);
+    save.record.paidRows = paid(40);
     expect(problemsFor(save)).toEqual([]);
-    expect(spoolsSpent(save.record)).toBe(7);
-    expect(spoolsBalance(save.record)).toBe(5);
+    expect(spoolsSpent(save.record)).toBe(30);
+    expect(spoolsBalance(save.record)).toBe(10);
   });
 
   it('does not police the paid set against the run, so a re-price cannot brick a save', () => {

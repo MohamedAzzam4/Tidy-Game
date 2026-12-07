@@ -17,7 +17,6 @@ import {
   type SkillLedgerRecord,
 } from '../../src/game/skills';
 import { ROWS } from '../../src/three/layout';
-import { TRAY_SLOTS } from '../../src/three/tray';
 
 /**
  * T4.3a — the spool ledger and the skills catalogue.
@@ -43,9 +42,21 @@ const allOwned = (): SkillLedgerRecord => ({
 });
 
 describe('the catalogue is a list of things in the room', () => {
-  it('holds the three entries the shop was decided with, cheapest first', () => {
-    expect(SKILLS.map((entry) => entry.id)).toEqual(['lamp', 'far-tray', 'cart']);
-    expect(SKILLS.map((entry) => entry.cost)).toEqual([7, 9, 12]);
+  it('holds the three entries the shop was decided with, cheapest first, the useful one first', () => {
+    // §5.4: the first entry he can afford has to be the one that does something,
+    // and the last purchase has to land in the back half of the board.
+    expect(SKILLS.map((entry) => entry.id)).toEqual(['far-tray', 'cart', 'lamp']);
+    expect(SKILLS.map((entry) => entry.cost)).toEqual([6, 16, 30]);
+  });
+
+  it('exhausts the catalogue in the back half of the board, not at row 28', () => {
+    let spent = 0;
+    for (const entry of SKILLS) {
+      spent += entry.cost;
+      // The row he can afford each entry at, given one spool a row.
+      expect(spent).toBeLessThanOrEqual(ROWS.length);
+    }
+    expect(CATALOGUE_TOTAL).toBe(52);
   });
 
   it('prices the whole catalogue at CATALOGUE_TOTAL', () => {
@@ -61,12 +72,13 @@ describe('the catalogue is a list of things in the room', () => {
     expect(storage.map((item) => item.id)).toEqual(['far-tray', 'cart']);
   });
 
-  it('sizes the second tray like the carry tray and the cart at a row and a half', () => {
-    const storage = storageContainers(allOwned());
-    const farTray = storage.find((item) => item.id === 'far-tray');
-    const cart = storage.find((item) => item.id === 'cart');
-    expect(farTray?.tapes).toBe(TRAY_SLOTS);
-    expect(cart?.tapes).toBe(20);
+  it('states no capacity anywhere: not a tray slot, not a shelf count', () => {
+    // §5.6: the containers are places to put tapes down, and what they hold is
+    // whatever he carries there. An entry that grew a size would fail here.
+    for (const entry of SKILLS) {
+      expect(Object.keys(entry.effect), entry.id).toEqual(['kind']);
+    }
+    expect(storageContainers(allOwned()).map((item) => item.id)).toEqual(['far-tray', 'cart']);
   });
 
   it('gives the lamp no mechanic, and says so in its line', () => {
@@ -117,14 +129,14 @@ describe('the spool ledger', () => {
 
   it('derives what was spent from the flags, not from a stored number', () => {
     expect(spoolsSpent(record())).toBe(0);
-    expect(spoolsSpent(record({ unlocked: { cart: true } }))).toBe(12);
+    expect(spoolsSpent(record({ unlocked: { cart: true } }))).toBe(16);
     expect(spoolsSpent(allOwned())).toBe(CATALOGUE_TOTAL);
   });
 
   it('never reports a negative balance, whatever a re-price does', () => {
     // A price rise after the fact, or a hand-edited file: the balance clamps.
     expect(spoolsBalance(record({ spools: 2, unlocked: { cart: true } }))).toBe(0);
-    expect(spoolsBalance(record({ spools: 20, unlocked: { cart: true } }))).toBe(8);
+    expect(spoolsBalance(record({ spools: 20, unlocked: { cart: true } }))).toBe(4);
   });
 
   it('ignores an unlock id the catalogue does not have', () => {
@@ -137,12 +149,12 @@ describe('buying', () => {
   it('refuses a price he cannot pay, and says how much is missing', () => {
     const result = purchaseSkill(record({ spools: 5 }), 'cart');
     expect(result.outcome).toBe('short');
-    expect(result.missing).toBe(7);
+    expect(result.missing).toBe(11);
     expect(result.record.unlocked).toEqual({});
   });
 
   it('buys at exactly the price', () => {
-    const result = purchaseSkill(record({ spools: 7 }), 'lamp');
+    const result = purchaseSkill(record({ spools: 30 }), 'lamp');
     expect(result.outcome).toBe('bought');
     expect(result.record.unlocked).toEqual({ lamp: true });
     expect(spoolsBalance(result.record)).toBe(0);
@@ -153,7 +165,7 @@ describe('buying', () => {
     const second = purchaseSkill(first.record, 'cart');
     expect(second.outcome).toBe('owned');
     expect(second.record).toBe(first.record);
-    expect(spoolsBalance(second.record)).toBe(28);
+    expect(spoolsBalance(second.record)).toBe(24);
   });
 
   it('does not mutate the record it was handed', () => {
@@ -167,13 +179,13 @@ describe('buying', () => {
   });
 
   it('buys the whole catalogue for CATALOGUE_TOTAL and leaves the rest', () => {
-    let state = record({ spools: 40 });
+    let state = record({ spools: 60 });
     for (const entry of SKILLS) {
       const result = purchaseSkill(state, entry.id);
       expect(result.outcome).toBe('bought');
       state = result.record;
     }
-    expect(spoolsBalance(state)).toBe(40 - CATALOGUE_TOTAL);
+    expect(spoolsBalance(state)).toBe(60 - CATALOGUE_TOTAL);
     expect(storageContainers(state)).toHaveLength(2);
     expect(lampLit(state)).toBe(true);
   });
@@ -182,13 +194,13 @@ describe('buying', () => {
 describe('the order book reads the catalogue', () => {
   it('lists every entry in catalogue order with its buyable flag', () => {
     const states = skillStates(record({ spools: 8 }));
-    expect(states.map((state) => state.entry.id)).toEqual(['lamp', 'far-tray', 'cart']);
+    expect(states.map((state) => state.entry.id)).toEqual(['far-tray', 'cart', 'lamp']);
     expect(states.map((state) => state.buyable)).toEqual([true, false, false]);
   });
 
   it('keeps an owned entry listed and unbuyable', () => {
-    const states = skillStates(record({ spools: 20, unlocked: { lamp: true } }));
-    const lamp = states[0];
+    const states = skillStates(record({ spools: 60, unlocked: { lamp: true } }));
+    const lamp = states.find((state) => state.entry.id === 'lamp')!;
     expect(lamp.unlocked).toBe(true);
     expect(lamp.buyable).toBe(false);
     expect(lamp.affordable).toBe(true);
