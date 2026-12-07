@@ -699,8 +699,17 @@ suites need the renderer and are his.
   line two (R11); `grow(n)` adds slots inside the existing tray element and appends nothing outside
   the containers that already exist (R6, R5); a state longer than the DOM raises the named error.
   jsdom, no renderer.
-- `notebook.spec.ts` (new) — T-NOTEBOOK: page order and contents from a given state, a locked
-  entry's condition text, the new mark against `lastOpenedAt`.
+- `notebook.spec.ts` (new, T5.1) — T-NOTEBOOK, 13 tests: the three pages in the order they are read;
+  the Unlocks page as an order book, with every entry's price and effect kept even once it is owned,
+  and what he cannot afford saying how far short he is; the collection in catalogue order with the
+  new mark read against `lastOpenedAt`, including the exact moment he opened it; *This run*
+  counting filed, correct, misfiled, rows, groups, cabinets and time against the board's totals
+  (D4); the page it opens on; whether the spine carries a mark.
+- **The panel he asked for at 1:13 AM — "skills, upgrades, and the panel that would show them" — is
+  delivered as the notebook's Unlocks page, not as a HUD panel.** That page is the list of what he
+  owns, what it cost and what it does, and step 5 is not finished unless it shows all three. This is
+  the one place the request and his later refusal of a panel are reconciled, and it is recorded here
+  so neither gets quietly dropped.
 - `tray.spec.ts` (modified) — capacity as a parameter; five-slot rules at 5; eight at 8.
 - `mute.spec.ts` (new) — with `muted: true`, `gain('master')` and every channel return 0 while
   each slider's `value` is unchanged; `settings.volumes` is identical before and after a mute;
@@ -810,8 +819,13 @@ by row.
    stay separate.
 4. ✅ **Built** (`ba09e6e`): `achievements.ts`, the act log, the banner's name (D5) and the
    collection's data.
-5. The notebook prop, reach and overlay; the three pages fed by 3 and 4. **The order book is the
-   only place a skill is bought**, so step 3's shop is unreachable by a player until this lands.
+5. The notebook. ✅ **The data half is built** (`notebook.ts`, T5.1): the three pages, the order
+   book with prices and effects, the collection with its new mark, and *This run*. **Still to do
+   (T5.2):** the prop on `side-right` added to `PROP_IDS` with both room assertions updated, the
+   1.2 m reach and E to open, Esc or walking out to close, the overlay itself in plain DOM, E and
+   the number keys ignored while it is open, and the buy button wired to `buySkill`. **The order
+   book is the only place a skill is bought**, so step 3's shop is unreachable by a player until
+   that lands.
 6. ✅ **Built as part of 3** (`42a6a0a`): the cart, the second tray and the lamp, read from the
    unlocked set and rebuilt when a purchase lands.
 7. Sound and feel (§13): the variant set, pitch randomisation and the burst limiter, the placement
