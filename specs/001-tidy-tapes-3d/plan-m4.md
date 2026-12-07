@@ -828,7 +828,7 @@ floating** (§8 says why the file alone cannot tell; his visual pass is the only
 | `tests/e2e/debug.spec.ts` | reads `state()`; additive fields are fine, but `save.loaded` stops being always true |
 
 The unit rows are runnable here and are run as part of the change, against the baseline described
-above. As of T10.2 the suite is 28 files and 389 tests, all passing here (`npx vitest run`),
+above. As of T10.3 the suite is 29 files and 402 tests, all passing here (`npx vitest run`),
 `tsc --noEmit` clean; the e2e rows and the visual pass are still his, and so is every judgement
 about how the room looks. The three e2e rows and the visual pass need his machine, and the documentation says so, row
 by row.
@@ -1107,9 +1107,16 @@ than by a second palette. Nine scene-graph tests hold the structure: it stands o
 inside it, stays under the close-up camera, moves with the bench, and the rack holds one marker per
 tape colour in that colour.
 
-**Not built yet:** the session that puts a tape on the spindle when he brings one to the bench, the
-gesture input that turns the crank and feeds `wind`, and the fetch in his hand (the sticker off the
-strip, the marker off the rack). `markRepaired` still records nothing and a repair still completes
+**The session's rules are built (T10.3):** `game/bench.ts` gates a repair on being at the bench
+(`beginBenchRepair` returns null otherwise, so nothing is mended from across the room — the user's
+condition on the rewind), turns a drag across the crank into turns by the knob's own circumference
+(`turnsForDrag`, one circumference is one turn), and answers what the station should show
+(`benchView`: which marker matches, whether the strip or the tape's own end is wanted, whether the
+crank is live yet, and the crank's angle). Thirteen tests cover it.
+
+**Not built yet:** the shell wiring that puts a tape on the spindle when he brings a damaged one to
+the bench, the pointer input that measures the drag on the crank, and the fetch in his hand (the
+sticker off the strip, the marker off the rack). `markRepaired` still records nothing and a repair still completes
 only on re-file (`model.ts`), which is the seam this will hang from.
 
 ---
