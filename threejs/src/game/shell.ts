@@ -1165,12 +1165,28 @@ export function bootGame(options: ShellOptions): Shell {
         return;
       }
       if (notebook?.contains(event.target)) return;
-      if (event.code !== 'KeyW' && event.code !== 'KeyA' && event.code !== 'KeyS' && event.code !== 'KeyD') return;
+      // M still mutes: it is not collecting or filing, and a book in the way
+      // should not be the reason he cannot silence the room.
+      if (event.code !== 'KeyW' && event.code !== 'KeyA' && event.code !== 'KeyS' && event.code !== 'KeyD' && event.code !== 'KeyM') return;
+    }
+    // R17: M is mute. It writes the flag, never a slider, so the five levels he
+    // set are untouched and unmuting returns to exactly what he had.
+    if (event.code === 'KeyM' && tuning && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      tuning.setMuted(!tuning.muted());
+      markDirty();
+      return;
     }
     if (playerControls && event.key === 'Escape') {
       interaction.cancelHeldTape();
       setCenterAim(false);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
+    }
+    // R17: M is mute. It writes the flag, never a slider, so the five levels he
+    // set are untouched and unmuting returns to exactly what he had.
+    if (event.code === 'KeyM' && tuning && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      tuning.setMuted(!tuning.muted());
+      markDirty();
+      return;
     }
     if (cameraMode.mode() !== 'player') return;
     if (event.code === 'Space' && playerControls && !event.altKey && !event.ctrlKey && !event.metaKey) {

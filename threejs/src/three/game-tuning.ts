@@ -103,6 +103,22 @@ export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {
   const summary = document.createElement('summary');
   summary.textContent = 'Sound mixer';
   sound.append(summary);
+  // R17: mute is its own boolean, and it never writes a slider. The five levels
+  // he set survive it, so unmuting returns to exactly what he had.
+  const muteRow = document.createElement('label');
+  muteRow.className = 'mute';
+  const muteName = document.createElement('span');
+  muteName.textContent = 'Muted';
+  const muteInput = document.createElement('input');
+  muteInput.type = 'checkbox';
+  muteInput.checked = settings.muted;
+  muteInput.setAttribute('aria-label', 'Muted');
+  muteInput.addEventListener('change', () => {
+    settings.muted = muteInput.checked;
+    changed();
+  });
+  muteRow.append(muteName, muteInput);
+  sound.append(muteRow);
   const sliders = new Map<SoundName | 'master', HTMLInputElement>();
   for (const [channel, label] of soundChannels) {
     const slider = range(label, 0, 150, Math.round((settings.volumes[channel] ?? 1) * 100), (value) => {
@@ -114,7 +130,7 @@ export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {
     sliders.set(channel, slider.input);
   }
   const hint = document.createElement('p');
-  hint.textContent = 'E collects. 1–5 select. Q throws. C crouches. Space jumps. Esc frees the mouse.';
+  hint.textContent = 'E collects and opens the notebook. 1–5 select. Q throws. C crouches. Space jumps. M mutes. Esc frees the mouse.';
   panel.append(sizeForm, sensitivity.row, sound, hint);
   container.append(panel);
 
@@ -127,6 +143,13 @@ export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {
     gain: (sound: SoundName): number => (settings.muted ? 0 : volume('master') * volume(sound)),
     /** The live settings block, for the shell's snapshot. */
     settings: (): SavedSettings => settings,
+    /** R17's key: M drives this, and the panel's checkbox follows it. */
+    muted: (): boolean => settings.muted,
+    setMuted: (value: boolean): void => {
+      settings.muted = value;
+      muteInput.checked = value;
+      changed();
+    },
     dispose: (): void => panel.remove(),
   };
 }

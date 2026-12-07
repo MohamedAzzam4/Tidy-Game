@@ -613,6 +613,12 @@ reproduces the rest.
 
 ## 9. Volume and mute
 
+**Status: built (T7.1).** R17's rule is in the panel, the flag is in the save, and **M** is the key.
+The mixer's section now carries a *Muted* checkbox above the five sliders; the key and the checkbox
+go through one `setMuted`, so they cannot disagree. Mute writes the flag and never a slider, which
+`mute.spec.ts` asserts by reading every slider's value before and after and comparing the gain
+after unmuting to the gain before.
+
 - The five levels and the mouse sensitivity move out of `sessionStorage`/`localStorage` and into
   the save (R12), read at boot before the mixer is installed.
 - A mute control in the mixer panel and M from the room (D3) flip one boolean. Gain is computed
@@ -711,9 +717,11 @@ suites need the renderer and are his.
   the one place the request and his later refusal of a panel are reconciled, and it is recorded here
   so neither gets quietly dropped.
 - `tray.spec.ts` (modified) — capacity as a parameter; five-slot rules at 5; eight at 8.
-- `mute.spec.ts` (new) — with `muted: true`, `gain('master')` and every channel return 0 while
-  each slider's `value` is unchanged; `settings.volumes` is identical before and after a mute;
-  unmuting returns the exact gain it had.
+- `mute.spec.ts` (new, T7.1) — 5 tests, jsdom: the panel starts from the saved flag; with it on,
+  every channel's gain is 0 while not one slider moves and `settings.volumes` is identical;
+  unmuting returns the exact gain it had; the key and the checkbox go through one `setMuted`; the
+  shell is told on every change, with the levels untouched in what it is handed; and master still
+  multiplies the channel.
 - `sfx-variants.spec.ts` (new) — T-FEEL (§13): the variant picker never repeats the same recording
   twice in a row and uses every variant before one comes round again; the pitch range over many
   draws; the burst limiter's window and ceiling; and a manifest test over `public/audio/tapes/`
@@ -827,9 +835,11 @@ by row.
    **The order book is the only place a skill is bought**, and a player can now reach it.
 6. ✅ **Built as part of 3** (`42a6a0a`): the cart, the second tray and the lamp, read from the
    unlocked set and rebuilt when a purchase lands.
-7. Sound and feel (§13): the variant set, pitch randomisation and the burst limiter, the placement
-   animation, then the reward tier. After the three features, because it is polish on top of them and
-   because step 1 of it is file work that needs no code.
+7. ✅ **The mixer and mute half is built (T7.1):** the *Muted* checkbox in the mixer, **M** as the
+   key, one `setMuted` behind both, and `mute.spec.ts`. **Still to do:** sound and feel (§13) — the
+   variant set, pitch randomisation and the burst limiter, the placement animation, then the reward
+   tier — and the documentation pass, which is the last step and is partly done: §11 and §12 state
+   suite by suite what ran and what is his, and the README describes the shop and the notebook.
 8. Documentation pass: what shipped, the supersessions, the test ledger with what ran and what is
    his.
 

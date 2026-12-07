@@ -39,6 +39,9 @@ a shelf. Match the number, symbol, and color on the cassette sticker to a shelf
 label. A free slot pulses green for a match and amber for a mismatch. The two
 shelf banks have four usable levels each and 512 slots between them.
 
+**M** mutes the room, and the mixer has a **Muted** checkbox that does the same thing: mute is its
+own flag and never moves a slider, so the five levels you set come back exactly as you left them.
+
 The top-left panel has a **Mouse sensitivity** slider from 25% to 250%, with 100%
 as the default. It applies immediately to both pointer lock and right-drag look
 and saves in the browser. **Tape size** defaults to 150% and can be changed
