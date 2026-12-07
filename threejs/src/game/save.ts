@@ -2,6 +2,7 @@ import { TAPES_TOTAL, type DefectType } from './constants';
 import { GROUP_COUNT, ROWS, SLOTS_PER_ROW, STACK_LIMITS, SURFACES } from '../three/layout';
 import { CABINET_BLOCKS } from './model';
 import { isAchievementId } from './achievements';
+import { MAX_SPOOLS, SPOOLS_PER_ROW, spoolsAfterRows } from './skills';
 import { TRAY_SLOTS } from '../three/tray';
 
 /**
@@ -87,9 +88,20 @@ export interface SavedAchievement {
 }
 
 export interface SavedRecord {
-  /** Unlock ids that are on. Monotonic: the loader trusts this list (D8). */
+  /**
+   * Unlock ids that are on. Monotonic: the loader trusts this list (D8).
+   * Today the only unlocks are the skills, so an id the catalogue does not have
+   * is a file this build cannot draw (T4.3a).
+   */
   unlocked: Record<string, boolean>;
   switchedOn: Record<string, boolean>;
+  /**
+   * Spools earned, lifetime: one per finished row, never spent down. What is
+   * *spent* is derived from `unlocked` and the catalogue's prices (`skills.ts`),
+   * so a price change re-prices what he already owns instead of leaving the
+   * balance and the flags disagreeing.
+   */
+  spools: number;
   achievements: SavedAchievement[];
   notebook: { lastOpenedAt: number };
 }
@@ -145,6 +157,7 @@ export const emptyMilestones = (): SavedMilestones => ({
 export const emptyRecord = (): SavedRecord => ({
   unlocked: {},
   switchedOn: {},
+  spools: 0,
   achievements: [],
   notebook: { lastOpenedAt: 0 },
 });
@@ -284,6 +297,15 @@ const validateRecord = (record: unknown, problems: string[]): void => {
       if (typeof value !== 'boolean') problems.push(`record.${key}.${id} is not a boolean`);
     }
   }
+  // An unlock id the catalogue does not have is *kept*, not rejected, and the
+  // ledger ignores it: it costs nothing and draws nothing, so the file stays
+  // legal for a build that has not shipped the thing it names yet (D8). An
+  // unknown achievement id is rejected instead, and the difference is what the
+  // two are for: the collection would draw a nameless row, and the order book
+  // simply has one entry fewer.
+  if (!isIntegerInRange(record.spools, 0, MAX_SPOOLS)) {
+    problems.push(`record.spools is not a whole number of spools in 0..${MAX_SPOOLS}`);
+  }
   if (!Array.isArray(record.achievements)) {
     problems.push('record.achievements is not a list');
   } else {
@@ -356,6 +378,17 @@ export const validateSave = (value: unknown, context: SaveContext): string[] => 
     problems.push('run.milestones is not an object');
   } else {
     uniqueInRange(milestones.rowIds, 0, ROWS.length - 1, 'milestones.rowIds', problems);
+    // Every row in this run paid a spool when it completed, so a file holding
+    // fewer spools than its own run's rows is corrupt in a way the player would
+    // notice as a missing purchase rather than as a broken board. What was
+    // *spent* is not checked: prices are tunable, so a rise must not invalidate
+    // a save (`skills.ts` clamps the balance instead).
+    const raw = isPlainObject(value.record) ? value.record.spools : undefined;
+    const earned = typeof raw === 'number' && Number.isInteger(raw) ? raw : null;
+    if (earned !== null && Array.isArray(milestones.rowIds)) {
+      const paid = milestones.rowIds.length * SPOOLS_PER_ROW;
+      if (earned < paid) problems.push(`record.spools holds ${earned}, fewer than this run's ${paid} finished rows`);
+    }
     uniqueInRange(milestones.groupIds, 0, GROUP_COUNT - 1, 'milestones.groupIds', problems);
     uniqueInRange(milestones.blockIds, 0, CABINET_BLOCKS.length - 1, 'milestones.blockIds', problems);
     if (typeof milestones.jobComplete !== 'boolean') problems.push('milestones.jobComplete is not a boolean');
@@ -476,6 +509,24 @@ export type ParseResult =
   | { ok: true; save: SaveFile }
   | { ok: false; problems: string[] };
 
+/**
+ * Files written before T4.3a have no `record.spools`. They do not need a new
+ * version: what a run's finished rows earned is derivable from the file itself,
+ * so the field is filled from `run.milestones.rowIds` rather than from zero. A
+ * save from before the ledger keeps the spools its own board already paid for,
+ * and the player who tidied twenty rows does not have to tidy them again.
+ */
+const adoptPreSpools = (value: unknown): void => {
+  if (!isPlainObject(value)) return;
+  const record = value.record;
+  if (!isPlainObject(record) || record.spools !== undefined) return;
+  const run = value.run;
+  const rows = isPlainObject(run) && isPlainObject(run.milestones) && Array.isArray(run.milestones.rowIds)
+    ? run.milestones.rowIds.length
+    : 0;
+  record.spools = spoolsAfterRows({ spools: 0, unlocked: {} }, rows);
+};
+
 export const parseSave = (raw: string | null, context: SaveContext): ParseResult => {
   if (raw === null) return { ok: false, problems: ['there is no save'] };
   let value: unknown;
@@ -484,6 +535,7 @@ export const parseSave = (raw: string | null, context: SaveContext): ParseResult
   } catch {
     return { ok: false, problems: ['the save is not valid JSON'] };
   }
+  adoptPreSpools(value);
   const problems = validateSave(value, context);
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, save: value as SaveFile };

@@ -41,7 +41,13 @@ export interface DebugState {
   tray: number[];
   trayFull: boolean;
   milestones: { rows: number; combos: number; cabinets: number; jobComplete: boolean };
-  skills: Record<string, { unlocked: boolean; activeUntil: number; cooldownUntil: number }>;
+  /**
+   * The skills catalogue, as the order book reads it (T4.3a). Permanent unlocks,
+   * not timed ones: a cooldown would turn sorting into rushing.
+   */
+  skills: Record<string, { unlocked: boolean; cost: number; affordable: boolean }>;
+  /** Spools earned, and what is left of them. */
+  spools: { earned: number; balance: number };
   /**
    * Whether a save was loaded this boot, and why one was rejected. `rejected`
    * is the durable half: the `saveRejected` event fires once at boot, before a
@@ -69,6 +75,10 @@ export interface GameHooks {
    * real time. Optional: only a page that has the celebration can honour it.
    */
   replayCelebration?(row: number, speed?: number): boolean;
+  /** Buy one skill by id, through the same rule the game uses. */
+  buySkill?(id: string): boolean;
+  /** Every skill the catalogue has, for a probe that wants to see them all. */
+  unlockAllSkills?(): void;
 }
 
 export interface DebugHost {
@@ -112,6 +122,7 @@ export interface TidyDebug {
   loadTray(ids: number[]): boolean;
   setPointerMode(locked: boolean): void;
   unlockAllSkills(): void;
+  buySkill(id: string): boolean;
   grantMilestones(rows: number, combos: number, cabinets: number): void;
   /** Replay a group's flash and lift, `speed` times slower. False if no page. */
   replayCelebration(row: number, speed?: number): boolean;
@@ -183,7 +194,6 @@ export function installDebug(host: DebugHost): TidyDebug {
   const listeners = new Map<TidyEvent, Set<(payload: unknown) => void>>();
   let pointerLocked = false;
   let milestones = { rows: 0, combos: 0, cabinets: 0, jobComplete: false };
-  const skills: DebugState['skills'] = {};
   const saveState = (): DebugState['save'] => ({
     loaded: host.save?.loaded() ?? false,
     rejected: host.save?.rejected() ?? null,
@@ -240,7 +250,8 @@ export function installDebug(host: DebugHost): TidyDebug {
       tray: [],
       trayFull: false,
       milestones,
-      skills,
+      skills: {},
+      spools: { earned: 0, balance: 0 },
       save: saveState(),
       counts: counts(),
       ...game,
@@ -314,12 +325,14 @@ export function installDebug(host: DebugHost): TidyDebug {
       pointerLocked = locked;
       emit('state', { pointerLocked });
     },
+    // The skills are the game's now (T4.3a): the debug surface asks, it does
+    // not keep its own copy. `unlockAllSkills` pays for them by granting the
+    // spools rather than by setting the flags behind the ledger's back.
     unlockAllSkills: () => {
-      for (const name of ['sort', 'stack', 'repair']) {
-        skills[name] = { unlocked: true, activeUntil: Infinity, cooldownUntil: 0 };
-      }
-      emit('state', { skills });
+      host.game?.unlockAllSkills?.();
+      emit('state', { skills: state().skills });
     },
+    buySkill: (id) => host.game?.buySkill?.(id) ?? false,
     grantMilestones: (rows, combos, cabinets) => {
       milestones = { rows, combos, cabinets, jobComplete: cabinets > 0 && rows > 0 };
       emit('milestone', milestones);

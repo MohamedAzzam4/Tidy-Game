@@ -51,6 +51,7 @@ import {
   type AchievementInput,
 } from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
+import { skillStates, spoolsAfterRows, spoolsBalance } from './skills';
 import { TAPE_SIZE } from '../three/layout';
 import {
   SAVE_VERSION,
@@ -994,6 +995,11 @@ export function bootGame(options: ShellOptions): Shell {
       const skip = playerControls ? id : null;
       const named = new Set<string>();
       for (const kind of outcome.milestones) {
+        // T4.3a: one spool per finished row. The model records each milestone
+        // once (`recordMilestones`), so a row broken and rebuilt pays once,
+        // which is what makes the spool count a lifetime total rather than a
+        // count of how often he tidied the same row.
+        if (kind === 'row') record.spools = spoolsAfterRows(record);
         // R10: an achievement that arrived with this milestone puts its name on
         // the banner's first line and keeps the kind's class.
         const entry = fired.find((candidate) => candidate.kinds?.includes(kind));
@@ -1453,6 +1459,13 @@ export function bootGame(options: ShellOptions): Shell {
       state: () => ({
         mode: atBench ? 'bench' : 'walk',
         repair: { phase: 'idle', tapeId: null, progress: 0 },
+        skills: Object.fromEntries(
+          skillStates(record).map((state) => [
+            state.entry.id,
+            { unlocked: state.unlocked, cost: state.entry.cost, affordable: state.affordable },
+          ]),
+        ),
+        spools: { earned: record.spools, balance: spoolsBalance(record) },
       }),
       // The celebration at a slower speed, so a frame can be taken inside it:
       // the sandbox renders this room in software at well under one frame a

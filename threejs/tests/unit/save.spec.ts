@@ -25,6 +25,7 @@ import {
 import { TAPES_TOTAL } from '../../src/game/constants';
 import { ROWS, SLOTS_PER_ROW } from '../../src/three/layout';
 import { TRAY_SLOTS } from '../../src/three/tray';
+import { MAX_SPOOLS, spoolsBalance, spoolsSpent } from '../../src/game/skills';
 
 /**
  * T-SAVE (T4.1a): the save file's shape and its rules.
@@ -467,5 +468,95 @@ describe('the collection in the record (T4.4)', () => {
     const cleared = recordOnly(save);
     expect(cleared.record.achievements).toEqual([earned]);
     expect(cleared.run.tapes).toEqual([]);
+  });
+});
+
+describe('the spool ledger in the file (T4.3a)', () => {
+  it('a fresh save has none, and the file is valid', () => {
+    const save = makeSave();
+    expect(save.record.spools).toBe(0);
+    expect(problemsFor(save)).toEqual([]);
+  });
+
+  it('round-trips a balance and the flags that were paid for', () => {
+    const save = makeSave();
+    save.record.spools = 20;
+    save.record.unlocked = { lamp: true, cart: true };
+    const parsed = parseSave(JSON.stringify(save), CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.save.record.spools).toBe(20);
+    expect(parsed.save.record.unlocked).toEqual({ lamp: true, cart: true });
+  });
+
+  it('survives "New game": the spools are the record half', () => {
+    const save = makeSave();
+    save.record.spools = 9;
+    expect(recordOnly(save).record.spools).toBe(9);
+  });
+
+  const rejected: Array<[string, (save: SaveFile) => void, string]> = [
+    ['a negative total', (save) => { save.record.spools = -1; }, 'record.spools'],
+    ['a fractional total', (save) => { save.record.spools = 1.5; }, 'record.spools'],
+    ['more than the board can pay', (save) => { save.record.spools = MAX_SPOOLS + 1; }, 'record.spools'],
+    ['fewer spools than its own finished rows', (save) => {
+      save.run.milestones.rowIds = [0, 1, 2];
+      save.record.spools = 2;
+    }, "fewer than this run's 3"],
+  ];
+
+  for (const [label, patch, expected] of rejected) {
+    it(`rejects ${label}`, () => {
+      const save = makeSave();
+      patch(save);
+      expect(problemsFor(save).join(' ')).toContain(expected);
+    });
+  }
+
+  it('keeps an unlock the catalogue does not have, and charges nothing for it', () => {
+    const save = makeSave();
+    save.record.unlocked = { 'reading-glass': true, lamp: true };
+    save.record.spools = 12;
+    expect(problemsFor(save)).toEqual([]);
+    expect(spoolsSpent(save.record)).toBe(7);
+    expect(spoolsBalance(save.record)).toBe(5);
+  });
+
+  it('accepts a file whose spools match its own finished rows', () => {
+    const save = makeSave();
+    save.run.milestones.rowIds = [0, 1, 2];
+    save.record.spools = 3;
+    expect(problemsFor(save)).toEqual([]);
+  });
+
+  it('fills the field for a file written before the ledger, from its own rows', () => {
+    const save = makeSave();
+    save.run.milestones.rowIds = [0, 1, 2, 3];
+    const raw = JSON.parse(JSON.stringify(save)) as Record<string, unknown>;
+    delete (raw.record as Record<string, unknown>).spools;
+    const parsed = parseSave(JSON.stringify(raw), CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // Four finished rows paid four spools; the player does not tidy them again.
+    expect(parsed.save.record.spools).toBe(4);
+  });
+
+  it('fills zero for an old file with nothing finished', () => {
+    const raw = JSON.parse(JSON.stringify(makeSave())) as Record<string, unknown>;
+    delete (raw.record as Record<string, unknown>).spools;
+    const parsed = parseSave(JSON.stringify(raw), CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.save.record.spools).toBe(0);
+  });
+
+  it('does not overwrite a total the file already has', () => {
+    const save = makeSave();
+    save.record.spools = 11;
+    save.run.milestones.rowIds = [0];
+    const parsed = parseSave(JSON.stringify(save), CONTEXT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.save.record.spools).toBe(11);
   });
 });
