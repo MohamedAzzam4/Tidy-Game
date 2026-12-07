@@ -57,6 +57,36 @@ decorative door. See the [audio credits](../docs/CREDITS.md#audio) and
 Use `/?camera=preset` for the fixed-camera diagnostic controls or `/?probe=1`
 for the separate look-development probe.
 
+## Skills and spools
+
+Finishing a row pays **one spool**. Spools are lifetime: they live in the saved
+record, so **New game** keeps them. Three things can be bought with them, all
+permanent, none on a timer:
+
+| Skill | Spools | What it puts in the room |
+| --- | --- | --- |
+| Bench lamp | 7 | a warm lamp on a stand behind the bench. Light, no rule. |
+| Second tray | 9 | a tray table in front of the back shelves, so unloading there is not a crossing back to the bench. |
+| Rolling cart | 12 | a cart beside the right-hand shelves whose top holds a row's worth of tapes. |
+
+Prices are a first pass and tunable: what has been spent is derived from the
+catalogue, so changing a price re-prices what is already owned.
+
+**The tray's capacity is not for sale.** It is what it is for everyone, and no
+entry above adds a slot.
+
+There is no skills panel. Buying happens at the notebook, which is not built
+yet (plan step 5), so until then the only door is the debug surface:
+`__TIDY_DEBUG__.buySkill('cart' | 'far-tray' | 'lamp')` and
+`__TIDY_DEBUG__.unlockAllSkills()`. Both go through the same rule the order book
+will use. The cart and the second tray are ordinary support surfaces once
+bought: a tape dropped on one rests on it and is in the save like any other
+loose tape.
+
+Where the three stand is a first pass and easy to move: the cart at (2.2,
+-0.55), the second tray at (-2.75, -2.65), the lamp behind the bench at (3.3,
+2.4), all declared in `src/three/layout.ts` and `src/three/room.ts`.
+
 ## Where the truth lives
 
 - Rules: `../docs/references/README-tidy-tapes-2d.md`, `../docs/references/config-2d.ts`
