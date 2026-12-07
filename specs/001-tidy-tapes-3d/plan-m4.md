@@ -828,7 +828,7 @@ floating** (§8 says why the file alone cannot tell; his visual pass is the only
 | `tests/e2e/debug.spec.ts` | reads `state()`; additive fields are fine, but `save.loaded` stops being always true |
 
 The unit rows are runnable here and are run as part of the change, against the baseline described
-above. As of `5096ef4` the suite is 26 files and 365 tests, all passing here (`npx vitest run`),
+above. As of T10.1 the suite is 27 files and 380 tests, all passing here (`npx vitest run`),
 `tsc --noEmit` clean; the e2e rows and the visual pass are still his, and so is every judgement
 about how the room looks. The three e2e rows and the visual pass need his machine, and the documentation says so, row
 by row.
@@ -873,7 +873,9 @@ by row.
    bought props in the walk and physics sets, `tape.surfaceId` set where a tape lands, and
    `hasSkillSurface` before a charge; T9.3 (`5096ef4`) the catalogue re-priced and re-ordered with
    no capacity in any effect, the pointer released for the notebook, `+1 spool` on the banner and a
-   sound on a purchase. **The bench work is next and is not in any of them.**
+   sound on a purchase. **T10.1** (`game/repair.ts`, §8.2) the repair loop as rules: one winding
+   gesture, the three defects' fetches, and the marker's colour match, with its own suite.
+   **The bench view, the gesture input and the marker props are still to build.**
 
 Each step is one commit on `threejs-experiment`, pushed once its tests pass. Pushing to that
 branch is authorised and expected; nothing is pushed anywhere else, and no pull request is opened
@@ -1080,6 +1082,26 @@ A lenient rule reads as a bug unless the player is told, so it is said twice:
 
 The row milestone's banner also says it in words at the moment it happens, for the case where he is
 watching the row rather than the shelf.
+
+### 8.2 The bench, as rules (T10.1)
+
+The loop the tab points at. `game/repair.ts` holds it as data and rules, so the bench view can be
+built against something testable rather than the other way round:
+
+- **One winding gesture.** Every defect is mended by turning the spool — `wind(session, turns)` up
+  to `WIND_TURNS = 1`, and a part turn is not enough. There is no second verb and no timer, which
+  is the same refusal §5.5 makes about cooldowns.
+- **The three defects differ in what has to be fetched first.** `FETCH_FOR` is total over
+  `DefectType`, so a fourth defect cannot be added without saying what it wants: a rewind wants the
+  tape's own loose end, a sticker wants a sticker, a scuff wants the marker. The wind refuses to
+  move until the fetch is done, and that refusal is the whole of the difference between the three.
+- **A scuff takes the marker that matches the tape's colour.** `fetchFor` refuses a marker whose
+  colour is not the tape's (`wrong-colour`), so the bench holds a set and the tape decides which
+  one is right. The other two take no colour at all.
+
+**Not built yet:** the bench view (the tape under the lamp, the spool he turns), the gesture input,
+and the marker set as props. `markRepaired` still records nothing and a repair still completes only
+on re-file (`model.ts`), which is the seam this will hang from.
 
 ---
 
