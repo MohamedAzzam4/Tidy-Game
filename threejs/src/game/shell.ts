@@ -1827,8 +1827,16 @@ export function bootGame(options: ShellOptions): Shell {
       applyBenchView(station, benchView(benchRepair));
       return;
     }
-    const slot = interaction.trayState().slots.find((id): id is number => id !== null && needsBench(id));
-    if (slot === undefined) return;
+    // Only tapes in his hand can go on the spindle: the tray is the hand (D3),
+    // so a damaged tape on a shelf or the floor is not a candidate however
+    // squarely it is aimed at. Among the hand's tapes, the one under the
+    // crosshair wins, so two damaged tapes is a choice rather than a coin toss;
+    // with none aimed at it falls back to the tray's own order.
+    const inHand = interaction.trayState().slots.filter((id): id is number => id !== null && needsBench(id));
+    if (inHand.length === 0) return;
+    if (centerAim()) interaction.setPointer(0, 0);
+    const aimed = centerAim() ? interaction.hovered() : null;
+    const slot = aimed !== null && inHand.includes(aimed) ? aimed : inHand[0];
     const tape = board.tapes[slot];
     const view = model.tape(slot);
     if (!tape || !view) return;

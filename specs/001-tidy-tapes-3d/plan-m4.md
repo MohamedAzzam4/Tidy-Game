@@ -1119,7 +1119,10 @@ crank is live yet, and the crank's angle). Thirteen tests cover it.
 
 **The bench is wired (T10.4).** Standing at the bench with a damaged tape in the tray puts it on the
 spindle: the tray is the hand (D3), so nothing new has to be carried or stored, and the station shows
-only while a session is live. The fetch is a click - the strip for a sticker, the matching marker
+only while a session is live. Among the tapes in his hand the one under the crosshair wins, so two
+damaged tapes is a choice rather than a coin toss, and with none aimed at the tray's own order
+decides. A tape on a shelf or the floor is never a candidate, however squarely it is aimed at: only
+what he is holding can go on the spindle. The fetch is a click - the strip for a sticker, the matching marker
 for a scuff, with "That marker does not match" for the wrong one - and a rewind's fetch is taken at
 once, because the end is already in his hand. The gesture is a drag round the crank: the angle he
 sweeps times the knob's radius is the arc, and `turnsForDrag` turns that into turns, so one
