@@ -1079,7 +1079,16 @@ export function bootGame(options: ShellOptions): Shell {
         // the banner's first line and keeps the kind's class.
         const entry = fired.find((candidate) => candidate.kinds?.includes(kind));
         if (entry) named.add(entry.id);
-        hud.milestone(kind, entry ? { name: entry.name, line: entry.line } : undefined);
+        // T8.1: a row can complete with an unrepaired tape in it. The lenient
+        // rule reads as a bug unless the player is told, so the banner says it
+        // in words the moment it happens. (A mark that stays on the row itself
+        // is still owed; this is the first half of that.)
+        const untidy = kind === 'row' && !model.rowState(row).tidy;
+        hud.milestone(kind, entry
+          ? { name: entry.name, line: entry.line }
+          : untidy
+            ? { name: 'Row finished', line: 'A tape in it still needs the bench' }
+            : undefined);
         achievements.push(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : kind === 'job' ? 'job' : 'cabinet');
         if (reducedMotion() || kind === 'job') continue;
         startRipple(kind, row, performance.now(), skip);

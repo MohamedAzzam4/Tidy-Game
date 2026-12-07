@@ -285,7 +285,7 @@ describe('progress counts correct filings only, and only the model counts', () =
     expect(model.progress().correct).toBe(start + 1);
   });
 
-  it('a row holding a damaged tape counts 8/8 and does not complete', () => {
+  it('a row holding a damaged tape completes and is marked not tidy (T8.1)', () => {
     const b = board();
     const model = createModel(b);
     const damaged = b.tapes.find((entry) => entry.defect !== null)!;
@@ -307,19 +307,21 @@ describe('progress counts correct filings only, and only the model counts', () =
       expect(model.file(rest[slot - 1].id, row.index, slot).ok).toBe(true);
     }
 
-    // The tally is 8/8 and every tape is in the right place: a damaged tape is
-    // correctly placed. The row still is not complete, and nothing announced it
-    // - not the row, not the combo, not the cabinet, and not the job.
+    // The tally is 8/8 and every tape is in the right place. A damaged tape no
+    // longer holds the row back (T8.1, the rule he approved on 6 Dec): the row
+    // completes, the milestone fires, and the row says it is not tidy instead.
     expect(model.rowState(row.index)).toMatchObject({
       filled: SLOTS_PER_ROW,
       correct: SLOTS_PER_ROW,
       misfiled: 0,
-      complete: false,
+      complete: true,
+      tidy: false,
+      unsound: 1,
     });
-    expect(model.milestones()).toEqual(before);
+    expect(model.milestones().rows).toBe(before.rows + 1);
   });
 
-  it('a full board with a damaged tape seated is not complete, and repairing it completes the board', () => {
+  it('a full board with a damaged tape seated completes and is not tidy, and the repair makes it tidy', () => {
     const b = board();
     const model = createModel(b);
     const damaged = b.tapes.find((entry) => entry.defect !== null)!;
@@ -340,13 +342,14 @@ describe('progress counts correct filings only, and only the model counts', () =
     const seated = model.tape(damaged.id)!;
     expect(seated.state, 'the damaged tape is seated').toBe('shelved');
     expect(model.progress()).toMatchObject({ filed: TAPES_TOTAL, correct: TAPES_TOTAL, misfiles: 0 });
-    // Every number says finished and the job has not ended: the row that holds
-    // the damaged tape never completes, so the board never does, so the job
-    // milestone cannot fire. This is the assertion that pins the leak at the
-    // job level rather than at the row.
-    expect(model.rowState(seated.row!).complete).toBe(false);
-    expect(model.isComplete()).toBe(false);
-    expect(model.milestones().jobComplete).toBe(false);
+    // Every number says finished, and now the model agrees: the row completes
+    // with a damaged tape in it (T8.1) and is marked not tidy instead, so the
+    // board completes and the job milestone fires. The defect costs him the walk
+    // to the bench, not the row.
+    expect(model.rowState(seated.row!).complete).toBe(true);
+    expect(model.rowState(seated.row!).tidy).toBe(false);
+    expect(model.isComplete()).toBe(true);
+    expect(model.milestones().jobComplete).toBe(true);
 
     // The repair completes the row, and with it the board. It does not announce
     // anything: a tape cannot be repaired without leaving its row (picking it up
@@ -354,7 +357,8 @@ describe('progress counts correct filings only, and only the model counts', () =
     // deliberately records nothing - recording here and again on the re-file
     // would be a double record on the one event the milestone is named after.
     expect(model.markRepaired(damaged.id)).toBe(true);
-    expect(model.rowState(seated.row!).complete).toBe(true);
+    expect(model.rowState(seated.row!).tidy).toBe(true);
+    expect(model.rowState(seated.row!).unsound).toBe(0);
     expect(model.isComplete()).toBe(true);
   });
 

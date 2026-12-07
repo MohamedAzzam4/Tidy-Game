@@ -106,8 +106,16 @@ export interface RowView {
   /** Filled with a tape whose group matches the row. */
   correct: number;
   misfiled: number;
-  /** Full and every seated tape correct. */
+  /** Full and every seated tape correct. A row can be complete and not tidy. */
   complete: boolean;
+  /**
+   * T8.1: complete *and* every tape in it sound. A row holding an unrepaired
+   * tape still completes, so a defect costs him the walk to the bench and not
+   * the row; it simply is not tidy until he repairs it.
+   */
+  tidy: boolean;
+  /** Tapes in the row that still need the bench. */
+  unsound: number;
 }
 
 export interface Progress {
@@ -243,7 +251,9 @@ export function createModel(board: Board): Model {
       filled,
       correct,
       misfiled: filled - correct,
-      complete: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW && unsound === 0,
+      complete: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW,
+      tidy: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW && unsound === 0,
+      unsound,
     };
   };
 
