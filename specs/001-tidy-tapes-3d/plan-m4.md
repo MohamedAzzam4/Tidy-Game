@@ -820,12 +820,11 @@ by row.
 4. ✅ **Built** (`ba09e6e`): `achievements.ts`, the act log, the banner's name (D5) and the
    collection's data.
 5. The notebook. ✅ **The data half is built** (`notebook.ts`, T5.1): the three pages, the order
-   book with prices and effects, the collection with its new mark, and *This run*. **Still to do
-   (T5.2):** the prop on `side-right` added to `PROP_IDS` with both room assertions updated, the
-   1.2 m reach and E to open, Esc or walking out to close, the overlay itself in plain DOM, E and
-   the number keys ignored while it is open, and the buy button wired to `buySkill`. **The order
-   book is the only place a skill is bought**, so step 3's shop is unreachable by a player until
-   that lands.
+   book with prices and effects, the collection with its new mark, and *This run*. ✅ **T5.2 is
+   built too:** the prop on `side-right` in `PROP_IDS` (the room's count assertion moves 14 to 15),
+   the 1.2 m reach with E on it, Esc or walking out to close, the overlay in plain DOM with its
+   three pages, E and the number keys ignored while it is open, and the buy button on `buySkill`.
+   **The order book is the only place a skill is bought**, and a player can now reach it.
 6. ✅ **Built as part of 3** (`42a6a0a`): the cart, the second tray and the lamp, read from the
    unlocked set and rebuilt when a purchase lands.
 7. Sound and feel (§13): the variant set, pitch randomisation and the burst limiter, the placement

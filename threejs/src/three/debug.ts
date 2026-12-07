@@ -77,6 +77,8 @@ export interface GameHooks {
   replayCelebration?(row: number, speed?: number): boolean;
   /** Buy one skill by id, through the same rule the game uses. */
   buySkill?(id: string): boolean;
+  /** Open the notebook at a page, as walking up to it and pressing E does. */
+  openNotebook?(page?: string): boolean;
   /** Every skill the catalogue has, for a probe that wants to see them all. */
   unlockAllSkills?(): void;
 }
@@ -123,6 +125,8 @@ export interface TidyDebug {
   setPointerMode(locked: boolean): void;
   unlockAllSkills(): void;
   buySkill(id: string): boolean;
+  /** Open the notebook at 'unlocks', 'collected' or 'run'. False if no page. */
+  openNotebook(page?: string): boolean;
   grantMilestones(rows: number, combos: number, cabinets: number): void;
   /** Replay a group's flash and lift, `speed` times slower. False if no page. */
   replayCelebration(row: number, speed?: number): boolean;
@@ -333,6 +337,7 @@ export function installDebug(host: DebugHost): TidyDebug {
       emit('state', { skills: state().skills });
     },
     buySkill: (id) => host.game?.buySkill?.(id) ?? false,
+    openNotebook: (page) => host.game?.openNotebook?.(page) ?? false,
     grantMilestones: (rows, combos, cabinets) => {
       milestones = { rows, combos, cabinets, jobComplete: cabinets > 0 && rows > 0 };
       emit('milestone', milestones);

@@ -75,11 +75,18 @@ catalogue, so changing a price re-prices what is already owned.
 **The tray's capacity is not for sale.** It is what it is for everyone, and no
 entry above adds a slot.
 
-There is no skills panel. Buying happens at the notebook, which is not built
-yet (plan step 5), so until then the only door is the debug surface:
-`__TIDY_DEBUG__.buySkill('cart' | 'far-tray' | 'lamp')` and
-`__TIDY_DEBUG__.unlockAllSkills()`. Both go through the same rule the order book
-will use. The cart and the second tray are ordinary support surfaces once
+**Buying happens at the notebook**, which lies on the right-hand side table:
+walk up to it, put the crosshair on it and press **E**. It opens on the page that
+has something new in it and closes on **Esc** or when you walk away. Its three
+pages are *Unlocks* (the order book: every entry, its price and what it does,
+with a **Buy** button on anything you can afford), *Collected* (the achievements,
+with a mark on anything earned since you last looked) and *This run* (filed,
+correct, misfiled, rows, groups, cabinets, time). There is no HUD panel and no
+hotbar: the notebook is the only place an unlock is read or bought.
+
+For a probe, `__TIDY_DEBUG__.buySkill('cart' | 'far-tray' | 'lamp')`,
+`unlockAllSkills()` and `openNotebook('unlocks' | 'collected' | 'run')` all go
+through the same rules the overlay uses. The cart and the second tray are ordinary support surfaces once
 bought: a tape dropped on one rests on it and is in the save like any other
 loose tape.
 

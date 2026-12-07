@@ -298,6 +298,15 @@ export const SURFACES = [
  * band in front of the right-hand shelves, the second tray in front of the back
  * shelves, both clear of the bench and the desk.
  */
+/**
+ * Where the notebook lies (T5.2): on the right-hand side table, whose top is at
+ * 0.74 m (`SURFACES`). Declared here rather than derived in the room so the prop
+ * and the reach cannot disagree about where it is.
+ */
+export const NOTEBOOK_AT = { x: 1.02, y: 0.74, z: 2.28 } as const;
+/** The bench's reach, reused: one arm's length is one arm's length (§6). */
+export const NOTEBOOK_REACH_M = 1.2;
+
 export const SKILL_SURFACES = [
   {
     id: 'cart',

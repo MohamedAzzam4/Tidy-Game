@@ -48,7 +48,8 @@ const surfaceTop = (id: string): number => {
 describe('T-SPATIAL-STATIC: prop contacts', () => {
   it('declares exactly the props the room is specified to have', () => {
     expect(props.map((prop) => prop.id).sort()).toEqual([...PROP_IDS].sort());
-    expect(props).toHaveLength(14);
+    // Fourteen at T1.6, plus the notebook on the right-hand side table (T5.2).
+    expect(props).toHaveLength(15);
   });
 
   it('every prop contact sits on its declared support within 5 mm', () => {

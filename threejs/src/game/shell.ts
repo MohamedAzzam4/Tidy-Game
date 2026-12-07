@@ -16,6 +16,9 @@ import { createWalker, roomColliders, type Collider } from '../three/player';
 import { reachFor } from '../three/drag';
 import {
   BENCH_REACH_M,
+  GROUP_COUNT,
+  NOTEBOOK_AT,
+  NOTEBOOK_REACH_M,
   PLAYER_FOV,
   PLAYER_SPAWN,
   ROWS,
@@ -29,7 +32,7 @@ import {
   slotWorld,
   type Box,
 } from '../three/layout';
-import { BENCH_FOV, MAX_STEP_MS, REACH_HYSTERESIS_M, ZOOM_MS, tapeNeedsRepair } from './constants';
+import { BENCH_FOV, MAX_STEP_MS, REACH_HYSTERESIS_M, TAPES_TOTAL, ZOOM_MS, tapeNeedsRepair } from './constants';
 import {
   CABINET_RIPPLE,
   GROUP_FLASH,
@@ -53,6 +56,8 @@ import {
 } from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
 import { SKILLS, isUnlocked, purchaseSkill, skillEntry, skillStates, spoolsAfterRows, spoolsBalance } from './skills';
+import { notebookPages, openingPage, type NotebookInput, type NotebookPageId } from './notebook';
+import { installNotebook } from '../three/notebook-view';
 import { TAPE_SIZE } from '../three/layout';
 import {
   SAVE_VERSION,
@@ -485,6 +490,72 @@ export function bootGame(options: ShellOptions): Shell {
     });
     markDirty();
     return fired;
+  };
+
+  // --- The notebook (T5.2) ---------------------------------------------------
+  //
+  // The pages are `game/notebook.ts`'s; this owns the prop's reach, the overlay
+  // and the one thing the overlay can do, which is buy through `buySkill`.
+  const notebookInput = (): NotebookInput => {
+    const progress = model.progress();
+    // The ids, not the counts: `milestones()` counts, and a count cannot say
+    // which rows are done (the save stores ids for the same reason).
+    const ids = model.milestoneIds();
+    return {
+      record,
+      run: {
+        filed: progress.filed,
+        correct: progress.correct,
+        rows: ids.rowIds.length,
+        groups: ids.groupIds.length,
+        blocks: ids.blockIds.length,
+        jobComplete: ids.jobComplete,
+        playSeconds,
+      },
+      totals: { tapes: TAPES_TOTAL, rows: ROWS.length, groups: GROUP_COUNT, blocks: CABINET_BLOCKS.length },
+    };
+  };
+
+  let notebookOpen = false;
+
+  const closeNotebook = (): void => {
+    if (!notebook) return;
+    notebook.close();
+    notebookOpen = false;
+  };
+
+  const notebook = playerControls
+    ? installNotebook(options.container, {
+      onBuy: (id) => buySkill(id),
+      onClose: () => closeNotebook(),
+    })
+    : null;
+
+  /**
+   * Open it, at the page that has something to say. The stamp is written after
+   * the pages are built, so the marks he is looking at stay on screen and the
+   * next time he opens it there are none (plan 6, 7).
+   */
+  const openNotebook = (page?: NotebookPageId): boolean => {
+    if (!notebook) return false;
+    const pages = notebookPages(notebookInput());
+    notebook.open(pages, page ?? openingPage(pages));
+    notebookOpen = true;
+    record.notebook.lastOpenedAt = Date.now();
+    markDirty();
+    return true;
+  };
+
+  const notebookMesh = room.group.getObjectByName('notebook') ?? null;
+  const aimRay = new THREE.Raycaster();
+  const aimCentre = new THREE.Vector2(0, 0);
+
+  /** Is he close enough and looking at it? The reach is the ray's own length. */
+  const notebookAim = (): boolean => {
+    if (!notebookMesh || !centerAim()) return false;
+    aimRay.setFromCamera(aimCentre, camera);
+    aimRay.far = NOTEBOOK_REACH_M;
+    return aimRay.intersectObject(notebookMesh, true).length > 0;
   };
 
   const snapshot = (): SaveFile => {
@@ -1085,6 +1156,17 @@ export function bootGame(options: ShellOptions): Shell {
   let jumpRequested = false;
   const onKeyDown = (event: KeyboardEvent): void => {
     if (tuning?.contains(event.target) && event.key !== 'Escape') return;
+    if (notebookOpen) {
+      // Plan 6: Esc closes the notebook before it cancels a drag, and nothing
+      // typed while it is open collects or files behind the page. Walking is not
+      // typing: he can always walk, and walking out of the reach closes it.
+      if (event.key === 'Escape') {
+        closeNotebook();
+        return;
+      }
+      if (notebook?.contains(event.target)) return;
+      if (event.code !== 'KeyW' && event.code !== 'KeyA' && event.code !== 'KeyS' && event.code !== 'KeyD') return;
+    }
     if (playerControls && event.key === 'Escape') {
       interaction.cancelHeldTape();
       setCenterAim(false);
@@ -1105,6 +1187,9 @@ export function bootGame(options: ShellOptions): Shell {
     if (leftHand && centerAim() && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey &&
         interaction.dragState().phase === 'idle') {
       if (event.code === 'KeyE') {
+        // The notebook answers first: it is furniture, and at that table there is
+        // no tape behind the crosshair.
+        if (notebookAim() && openNotebook()) return;
         const id = interaction.hovered();
         if (id !== null) interaction.trayLoad(id);
         return;
@@ -1279,6 +1364,9 @@ export function bootGame(options: ShellOptions): Shell {
         // `__TIDY_DEBUG__.state()` agree about where he is standing.
         input.send({ type: atBench ? 'benchEnter' : 'benchExit' });
       }
+      if (notebookOpen && Math.hypot(here.x - NOTEBOOK_AT.x, here.z - NOTEBOOK_AT.z) > NOTEBOOK_REACH_M + REACH_HYSTERESIS_M) {
+        closeNotebook();
+      }
       const wanted = atBench ? BENCH_FOV : PLAYER_FOV;
       const t = Math.min(1, (now - fovT0) / ZOOM_MS);
       fov = fovFrom + (wanted - fovFrom) * t;
@@ -1424,6 +1512,7 @@ export function bootGame(options: ShellOptions): Shell {
       aimDot.remove();
       slotMarker.remove();
       input.dispose();
+      notebook?.dispose();
       leftHand?.dispose();
       hud.dispose();
       renderer.domElement.removeEventListener('pointerdown', sfx.unlock);
@@ -1495,6 +1584,9 @@ export function bootGame(options: ShellOptions): Shell {
     applySkills();
     const entry = skillEntry(id);
     if (entry) hud.hint(`Bought: ${entry.name}`);
+    // The page he bought from re-renders where he stands, so the row goes from
+    // "Buy" to "Owned" without him closing and reopening the book.
+    if (notebookOpen && notebook) notebook.show(notebookPages(notebookInput()));
     markDirty();
     return true;
   };
@@ -1553,6 +1645,7 @@ export function bootGame(options: ShellOptions): Shell {
       // Same curves, same colours, same lift - only the clock is stretched.
       buySkill,
       unlockAllSkills,
+      openNotebook: (page) => openNotebook(page as NotebookPageId | undefined),
       replayCelebration: (row, speed = 1) => {
         if (!ROWS[row]) return false;
         startRipple('combo', row, performance.now(), null, Math.max(1, speed));

@@ -15,6 +15,7 @@ import {
   type Bay,
   type Row,
   DECOR_BAYS,
+  NOTEBOOK_AT,
   type SkillSurfaceId,
 } from './layout';
 import { labelCellOffset, labelMaterial, toonMaterial } from './materials';
@@ -483,6 +484,7 @@ export const PROP_IDS = [
   'book-lower',
   'book-upper',
   'mug',
+  'notebook',
 ] as const;
 
 // --------------------------------------------------------------- room shell
@@ -1698,6 +1700,47 @@ export function buildProps(surfaces: Map<string, THREE.Box3>, includeDesk = true
     record('mug', 'mug', 'surface', 'desk', group, new THREE.Vector3(x, deskTop, z), 'cream ceramic, 0.095 m tall');
   }
 
+  // The notebook, on the right-hand side table (T5.2). Built in both modes: it
+  // is the one surface an unlock is read at (plan 6), so the probe sees it where
+  // the player does. Nothing is scattered onto the side tables in the player's
+  // build, so the top is clear when he walks up.
+  {
+    const table = surface('side-right');
+    const x = NOTEBOOK_AT.x;
+    const z = NOTEBOOK_AT.z;
+    const group = new THREE.Group();
+    group.name = 'notebook';
+    group.position.set(x, table.centre.y, z);
+    group.rotation.y = 0.14;
+    const cloth = toonMaterial({ color: '#5c6b4e' });
+    const ribbon = toonMaterial({ color: '#a34a3c' });
+    b.box('notebook-cover', [0.21, 0.012, 0.27], [0, 0.006, 0], cloth, [0, 0, 0], group);
+    b.box('notebook-pages', [0.196, 0.008, 0.256], [0.004, 0.016, 0], cream, [0, 0, 0], group);
+    b.box('notebook-band', [0.03, 0.0015, 0.27], [-0.075, 0.021, 0], dark, [0, 0, 0], group);
+    b.box('notebook-ribbon', [0.014, 0.001, 0.062], [0.04, 0.021, 0.152], ribbon, [0, 0, 0], group);
+    // A trigger box he can aim at. It draws nothing (the material is invisible,
+    // which the raycaster does not care about) and it is what makes pressing E
+    // at a flat book on a table reliable rather than a test of aim.
+    const trigger = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.3, 0.34),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    trigger.name = 'notebook-trigger';
+    trigger.position.set(0, 0.16, 0);
+    group.add(trigger);
+    b.built.push({ mesh: trigger, geometry: trigger.geometry, material: trigger.material as THREE.Material });
+    b.group.add(group);
+    record(
+      'notebook',
+      'notebook',
+      'surface',
+      'side-right',
+      group,
+      new THREE.Vector3(x, table.centre.y, z),
+      'cloth-bound, 0.27 m, lying open at the ribbon',
+    );
+  }
+
   b.group.name = 'props';
   return { group: b.group, props };
 }
@@ -1737,6 +1780,19 @@ export function buildRoomScene(options: RoomOptions & { atlas?: THREE.Texture } 
       new THREE.Vector3(deskSurface.centre.x + deskSurface.half.x, deskSurface.centre.y, deskSurface.centre.z + deskSurface.half.z),
     ),
   );
+
+  // The two side tables, so a prop can declare one as its support: the notebook
+  // stands on the right-hand one (T5.2).
+  for (const id of ['side-left', 'side-right'] as const) {
+    const table = surface(id);
+    surfaces.set(
+      id,
+      new THREE.Box3(
+        new THREE.Vector3(table.centre.x - table.half.x, 0, table.centre.z - table.half.z),
+        new THREE.Vector3(table.centre.x + table.half.x, table.centre.y, table.centre.z + table.half.z),
+      ),
+    );
+  }
 
   if (options.openRoom) surfaces.delete('desk');
   const propsBuilt = buildProps(surfaces, !options.openRoom);

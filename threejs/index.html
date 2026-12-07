@@ -65,6 +65,30 @@
       .game-tuning form label { margin-top: 0; font-weight: 650; }
       .game-tuning button { margin-top: 8px; cursor: pointer; }
       .game-tuning button:disabled { cursor: default; }
+      /* T5.2: the notebook overlay. Left-hand side so it never covers the tray
+         (the left-hand stack sits bottom-centre), paper-coloured so it reads as
+         the book and not as a debug panel. */
+      .tidy-notebook {
+        position: fixed; left: 16px; top: 50%; transform: translateY(-50%);
+        width: 340px; max-height: 70vh; overflow: auto; padding: 14px 16px;
+        background: #f3e8d2; color: #3b2d21; border: 1px solid #b89a7e;
+        border-radius: 4px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+        font: 13px/1.35 system-ui, sans-serif; z-index: 30;
+      }
+      .tidy-notebook header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+      .tidy-notebook h2 { margin: 0; font-size: 15px; letter-spacing: .02em; }
+      .tidy-notebook-close { cursor: pointer; font: inherit; background: none; border: 1px solid #b89a7e; border-radius: 3px; padding: 1px 8px; color: inherit; }
+      .tidy-notebook-tabs { display: flex; gap: 6px; margin: 10px 0 6px; }
+      .tidy-notebook-tabs button { cursor: pointer; font: inherit; padding: 2px 10px; background: #e6d7bc; border: 1px solid #b89a7e; border-radius: 999px; color: inherit; }
+      .tidy-notebook-tabs button[aria-selected="true"] { background: #3b2d21; color: #f3e8d2; border-color: #3b2d21; }
+      .tidy-notebook-note { margin: 4px 0 8px; font-size: 12px; color: #6b5744; }
+      .tidy-notebook-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+      .tidy-notebook-row { display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; padding-bottom: 6px; border-bottom: 1px solid #d9c7a9; }
+      .tidy-notebook-name { font-weight: 650; }
+      .tidy-notebook-line { grid-column: 1; font-size: 12px; color: #6b5744; }
+      .tidy-notebook-cost { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+      .tidy-notebook-cost button { cursor: pointer; font: inherit; padding: 2px 9px; background: #3b2d21; color: #f3e8d2; border: 0; border-radius: 3px; }
+      .tidy-notebook-row[data-state="owned"] .tidy-notebook-cost { color: #5c6b4e; font-weight: 650; }
       .game-tuning details { border-top: 1px solid #b89a7e; margin-top: 10px; padding-top: 8px; }
 
       .tidy-left-hand-hud .tray { display: none !important; }
