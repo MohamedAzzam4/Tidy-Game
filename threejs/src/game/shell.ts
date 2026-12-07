@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import type { createTapePhysics } from '../three/tape-physics';
 import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
-import { buildRoomScene, buildRowTabs, buildSkillProps, loadClockArt, loadPosterArt, type OwnedSkills } from '../three/room';
+import { buildRoomScene, buildRowTabs, buildSkillProps, hasSkillSurface, loadClockArt, loadPosterArt, type OwnedSkills } from '../three/room';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
 import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
 import { buildAtlas, INK, shellColor } from '../three/materials';
-import { installInteraction, type DragState, type DropResult } from '../three/interaction';
+import { installInteraction, surfaceUnder, type DragState, type DropResult } from '../three/interaction';
 import { installInput, type InputState } from '../three/input';
 import { installHud } from '../three/hud';
 import { applyPreset, createCameraMode } from '../three/cameras';
@@ -26,6 +26,7 @@ import {
   STATIONS,
   ROOM,
   SKILL_SURFACES,
+  SURFACES,
   TAPE_D,
   TAPE_H,
   TAPE_W,
@@ -323,6 +324,8 @@ export function bootGame(options: ShellOptions): Shell {
 
   const loosePoses = new Map<number, THREE.Matrix4>();
   let tapePhysics: Awaited<ReturnType<typeof createTapePhysics>> | null = null;
+  /** How many boxes the physics world already holds, so a rebuild adds only the new ones. */
+  let physicsBoxCount = 0;
   let gameDisposed = false;
   const recordLoosePose = (id: number, matrix: THREE.Matrix4, supportId: number | null): void => {
     const tape = board.tapes[id];
@@ -725,8 +728,36 @@ export function bootGame(options: ShellOptions): Shell {
    * player, and a blanket traversal over the room would make it.
    */
   const physicsBoxes: Box[] = [];
-  const colliders: Collider[] = (() => {
-    const out: Collider[] = roomColliders();
+  const colliders: Collider[] = [];
+  /** The bought props' group, built by `applySkills`; declared here because the collider sets read it. */
+  let skillProps: THREE.Group | null = null;
+  /**
+   * The bought props are furniture: the cart's top, shelf and legs, the far
+   * tray's top, lip and legs. A tape released over either top has to have a
+   * collider under it and the player has to walk round the thing, so both sets
+   * name them (T9.2).
+   */
+  const isSkillFurniture = (name: string): boolean =>
+    name === 'cart-top' ||
+    name === 'cart-shelf' ||
+    name.startsWith('cart-leg-') ||
+    name.startsWith('cart-wheel-') ||
+    name.startsWith('cart-handle') ||
+    name === 'far-tray-top' ||
+    name.startsWith('far-tray-lip-') ||
+    name.startsWith('far-tray-leg-');
+  /** The two tops a tape can rest on, and the only two that are landable. */
+  const isSkillTop = (name: string): boolean => name === 'cart-top' || name === 'far-tray-top';
+  /**
+   * T9.2: fill both sets from the room as it stands. A function rather than an
+   * IIFE because the bought props are furniture too: `applySkills` rebuilds
+   * them, and the walk and physics sets have to be rebuilt with them.
+   */
+  const buildColliderSets = (): void => {
+    colliders.length = 0;
+    physicsBoxes.length = 0;
+    const out = colliders;
+    out.push(...roomColliders());
     for (const wall of playerControls ? out : []) {
       physicsBoxes.push({
         min: { ...wall.min, y: -0.2 },
@@ -736,6 +767,7 @@ export function bootGame(options: ShellOptions): Shell {
     const box = new THREE.Box3();
     const tablePart = (name: string): boolean => /^(desk|bench|side-left|side-right)-/.test(name);
     const blocks = (name: string): boolean =>
+      isSkillFurniture(name) ||
       name === 'desk-top' ||
       name.startsWith('desk-apron-') ||
       name.startsWith('desk-leg-') ||
@@ -790,8 +822,28 @@ export function bootGame(options: ShellOptions): Shell {
         }
       }
     }
-    return out;
-  })();
+    // The bought props, last, so the boxes the physics world already holds keep
+    // their order across a rebuild and only the new ones have to be added.
+    if (skillProps) {
+      skillProps.traverse((object) => {
+        const name = object.name;
+        if (!isSkillFurniture(name)) return;
+        box.setFromObject(object);
+        if (playerControls) physicsBoxes.push(box.clone());
+        const collider: Collider = {
+          name,
+          min: { x: box.min.x, z: box.min.z },
+          max: { x: box.max.x, z: box.max.z },
+        };
+        if (playerControls && isSkillTop(name)) {
+          collider.top = box.max.y;
+          collider.landable = true;
+        }
+        colliders.push(collider);
+      });
+    }
+  };
+  buildColliderSets();
 
   // The spawn is the home station's x and z, and the yaw that station looks
   // along: `shelves` is the wrong station for a spawn.
@@ -976,6 +1028,19 @@ export function bootGame(options: ShellOptions): Shell {
     tapePhysics.put(id, matrix, true);
   };
 
+  /**
+   * T9.4: the surface a tape came to rest on, from where it landed. `surfaceId`
+   * is what the achievement input reads, and it was only ever written by the
+   * loader — so a tape carried off the floor onto the desk went on counting as
+   * on the floor for the rest of the session.
+   */
+  const restSurfaceId = (matrix: THREE.Matrix4, supportId: number | null): string => {
+    if (supportId !== null) return board.tapes[supportId]?.surfaceId ?? 'floor';
+    const point = new THREE.Vector3().setFromMatrixPosition(matrix);
+    const under = surfaceUnder([...SURFACES, ...ownedSkillSurfaces()], { x: point.x, z: point.z }, point.y);
+    return under?.id ?? 'floor';
+  };
+
   const interaction = installInteraction({
     camera,
     dom: renderer.domElement,
@@ -986,6 +1051,10 @@ export function bootGame(options: ShellOptions): Shell {
     extraSurfaces: () => ownedSkillSurfaces(),
     centerAim: playerControls ? centerAim : undefined,
     onLooseRest: (id, matrix, supportId) => {
+      // Where it landed is part of its state, and the pose write is what puts
+      // that state in the save, so it is set before the pose is recorded.
+      const resting = board.tapes[id];
+      if (resting) resting.surfaceId = restSurfaceId(matrix, supportId);
       recordLoosePose(id, matrix, supportId);
       tapePhysics?.put(id, matrix);
     },
@@ -1298,6 +1367,7 @@ export function bootGame(options: ShellOptions): Shell {
         return;
       }
       tapePhysics = physics;
+      physicsBoxCount = physicsBoxes.length;
       // The tray is restored here rather than earlier: a tray tape is taken out
       // of the world, so the bodies have to exist first.
       for (const id of options.save?.run.tray ?? []) {
@@ -1577,8 +1647,6 @@ export function bootGame(options: ShellOptions): Shell {
 
   const ownedSkillSurfaces = () => SKILL_SURFACES.filter((surface) => record.unlocked[surface.id] === true);
 
-  let skillProps: THREE.Group | null = null;
-
   /** Rebuild the bought props. Called once at boot and after every purchase. */
   const applySkills = (): void => {
     if (skillProps) {
@@ -1601,6 +1669,15 @@ export function bootGame(options: ShellOptions): Shell {
       if (mesh.isMesh) mesh.receiveShadow = true;
     });
     room.group.add(skillProps);
+    // The props are in the room now, so the walker and the physics world take
+    // them: the player cannot walk through the cart, and a tape let go over its
+    // top lands on it instead of falling through (T9.2).
+    buildColliderSets();
+    walker.setColliders(colliders);
+    if (tapePhysics && physicsBoxes.length > physicsBoxCount) {
+      tapePhysics.addBoxes(physicsBoxes.slice(physicsBoxCount));
+      physicsBoxCount = physicsBoxes.length;
+    }
   };
 
   /**
@@ -1609,6 +1686,15 @@ export function bootGame(options: ShellOptions): Shell {
    * argued with in one place and honoured in another.
    */
   const buySkill = (id: string): boolean => {
+    const wanted = skillEntry(id);
+    // A storage entry with no surface in the room cannot be built, and the flag
+    // must not be set first: a purchase that charges and builds nothing is a
+    // state he cannot undo. This is a build error, not a player state, so it
+    // says so on the console rather than in a hint (T9.3).
+    if (wanted && wanted.effect.kind === 'storage' && !hasSkillSurface(wanted.id)) {
+      console.warn(`Skill ${wanted.id} has no surface in the room; it is not for sale.`);
+      return false;
+    }
     const result = purchaseSkill(record, id);
     if (result.outcome !== 'bought') {
       if (result.outcome === 'short') {

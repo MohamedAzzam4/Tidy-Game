@@ -16,6 +16,8 @@ import { ROOM, ROWS, SLOTS_PER_ROW, SURFACES, TAPE_D, TAPE_H, TAPE_W, slotWorld,
 
 /** What a support surface has to offer for a drop: a top and a footprint. */
 export interface SkillSurfaceBox {
+  /** The surface's id in `layout.ts`; absent only for a caller that does not care which. */
+  readonly id?: string;
   readonly centre: { readonly x: number; readonly y: number; readonly z: number };
   readonly half: { readonly x: number; readonly z: number };
 }
@@ -34,15 +36,28 @@ export function surfaceTopUnder(
   origin: { readonly x: number; readonly z: number },
   lowestY: number,
 ): number {
-  let top = 0;
-  for (const { centre, half } of surfaces) {
-    if (centre.y <= lowestY + 0.002 &&
-        Math.abs(origin.x - centre.x) < half.x &&
-        Math.abs(origin.z - centre.z) < half.z) {
-      top = Math.max(top, centre.y);
-    }
+  return surfaceUnder(surfaces, origin, lowestY)?.centre.y ?? 0;
+}
+
+/**
+ * The same test, answering with the surface itself rather than its height. The
+ * drop only needs the height; a tape's own record needs to know *which* surface
+ * it came to rest on (T9.4), and asking twice would let the two disagree.
+ */
+export function surfaceUnder(
+  surfaces: readonly SkillSurfaceBox[],
+  origin: { readonly x: number; readonly z: number },
+  lowestY: number,
+): SkillSurfaceBox | null {
+  let best: SkillSurfaceBox | null = null;
+  for (const surface of surfaces) {
+    const { centre, half } = surface;
+    if (centre.y > lowestY + 0.002) continue;
+    if (Math.abs(origin.x - centre.x) >= half.x) continue;
+    if (Math.abs(origin.z - centre.z) >= half.z) continue;
+    if (best === null || centre.y > best.centre.y) best = surface;
   }
-  return top;
+  return best;
 }
 import type { Sfx, SoundName } from '../audio/sfx';
 import { batchFile, emptyTray, loadTape, unloadTape, type BatchResult, type TrayState } from './tray';

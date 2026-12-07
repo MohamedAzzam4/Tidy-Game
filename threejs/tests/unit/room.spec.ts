@@ -7,11 +7,14 @@ import {
   buildRoomScene,
   buildRowTabs,
   buildSkillProps,
+  hasSkillSurface,
   rowChannels,
+  type OwnedSkills,
   type PropRecord,
 } from '../../src/three/room';
 import { BAYS, BOARD_TOP, DECOR_BAYS, SKILL_SURFACES, SURFACES, ROOM, ROWS, ROWS_PER_GROUP, SLOTS_PER_ROW, SLOT_PITCH, TAPE_H, TAPE_W, rowChannel } from '../../src/three/layout';
 import { INK } from '../../src/three/materials';
+import { SKILLS } from '../../src/game/skills';
 
 /**
  * T-SPATIAL-STATIC (T1.6): the room stands up.
@@ -490,5 +493,31 @@ describe('the red row tabs (T8.3)', () => {
     // animates, so a tab cannot pulse.
     expect((material as unknown as { emissive?: THREE.Color }).emissive?.getHex() ?? 0).toBe(0);
     expect(material.type).toBe('MeshToonMaterial');
+  });
+});
+
+describe('every catalogue entry builds its own thing in the room (T9.3)', () => {
+  it('builds the prop its entry names, and only when it is owned', () => {
+    for (const entry of SKILLS) {
+      const owned = { [entry.id]: true } as unknown as OwnedSkills;
+      const names = buildSkillProps(owned).children.map((child) => child.name);
+      if (entry.effect.kind === 'storage') {
+        // The name is a contract with `shell.ts`, which finds these meshes to
+        // give the player something to walk round and a tape something to land
+        // on, so an entry that renames its top must fail here first.
+        expect(hasSkillSurface(entry.id), entry.id).toBe(true);
+        expect(names, entry.id).toContain(`${entry.id}-top`);
+      } else {
+        expect(names, entry.id).toContain('skill-lamp');
+      }
+      expect(buildSkillProps({} as unknown as OwnedSkills).children, entry.id).toHaveLength(0);
+    }
+  });
+
+  it('has a surface for every storage entry, which is what buySkill checks before charging', () => {
+    for (const entry of SKILLS.filter((candidate) => candidate.effect.kind === 'storage')) {
+      expect(hasSkillSurface(entry.id), entry.id).toBe(true);
+    }
+    expect(hasSkillSurface('nothing-of-the-sort')).toBe(false);
   });
 });

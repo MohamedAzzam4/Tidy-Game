@@ -48,6 +48,11 @@ export interface Walker {
   /** Write position and rotation onto the camera, and the fov if it changed. */
   applyTo(camera: THREE.PerspectiveCamera, fov?: number): void;
   colliders(): readonly Collider[];
+  /**
+   * Replace the collider set. The bought props are furniture that arrives after
+   * the walker exists, so the walker has to be able to take them (T9.2).
+   */
+  setColliders(next: readonly Collider[]): void;
   /** The body's speed right now, m/s. A test reads it; nothing else does. */
   speed(): number;
 }
@@ -89,7 +94,7 @@ export function createWalker(options: {
   let grounded = true;
   let eyeHeight = PLAYER_EYE;
   const maxFeetY = ROOM.height - PLAYER_EYE - 0.12;
-  const platforms = colliders.filter((box) => box.landable && box.top !== undefined);
+  let platforms = colliders.filter((box) => box.landable && box.top !== undefined);
 
   /** Does a circle of PLAYER_RADIUS at (px, pz) overlap this box? */
   const overlaps = (box: Collider, px: number, pz: number): boolean => {
@@ -192,5 +197,10 @@ export function createWalker(options: {
     },
 
     colliders: () => colliders,
+    setColliders(next: readonly Collider[]): void {
+      colliders.length = 0;
+      colliders.push(...next);
+      platforms = colliders.filter((box) => box.landable && box.top !== undefined);
+    },
   };
 }

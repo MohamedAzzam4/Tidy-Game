@@ -781,6 +781,14 @@ export interface OwnedSkills {
   lamp: boolean;
 }
 
+/**
+ * Whether a catalogue entry has somewhere to stand. `buySkill` asks this before
+ * it charges: an entry with no surface in the room would set the flag, throw
+ * while building, and leave him owning nothing (T9.3).
+ */
+export const hasSkillSurface = (id: string): boolean =>
+  SKILL_SURFACES.some((surface) => surface.id === id);
+
 const skillSurface = (id: SkillSurfaceId) => {
   const entry = SKILL_SURFACES.find((surface) => surface.id === id);
   if (!entry) throw new Error(`no skill surface ${id}`);

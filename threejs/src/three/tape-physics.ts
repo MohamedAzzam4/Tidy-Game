@@ -29,15 +29,23 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
   world.integrationParameters.allowedLinearError = 0.0003;
   world.integrationParameters.maxCcdSubsteps = 3;
 
-  for (const { min, max } of boxes) {
-    const halfX = (max.x - min.x) / 2;
-    const halfY = (max.y - min.y) / 2;
-    const halfZ = (max.z - min.z) / 2;
-    if (!(halfX > 0 && halfY > 0 && halfZ > 0)) continue;
-    world.createCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ)
-      .setTranslation(min.x + halfX, min.y + halfY, min.z + halfZ)
-      .setFriction(0.72));
-  }
+  /**
+   * Add static boxes to the world. A bought prop is furniture that did not exist
+   * when the world was built, and rebuilding the world would throw away every
+   * loose tape's body, so the world takes new boxes instead (T9.2).
+   */
+  const addBoxes = (list: readonly Box[]): void => {
+    for (const { min, max } of list) {
+      const halfX = (max.x - min.x) / 2;
+      const halfY = (max.y - min.y) / 2;
+      const halfZ = (max.z - min.z) / 2;
+      if (!(halfX > 0 && halfY > 0 && halfZ > 0)) continue;
+      world.createCollider(RAPIER.ColliderDesc.cuboid(halfX, halfY, halfZ)
+        .setTranslation(min.x + halfX, min.y + halfY, min.z + halfZ)
+        .setFriction(0.72));
+    }
+  };
+  addBoxes(boxes);
 
   const bodies = new Map<number, BodyEntry>();
   const byCollider = new Map<RAPIER.ColliderHandle, BodyEntry>();
@@ -206,6 +214,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
   const readSilentContact = (event: RAPIER.TempContactForceEvent): void => readContact(event, false);
 
   return {
+    addBoxes,
     put,
     take,
     moving(id: number): boolean {
