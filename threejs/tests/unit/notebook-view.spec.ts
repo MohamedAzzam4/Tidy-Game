@@ -15,7 +15,7 @@ import { ACHIEVEMENTS } from '../../src/game/achievements';
 
 const input = (patch: Partial<NotebookInput> = {}): NotebookInput => ({
   record: { spools: 8, unlocked: {}, achievements: [], notebook: { lastOpenedAt: 0 } },
-  run: { filed: 0, correct: 0, rows: 0, groups: 0, blocks: 0, jobComplete: false, playSeconds: 0 },
+  run: { filed: 0, correct: 0, rows: 0, groups: 0, blocks: 0, jobComplete: false, playSeconds: 0, rowsWithTab: 0 },
   totals: { tapes: 512, rows: 64, groups: 32, blocks: 16 },
   ...patch,
 });

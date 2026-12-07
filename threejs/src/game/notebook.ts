@@ -43,6 +43,11 @@ export interface RunSummary {
   blocks: number;
   jobComplete: boolean;
   playSeconds: number;
+  /**
+   * Rows still holding a tape that needs the bench (T8.2). One number for what
+   * is left, so he does not have to walk the room counting red tabs.
+   */
+  rowsWithTab: number;
 }
 
 export interface NotebookInput {
@@ -151,6 +156,12 @@ const runPage = (input: NotebookInput): NotebookPage => {
       { id: 'rows', name: 'Rows finished', line: `${run.rows} of ${totals.rows}`, state: 'earned' },
       { id: 'groups', name: 'Groups finished', line: `${run.groups} of ${totals.groups}`, state: 'earned' },
       { id: 'blocks', name: 'Cabinets finished', line: `${run.blocks} of ${totals.blocks}`, state: 'earned' },
+      {
+        id: 'tabs',
+        name: 'Rows with a red tab',
+        line: run.rowsWithTab === 0 ? 'none' : `${run.rowsWithTab} still to repair`,
+        state: 'earned',
+      },
       { id: 'time', name: 'Time at it', line: playTimeLabel(run.playSeconds), state: 'earned' },
     ],
   };

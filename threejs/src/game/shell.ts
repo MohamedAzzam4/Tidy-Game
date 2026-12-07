@@ -511,6 +511,7 @@ export function bootGame(options: ShellOptions): Shell {
         blocks: ids.blockIds.length,
         jobComplete: ids.jobComplete,
         playSeconds,
+        rowsWithTab: board.rows.reduce((total, row) => (model.rowState(row.index).unsound > 0 ? total + 1 : total), 0),
       },
       totals: { tapes: TAPES_TOTAL, rows: ROWS.length, groups: GROUP_COUNT, blocks: CABINET_BLOCKS.length },
     };
