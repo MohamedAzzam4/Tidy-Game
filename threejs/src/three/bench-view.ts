@@ -109,3 +109,11 @@ export function buildRepairStation(top: THREE.Box3): RepairStation {
 
   return { group, spindle, crank, stickers, markers };
 }
+
+/**
+ * Point the crank where the session has wound it. The view draws this and
+ * decides nothing: how far the gesture has got is `game/bench.ts`'s answer.
+ */
+export function applyBenchView(station: RepairStation, view: { crankAngle: number }): void {
+  station.crank.rotation.y = view.crankAngle;
+}

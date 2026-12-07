@@ -3,6 +3,9 @@ import type { createTapePhysics } from '../three/tape-physics';
 import { CABINET_BLOCKS, createModel, type MilestoneKind, type Model } from './model';
 import { generateBoard } from './worldgen';
 import { buildRoomScene, buildRowTabs, buildSkillProps, hasSkillSurface, loadClockArt, loadPosterArt, type OwnedSkills } from '../three/room';
+import { applyBenchView, buildRepairStation } from '../three/bench-view';
+import { beginBenchRepair, benchView, crankTurn, fetchAtBench } from './bench';
+import type { RepairSession } from './repair';
 import { createLightingRig, applyToneMapping } from '../three/lighting';
 import { InkPass } from '../three/ink';
 import { CassettePools, poseFor } from '../three/cassettes';
@@ -1488,6 +1491,7 @@ export function bootGame(options: ShellOptions): Shell {
         // `__TIDY_DEBUG__.state()` agree about where he is standing.
         input.send({ type: atBench ? 'benchEnter' : 'benchExit' });
       }
+      syncBench();
       if (notebookOpen && Math.hypot(here.x - NOTEBOOK_AT.x, here.z - NOTEBOOK_AT.z) > NOTEBOOK_REACH_M + REACH_HYSTERESIS_M) {
         closeNotebook();
       }
@@ -1628,6 +1632,9 @@ export function bootGame(options: ShellOptions): Shell {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointerup', restoreCursor);
       document.removeEventListener('pointerlockchange', onPointerLockChange);
+      canvas.removeEventListener('pointerdown', onBenchDown);
+      canvas.removeEventListener('pointermove', onBenchMove);
+      canvas.removeEventListener('pointerup', onBenchUp);
       canvas.removeEventListener('pointerdown', onRightClick);
       if (document.pointerLockElement === canvas) document.exitPointerLock();
       interaction.dispose();
@@ -1749,6 +1756,142 @@ export function bootGame(options: ShellOptions): Shell {
   };
 
   applySkills();
+
+  // ------------------------------------------------------------ the bench station
+  /**
+   * T10.4 - the bench, wired. The station is furniture on the bench top and is
+   * shown only while a tape is on it. The tape it takes is the first damaged one
+   * in the tray, so nothing new has to be carried or stored and the tray stays
+   * the hand (D3). What has to be fetched first is a click: the strip for a
+   * sticker, the matching marker for a scuff; a rewind's fetch is the tape's own
+   * end, which he is already holding, so the session takes it at once rather
+   * than asking for a click that would mean nothing.
+   */
+  const benchTopMesh = room.group.getObjectByName('bench-top');
+  const station = benchTopMesh ? buildRepairStation(new THREE.Box3().setFromObject(benchTopMesh)) : null;
+  if (station) {
+    station.group.visible = false;
+    room.group.add(station.group);
+  }
+  let benchRepair: RepairSession | null = null;
+  let benchDrag: { last: number } | null = null;
+
+  /** Does this tape still need the bench? Read from the model, which owns the flags. */
+  const needsBench = (id: number): boolean => {
+    const view = model.tape(id);
+    if (!view) return false;
+    return tapeNeedsRepair({ defect: view.defect, repaired: view.repaired });
+  };
+
+  /** Where an object is on screen, in normalized device coordinates, for hit tests. */
+  const screenPoint = (object: THREE.Object3D): THREE.Vector2 => {
+    const world = new THREE.Vector3();
+    object.getWorldPosition(world);
+    world.project(camera);
+    return new THREE.Vector2(world.x, world.y);
+  };
+  const ndcOf = (event: PointerEvent): THREE.Vector2 => {
+    const rect = canvas.getBoundingClientRect();
+    return new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+  };
+
+  /** Take the tape off the spindle. A mended tape is marked repaired here, once. */
+  const endBenchRepair = (mended: boolean): void => {
+    const session = benchRepair;
+    benchRepair = null;
+    benchDrag = null;
+    if (station) station.group.visible = false;
+    if (!mended || !session) return;
+    if (model.markRepaired(session.tapeId)) {
+      // The cassette carries its own flag: the save writes it and the damaged
+      // count reads it, so it is set here too. One tape, one state, two views.
+      const cassette = board.tapes[session.tapeId];
+      if (cassette) cassette.repaired = true;
+      sfx.play('tape-seat', 0.9);
+      hud.hint('Mended');
+      markDirty();
+    }
+  };
+
+  /** Keep the station in step with where he is standing and what is in the tray. */
+  const syncBench = (): void => {
+    if (!station) return;
+    if (!atBench) {
+      if (benchRepair) endBenchRepair(false);
+      return;
+    }
+    if (benchRepair) {
+      applyBenchView(station, benchView(benchRepair));
+      return;
+    }
+    const slot = interaction.trayState().slots.find((id): id is number => id !== null && needsBench(id));
+    if (slot === undefined) return;
+    const tape = board.tapes[slot];
+    const view = model.tape(slot);
+    if (!tape || !view) return;
+    const started = beginBenchRepair(
+      { id: slot, defect: view.defect, repaired: view.repaired, colourId: tape.colorId },
+      atBench,
+    );
+    if (!started) return;
+    benchRepair = started.needs === 'loose-end' ? fetchAtBench(started, { kind: 'loose-end' }).session : started;
+    station.group.visible = true;
+    applyBenchView(station, benchView(benchRepair));
+  };
+
+  const onBenchDown = (event: PointerEvent): void => {
+    if (!benchRepair || !station) return;
+    const at = ndcOf(event);
+    const spindle = screenPoint(station.spindle);
+    for (let index = 0; index < station.markers.length; index += 1) {
+      if (at.distanceTo(screenPoint(station.markers[index])) < 0.07) {
+        const offered = fetchAtBench(benchRepair, { kind: 'marker', colourId: index });
+        benchRepair = offered.session;
+        if (offered.outcome === 'wrong-colour') hud.hint('That marker does not match');
+        applyBenchView(station, benchView(benchRepair));
+        return;
+      }
+    }
+    if (at.distanceTo(screenPoint(station.stickers)) < 0.09) {
+      benchRepair = fetchAtBench(benchRepair, { kind: 'sticker' }).session;
+      applyBenchView(station, benchView(benchRepair));
+      return;
+    }
+    const knob = station.crank.getObjectByName('repair-crank-knob') ?? station.crank;
+    if (benchView(benchRepair).crankLive && at.distanceTo(screenPoint(knob)) < 0.12) {
+      benchDrag = { last: Math.atan2(at.y - spindle.y, at.x - spindle.x) };
+      canvas.setPointerCapture?.(event.pointerId);
+    }
+  };
+
+  const onBenchMove = (event: PointerEvent): void => {
+    if (!benchRepair || !station || !benchDrag) return;
+    const at = ndcOf(event);
+    const spindle = screenPoint(station.spindle);
+    const knob = station.crank.getObjectByName('repair-crank-knob') ?? station.crank;
+    const radius = screenPoint(knob).distanceTo(spindle);
+    const angle = Math.atan2(at.y - spindle.y, at.x - spindle.x);
+    let delta = angle - benchDrag.last;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    benchDrag.last = angle;
+    if (!(radius > 0) || delta === 0) return;
+    // The knob's own circumference is the turn: the arc he swept, in pixels.
+    benchRepair = crankTurn(benchRepair, Math.abs(delta) * radius, radius);
+    applyBenchView(station, benchView(benchRepair));
+    if (benchView(benchRepair).done) endBenchRepair(true);
+  };
+
+  const onBenchUp = (event: PointerEvent): void => {
+    benchDrag = null;
+    if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+  };
+  canvas.addEventListener('pointerdown', onBenchDown);
+  canvas.addEventListener('pointermove', onBenchMove);
+  canvas.addEventListener('pointerup', onBenchUp);
 
 
   // The debug surface reads the rendered mesh, never the layout config, so the
