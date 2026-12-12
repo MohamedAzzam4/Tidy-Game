@@ -17,7 +17,8 @@ import { checkOneToOne, planSlots, tapesFromSlots, tapeIdOf } from './three/boar
 import { CassettePools } from './three/cassettes';
 import { formatOf } from './three/formats';
 import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
-import { createLightingRig } from './three/lighting';
+import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
+import { InkPass } from './three/ink';
 import { createWalker } from './three/player';
 import { PLAYER_FOV } from './three/layout';
 
@@ -104,15 +105,19 @@ export function bootShop(container: HTMLElement): ShopHandle {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#F2D5B1');
-  scene.fog = new THREE.FogExp2('#F2D5B1', 0.006);
+  scene.fog = new THREE.FogExp2(SHOP_LIGHTING.fog.colour, SHOP_LIGHTING.fog.density);
 
   const camera = new THREE.PerspectiveCamera(PLAYER_FOV, window.innerWidth / window.innerHeight, 0.02, 80);
 
-  const capture =
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('capture') === '1';
+  const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const capture = params?.get('capture') === '1';
+  // `rig=1` keeps every light and the shadow pass: the look check, not the
+  // placement check.
+  const keepRig = params?.get('rig') === '1';
   const bare =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('bare') === '1';
-  const lighting = createLightingRig(scene);
+  const lighting = createShopRig(scene);
+  const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#F2D5B1' });
   // The shop's floor is 65% larger than the old room's, so the sun's shadow
   // camera is widened to the plan's 7.0 m half-extent.
   const sun = lighting.sun;
@@ -130,12 +135,12 @@ export function bootShop(container: HTMLElement): ShopHandle {
   sun.shadow.map = null;
   scene.add(sun.target);
 
-  if (capture) {
+  if (capture && !keepRig) {
     // The sandbox renders in software and pays per light per fragment, so the
     // capture page keeps the sun and the ambient and drops the rest of the rig
     // and the shadow pass. It is a geometry and placement check, not a look
     // check: the look gate's frames are shot after phase 3's rig replaces this.
-    for (const node of [lighting.sky, lighting.roomFill, lighting.cool, lighting.bounce, lighting.shelfFill, lighting.shelfFillRight, lighting.tableFill]) {
+    for (const node of [lighting.cool, lighting.floorBounce, lighting.shelfFill, lighting.shelfFillRight, lighting.tableFill, lighting.pendantA, lighting.pendantB, lighting.terracotta]) {
       scene.remove(node);
       if ('target' in node && node.target) scene.remove(node.target as THREE.Object3D);
     }
@@ -156,6 +161,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const plan = planSlots(active);
   const pools = new CassettePools({
     capacity: plan.slots.length,
+    decals: true,
     formats: active.map((format) => formatOf(format)),
     tapeFormats: plan.slots.map((slot) => slot.format),
   });
@@ -258,13 +264,14 @@ export function bootShop(container: HTMLElement): ShopHandle {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    ink.setSize(window.innerWidth, window.innerHeight);
   };
   window.addEventListener('resize', onResize);
 
   const loop = (): void => {
     if (preset) applyPreset(preset);
     else applyWalker();
-    renderer.render(scene, camera);
+    ink.render(scene, camera);
     frames += 1;
     if (frames >= 2) ready = true;
     requestAnimationFrame(loop);

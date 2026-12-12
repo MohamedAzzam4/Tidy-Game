@@ -47,7 +47,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   // One project: this spec sets its own 1920 x 1080 viewport, so running it twice
   // would only photograph the same frames twice.
   // The capture is 1920 x 1080; the 1280 pass was a working size and is kept for a quick look.
-  test.skip(testInfo.project.name !== '1920x1080', 'one size only');
+  test.skip(testInfo.project.name !== '1280x800', 'one size only');
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
@@ -55,9 +55,9 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   page.on('pageerror', (error) => errors.push(String(error)));
 
   fs.mkdirSync(OUT, { recursive: true });
-  const wide = true;
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto('/?shop=1&capture=1&exposure=0.3&sun=0.8&formats=standard');
+  const wide = false;
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?shop=1&capture=1&rig=1&formats=standard');
   await page.waitForFunction(
     () => Boolean((window as unknown as { __SHOP__?: { ready(): boolean } }).__SHOP__?.ready()),
     undefined,
@@ -107,7 +107,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
     '07_row',
   ]);
 
-  for (const camera of cameras.filter((one) => one.name === '07_row')) {
+  for (const camera of cameras.filter((one) => ['01_entry', '04_trays', '06_overview', '07_row'].includes(one.name))) {
     await page.evaluate((name) => (window as unknown as { __SHOP__: ShopProbe }).__SHOP__.setCamera(name), camera.name);
     await page.waitForTimeout(60);
     await page.screenshot({ path: path.join(OUT, `${wide ? '1920x1080' : '1280x720'}-${camera.name}.png`) });

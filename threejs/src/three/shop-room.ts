@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { formatOf } from './formats';
 import {
   CABINETS,
   DEFAULT_SHOP_FORMATS,
@@ -265,6 +266,42 @@ function buildCabinet(
     shelves.push(at(lengthMin + 0.02, lengthMax - 0.02, y - 0.009, y + 0.009, depthMin + 0.02, depthMax - 0.02));
   }
   group.add(merged(shelves, shelfMaterial, `cabinet-${cabinet.format}-shelves`));
+
+  // The tray cabinet's acrylic: one panel mesh and one rim mesh per shelf,
+  // which is what the user settled (section 7): a merged shelf cannot sort per
+  // tray, so the whole acrylic draws before the tapes and the lip loses to a
+  // tape where they overlap, at 19% of the face.
+  if (cabinet.kind === 'tray') {
+    const panels: Interval[] = [];
+    const rims: Interval[] = [];
+    const format = formatOf(cabinet.format);
+    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax : depthMin;
+    for (let row = 0; row < cabinet.rows; row += 1) {
+      const column = row % cabinet.columns;
+      const shelf = Math.floor(row / cabinet.columns);
+      const centreLength = lengthMin + cabinet.columnPitch * (column + 0.5);
+      const half = cabinet.rowLength / 2 + 0.012;
+      const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * (shelf + 0.5);
+      const lip = y - format.widthM / 2 + format.widthM * 0.19;
+      const from = centreLength - half;
+      const to = centreLength + half;
+      // Back, two sides, and the front lip: one box each, merged per shelf.
+      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, front - 0.14, front - 0.137));
+      panels.push(at(from, from + 0.003, y - format.widthM / 2, y + format.widthM / 2, front - 0.14, front - 0.003));
+      panels.push(at(to - 0.003, to, y - format.widthM / 2, y + format.widthM / 2, front - 0.14, front - 0.003));
+      panels.push(at(from, to, y - format.widthM / 2, lip, front - 0.006, front - 0.003));
+      rims.push(at(from, to, lip, lip + 0.0025, front - 0.0075, front - 0.003));
+    }
+    const acrylic = new THREE.MeshToonMaterial({ color: '#E8F2F4', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+    const rimMaterial = new THREE.MeshBasicMaterial({ color: '#F4ECE0', transparent: true, opacity: 0.85, depthWrite: false });
+    const panelMesh = merged(panels, acrylic, `cabinet-${cabinet.format}-acrylic`);
+    panelMesh.renderOrder = 0;
+    panelMesh.castShadow = false;
+    const rimMesh = merged(rims, rimMaterial, `cabinet-${cabinet.format}-rim`);
+    rimMesh.renderOrder = 0;
+    rimMesh.castShadow = false;
+    group.add(panelMesh, rimMesh);
+  }
 
   // An inactive cabinet reads as stock not in yet: a drawn blind at its face.
   if (!active) {
