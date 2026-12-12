@@ -78,7 +78,8 @@ describe('T-1TO1: the slots-first board', () => {
     expect(a).not.toEqual(c);
     expect(a).toHaveLength(Math.round(plan.slots.length * 0.28));
     expect(new Set(a).size).toBe(a.length);
-    for (const id of a) expect(plan.slots[id]).toBeTruthy();
+    const allIds = new Set(tapesFromSlots(plan).map((tape) => tape.id));
+    for (const id of a) expect(allIds.has(id)).toBe(true);
     // Loose tapes keep their home slot in the plan; they are not a second pool.
     expect(checkOneToOne(plan, tapesFromSlots(plan))).toEqual([]);
   });
@@ -90,5 +91,18 @@ describe('T-1TO1: the slots-first board', () => {
     expect(checkOneToOne(plan, doubled).join(' ')).toMatch(/tapes for/);
     const shifted = tapes.map((tape, index) => (index === 0 ? { ...tape, slot: (tape.slot + 1) % 8 } : tape));
     expect(checkOneToOne(plan, shifted).join(' ')).toMatch(/share home|no tape|not at its slot/);
+  });
+
+  it('keeps a tape\'s id when the active set changes', () => {
+    const three = planSlots(['standard', 'transparent', 'double_wide']);
+    const five = planSlots(['standard', 'transparent', 'double_wide', 'micro', 'slipcase']);
+    const idOf = (plan: typeof three, format: string, row: number, slot: number): number | undefined =>
+      tapesFromSlots(plan).find((tape) => tape.format === format && tape.row === row && tape.slot === slot)?.id;
+    // The same tape in the same cabinet has the same id whichever set is active,
+    // which is what stops a set change renumbering a save.
+    expect(idOf(three, 'standard', 3, 4)).toBe(idOf(five, 'standard', 3, 4));
+    expect(idOf(three, 'double_wide', 31, 7)).toBe(idOf(five, 'double_wide', 31, 7));
+    // And the ids stay a bijection with the slot plan.
+    expect(checkOneToOne(five, tapesFromSlots(five))).toEqual([]);
   });
 });

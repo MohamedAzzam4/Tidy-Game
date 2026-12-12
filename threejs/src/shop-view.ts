@@ -12,7 +12,10 @@
  */
 
 import * as THREE from 'three';
-import { CABINETS, SHOP_ENABLED, SHOP_ROOM, slotWorld } from './three/cabinets';
+import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slotWorld } from './three/cabinets';
+import { checkOneToOne, planSlots, tapesFromSlots, tapeIdOf } from './three/board';
+import { CassettePools } from './three/cassettes';
+import { formatOf } from './three/formats';
 import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
 import { createLightingRig } from './three/lighting';
 import { createWalker } from './three/player';
@@ -37,6 +40,10 @@ export const SHOP_CAMERAS: readonly ShopCamera[] = [
   { name: '04_trays', position: [-0.65, 1.4, -1.2], lookAt: [-1.55, 1.2, -1.2], fov: 46 },
   { name: '05_bench', position: [1.1, 1.45, -3.6], lookAt: [1.1, 0.95, -5.2], fov: 62 },
   { name: '06_overview', position: [3.6, 2.9, 4.6], lookAt: [-2.2, 1.1, -1.6], fov: 74 },
+  // Capture-only: close enough to read one row of tapes and its placard. The
+  // plan's six are above; this is the frame that proves the board is on the
+  // cabinets rather than a seventh approved camera.
+  { name: '07_row', position: [-2.35, 1.02, -3.10], lookAt: [-3.65, 0.98, -3.10], fov: 40 },
 ];
 
 export interface ShopHandle {
@@ -46,6 +53,7 @@ export interface ShopHandle {
   /** Where the player stands on the first frame, and what they look at. */
   spawn(): { x: number; z: number; yaw: number };
   drawCalls(): number;
+  board(): { tapes: number; slots: number; placards: number; problems: string[] };
   triangles(): number;
   cabinets(): {
     format: string;
@@ -124,6 +132,57 @@ export function bootShop(container: HTMLElement): ShopHandle {
   }
 
   const shop = buildShopScene({ bare });
+
+  // Step 2, phase 2: the board, seated on the cabinets. One tape per slot of
+  // every active cabinet, at the position `slotWorld` derives, and one placard
+  // per group above its bay.
+  const active = [...DEFAULT_SHOP_FORMATS];
+  const plan = planSlots(active);
+  const pools = new CassettePools({
+    capacity: plan.slots.length,
+    formats: active.map((format) => formatOf(format)),
+    tapeFormats: plan.slots.map((slot) => slot.format),
+  });
+  scene.add(pools.group);
+  const matrix = new THREE.Matrix4();
+  const facingYaw: Record<string, number> = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
+  for (const slot of plan.slots) {
+    const cabinet = cabinetOf(slot.format);
+    const at = slotWorld(cabinet, slot.row, slot.slot);
+    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
+    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
+    pools.writeMatrix(tapeIdOf(slot.format, slot.row, slot.slot), matrix);
+  }
+
+  // Placards: one per group per cabinet, above its bay, as one instanced mesh.
+  const placardCount = active.length * 32;
+  const placards = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.10, 0.045, 0.012),
+    new THREE.MeshToonMaterial({ color: '#F4ECE0' }),
+    placardCount,
+  );
+  placards.name = 'shop-placards';
+  let placard = 0;
+  for (const format of active) {
+    const cabinet = cabinetOf(format);
+    for (let row = 0; row < cabinet.rows; row += 1) {
+      const bay = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
+      const format3 = formatOf(format);
+      const lift = format3.widthM / 2 + 0.05;
+      const at =
+        cabinet.facing === '+x'
+          ? new THREE.Vector3(cabinet.box.max.x - 0.03, bay.y + lift, bay.z)
+          : new THREE.Vector3(bay.x, bay.y + lift, cabinet.box.max.z - 0.03);
+      const quaternion = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(0, cabinet.facing === '+x' ? Math.PI / 2 : 0, 0),
+      );
+      matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
+      placards.setMatrixAt(placard, matrix);
+      placard += 1;
+    }
+  }
+  placards.instanceMatrix.needsUpdate = true;
+  scene.add(placards);
   scene.add(shop.group);
 
   const yaw = Math.atan2(-(SHOP_SPAWN.lookAt.x - SHOP_SPAWN.x), -(SHOP_SPAWN.lookAt.z - SHOP_SPAWN.z));
@@ -181,6 +240,12 @@ export function bootShop(container: HTMLElement): ShopHandle {
     },
     spawn: () => ({ x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw }),
     drawCalls: () => renderer.info.render.calls,
+    board: () => ({
+      tapes: plan.slots.length,
+      slots: plan.slots.length,
+      placards: placardCount,
+      problems: checkOneToOne(plan, tapesFromSlots(plan)),
+    }),
     triangles: () => renderer.info.render.triangles,
     cabinets: () =>
       CABINETS.map((cabinet) => ({

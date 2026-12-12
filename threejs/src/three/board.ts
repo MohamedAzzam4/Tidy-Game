@@ -105,12 +105,21 @@ export interface PlannedTape {
 }
 
 /**
- * One tape per slot, in slot order. `id` is the slot index, which is what makes
- * the id <-> home map a bijection with no second table to keep in step.
+ * One tape per slot, in slot order.
+ *
+ * Step 2, phase 2: `id` is `formatIndex * SLOTS_PER_FORMAT + slot`, not the slot
+ * index, so changing the active set cannot renumber a tape that survives the
+ * change. It is still a bijection onto the slot plan and still a number, which
+ * keeps `chooseLoose`, `TrayState`, `SlotDrop` and `supportGraphSchema` typed as
+ * they are.
  */
+export function tapeIdOf(format: FormatId, row: number, slot: number): number {
+  return FORMAT_IDS.indexOf(format) * SLOTS_PER_FORMAT + row * SLOTS_PER_ROW + slot;
+}
+
 export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
   return plan.slots.map((slot) => ({
-    id: slot.index,
+    id: tapeIdOf(slot.format, slot.row, slot.slot),
     format: slot.format,
     group: slot.group,
     colorId: Math.floor(slot.group / SYMBOL_COUNT),
@@ -128,7 +137,7 @@ export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
 export function chooseLoose(plan: BoardPlan, seed: number, rate: number): number[] {
   const count = Math.min(plan.slots.length, Math.max(0, Math.round(plan.slots.length * rate)));
   const rng = new Rng(seed).fork('loose');
-  const ids = plan.slots.map((slot) => slot.index);
+  const ids = plan.slots.map((slot) => tapeIdOf(slot.format, slot.row, slot.slot));
   for (let i = ids.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng.next() * (i + 1));
     [ids[i], ids[j]] = [ids[j], ids[i]];
@@ -145,6 +154,16 @@ export function checkOneToOne(plan: BoardPlan, tapes: readonly PlannedTape[]): s
   if (tapes.length !== plan.slots.length) {
     problems.push(`${tapes.length} tapes for ${plan.slots.length} slots`);
   }
+  // The lookup is by (format, slot), because an id is no longer a slot index.
+  const slotsByFormat = new Map<FormatId, Map<string, PlannedSlot>>();
+  for (const slot of plan.slots) {
+    let bySlot = slotsByFormat.get(slot.format);
+    if (!bySlot) {
+      bySlot = new Map<string, PlannedSlot>();
+      slotsByFormat.set(slot.format, bySlot);
+    }
+    bySlot.set(`${slot.row}:${slot.slot}`, slot);
+  }
   const homes = new Set<string>();
   const ids = new Set<number>();
   for (const tape of tapes) {
@@ -153,7 +172,7 @@ export function checkOneToOne(plan: BoardPlan, tapes: readonly PlannedTape[]): s
     homes.add(home);
     if (ids.has(tape.id)) problems.push(`tape id ${tape.id} appears twice`);
     ids.add(tape.id);
-    const slot = plan.slots[tape.id];
+    const slot = slotsByFormat.get(tape.format)?.get(`${tape.row}:${tape.slot}`);
     if (!slot || slot.row !== tape.row || slot.slot !== tape.slot) {
       problems.push(`tape ${tape.id} is not at its slot's home`);
     }
