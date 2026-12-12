@@ -136,7 +136,10 @@ export function bootShop(container: HTMLElement): ShopHandle {
   // Step 2, phase 2: the board, seated on the cabinets. One tape per slot of
   // every active cabinet, at the position `slotWorld` derives, and one placard
   // per group above its bay.
-  const active = [...DEFAULT_SHOP_FORMATS];
+  const formatsParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('formats') : null;
+  const active = formatsParam
+    ? (formatsParam.split(',').filter(Boolean) as typeof DEFAULT_SHOP_FORMATS[number][])
+    : [...DEFAULT_SHOP_FORMATS];
   const plan = planSlots(active);
   const pools = new CassettePools({
     capacity: plan.slots.length,
