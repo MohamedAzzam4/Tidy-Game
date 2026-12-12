@@ -43,7 +43,7 @@ export const SHOP_CAMERAS: readonly ShopCamera[] = [
   // Capture-only: close enough to read one row of tapes and its placard. The
   // plan's six are above; this is the frame that proves the board is on the
   // cabinets rather than a seventh approved camera.
-  { name: '07_row', position: [-2.35, 1.02, -3.10], lookAt: [-3.65, 0.98, -3.10], fov: 40 },
+  { name: '07_row', position: [-2.15, 1.72, -3.10], lookAt: [-3.65, 1.72, -3.10], fov: 60 },
 ];
 
 export interface ShopHandle {
@@ -53,7 +53,20 @@ export interface ShopHandle {
   /** Where the player stands on the first frame, and what they look at. */
   spawn(): { x: number; z: number; yaw: number };
   drawCalls(): number;
-  board(): { tapes: number; slots: number; placards: number; problems: string[] };
+  board(): {
+    tapes: number;
+    slots: number;
+    placards: number;
+    problems: string[];
+    sample: {
+      tapeY: number;
+      tapeTop: number;
+      placardY: number;
+      placardBottom: number;
+      meshMinY: number;
+      meshMaxY: number;
+    };
+  };
   triangles(): number;
   cabinets(): {
     format: string;
@@ -157,11 +170,27 @@ export function bootShop(container: HTMLElement): ShopHandle {
     pools.writeMatrix(tapeIdOf(slot.format, slot.row, slot.slot), matrix);
   }
 
+  // What the first tape actually occupies, so the placard's height is measured
+  // against the mesh rather than assumed from the slot pitch.
+  const meshBox = new THREE.Box3();
+  {
+    const first = pools.group.children.find((child) => (child as THREE.InstancedMesh).isInstancedMesh) as
+      | THREE.InstancedMesh
+      | undefined;
+    if (first) {
+      first.getMatrixAt(0, matrix);
+      const geometryBox = first.geometry.boundingBox ?? new THREE.Box3().setFromBufferAttribute(
+        first.geometry.getAttribute('position') as THREE.BufferAttribute,
+      );
+      meshBox.copy(geometryBox).applyMatrix4(matrix);
+    }
+  }
+
   // Placards: one per group per cabinet, above its bay, as one instanced mesh.
   const placardCount = active.length * 32;
   const placards = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.10, 0.045, 0.012),
-    new THREE.MeshToonMaterial({ color: '#F4ECE0' }),
+    new THREE.MeshToonMaterial({ color: '#2C1B15' }),
     placardCount,
   );
   placards.name = 'shop-placards';
@@ -171,7 +200,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     for (let row = 0; row < cabinet.rows; row += 1) {
       const bay = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
       const format3 = formatOf(format);
-      const lift = format3.widthM / 2 + 0.05;
+      const lift = format3.widthM / 2 + 0.09;
       const at =
         cabinet.facing === '+x'
           ? new THREE.Vector3(cabinet.box.max.x - 0.03, bay.y + lift, bay.z)
@@ -243,12 +272,25 @@ export function bootShop(container: HTMLElement): ShopHandle {
     },
     spawn: () => ({ x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw }),
     drawCalls: () => renderer.info.render.calls,
-    board: () => ({
-      tapes: plan.slots.length,
-      slots: plan.slots.length,
-      placards: placardCount,
-      problems: checkOneToOne(plan, tapesFromSlots(plan)),
-    }),
+    board: () => {
+      const first = cabinetOf(active[0]);
+      const at = slotWorld(first, 0, 0);
+      const format3 = formatOf(active[0]);
+      return {
+        tapes: plan.slots.length,
+        slots: plan.slots.length,
+        placards: placardCount,
+        problems: checkOneToOne(plan, tapesFromSlots(plan)),
+        sample: {
+          tapeY: at.y,
+          tapeTop: at.y + format3.widthM / 2,
+          placardY: at.y + format3.widthM / 2 + 0.09,
+          placardBottom: at.y + format3.widthM / 2 + 0.09 - 0.0225,
+          meshMinY: meshBox.min.y,
+          meshMaxY: meshBox.max.y,
+        },
+      };
+    },
     triangles: () => renderer.info.render.triangles,
     cabinets: () =>
       CABINETS.map((cabinet) => ({
