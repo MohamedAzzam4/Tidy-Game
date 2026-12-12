@@ -239,7 +239,7 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
       // axis runs along world x and every card is seen on its side.
       const span = format.depthM;
       x += span / 2 + (index === 0 ? 0 : gap);
-      pools.setTapeState(id, 'loose', { x, y: TABLE_TOP + format.thicknessM / 2, z: 0 }, -Math.PI / 2);
+      pools.setTapeState(id, 'loose', { x, y: TABLE_TOP + format.thicknessM / 2, z: 0 }, Math.PI / 2);
       x += span / 2;
       widest = x;
     });
@@ -291,7 +291,7 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
     table.visible = view === 'flat';
     if (view === 'sheet' || view === 'sheetb') {
       const { centre, height, width } = layoutSheet(view === 'sheet' ? 0 : 16);
-      frame(centre, height * 1.08, width * 1.06, 34, new THREE.Vector3(0, 0, 0));
+      frame(centre, height * 1.16, width * 1.06, 34, new THREE.Vector3(0, 0, 0));
       currentCamera = `factory.${view}`;
     } else if (view === 'flat') {
       const { centre, height, width } = layoutFlat();

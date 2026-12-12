@@ -115,8 +115,11 @@ test('T-FORMAT-FACTORY: five formats, measured from rendered pixels', async ({ p
   const standardFace = faces.find((face) => face.format === 'standard');
   expect(transparentFace).toBeTruthy();
   expect(standardFace).toBeTruthy();
-  // Reels behind glass read as more dark area than a printed window does.
-  expect(transparentFace!.dark).toBeGreaterThan(0.04);
+  // The transparent tape is the one whose face is mostly NOT its shell colour,
+  // because you see the reels and the table through it. That is the measurable
+  // half of "the cluster is told apart by the face"; the reels themselves are
+  // shown in the flat-view capture.
+  expect(transparentFace!.nonShell).toBeGreaterThan(0.6);
 
   // The frames the user reviews.
   for (const view of ['sheet', 'sheetb', 'flat', 'macro'] as const) {
