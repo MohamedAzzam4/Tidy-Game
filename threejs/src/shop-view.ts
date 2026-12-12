@@ -1,3 +1,4 @@
+import { SHOP_LAYOUT } from './three/shop-layout';
 /**
  * Step 2, phase 1: the shop as a page of its own, `?shop=1`.
  *
@@ -29,7 +30,7 @@ import { PLAYER_FOV } from './three/layout';
 function shopTapePosition(cabinet: Cabinet, row: number, slot: number): THREE.Vector3 {
   const at = slotWorld(cabinet, row, slot);
   const format = formatOf(cabinet.format);
-  at.y = cabinet.cupboard + cabinet.shelfPitch * Math.floor(row / cabinet.columns)
+  at.y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * Math.floor(row / cabinet.columns)
     + (row >= cabinet.columns ? 0.009 : 0) + format.widthM / 2;
   return at;
 }
@@ -51,12 +52,7 @@ export interface ShopCamera {
  * frames.
  */
 export const SHOP_CAMERAS: readonly ShopCamera[] = [
-  { name: '01_entry', position: [0.8, 1.62, 4.3], lookAt: [-1.6, 1.4, -2.0], fov: 62 },
-  { name: '02_bank', position: [-1.0, 1.55, 0.6], lookAt: [-4.0, 1.45, 0.6], fov: 70 },
-  { name: '03_islands', position: [1.6, 1.55, 2.2], lookAt: [-1.8, 1.3, -0.2], fov: 68 },
-  { name: '04_trays', position: [-0.65, 1.4, -1.2], lookAt: [-1.55, 1.2, -1.2], fov: 46 },
-  { name: '05_bench', position: [1.1, 1.45, -3.6], lookAt: [1.1, 0.95, -5.2], fov: 62 },
-  { name: '06_overview', position: [3.6, 2.9, 4.6], lookAt: [-2.2, 1.1, -1.6], fov: 74 },
+  ...SHOP_LAYOUT.cameras,
   // Capture-only: close enough to read one row of tapes and its placard. The
   // plan's six are above; this is the frame that proves the board is on the
   // cabinets rather than a seventh approved camera.
@@ -69,6 +65,8 @@ export interface ShopHandle {
   setCamera(name: string): boolean;
   /** Where the player stands on the first frame, and what they look at. */
   spawn(): { x: number; z: number; yaw: number };
+  /** The camera's live position, so a test can tell walking from a still frame. */
+  eye(): { x: number; y: number; z: number };
   drawCalls(): number;
   stats(): { calls: number; triangles: number; meanMs: number };
   board(): {
@@ -306,11 +304,11 @@ export function bootShop(container: HTMLElement): ShopHandle {
       const format3 = formatOf(format);
       const lift = format3.widthM / 2 + 0.03;
       const at =
-        cabinet.facing === '+x'
-          ? new THREE.Vector3(cabinet.box.max.x - 0.03, bay.y + lift, bay.z)
-          : new THREE.Vector3(bay.x, bay.y + lift, cabinet.box.max.z - 0.03);
+        cabinet.facing.endsWith('x')
+          ? new THREE.Vector3((cabinet.facing==='+x'?cabinet.box.max.x-.03:cabinet.box.min.x+.03), bay.y + lift, bay.z)
+          : new THREE.Vector3(bay.x, bay.y + lift, (cabinet.facing==='+z'?cabinet.box.max.z-.03:cabinet.box.min.z+.03));
       const quaternion = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(0, cabinet.facing === '+x' ? Math.PI / 2 : 0, 0),
+        new THREE.Euler(0, facingYaw[cabinet.facing], 0),
       );
       matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
       placards.setMatrixAt(placard, matrix);
@@ -330,6 +328,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   });
 
   let preset: ShopCamera | null = null;
+  let walkInput: (() => { forward: number; strafe: number }) | null = null;
   let ready = false;
   let frames = 0;
   const frameMs: number[] = [];
@@ -344,6 +343,29 @@ export function bootShop(container: HTMLElement): ShopHandle {
     'color:#2C1B15;background:rgba(244,236,224,0.86);padding:8px 10px;border-radius:6px;' +
     'pointer-events:none;white-space:pre';
   document.body.appendChild(hud);
+  if (import.meta.env.DEV && params?.has('layoutPreview')) {
+    const note = document.createElement('div');
+    note.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:10;background:#fff4db;color:#32251b;padding:8px 12px;pointer-events:none';
+    const planned = SHOP_LAYOUT.props.filter(item=>item.planned).map(item=>item.id);
+    note.textContent = `Shop layout preview · ${active.length} active cabinets${planned.length ? ` · Planned, not rendered: ${planned.join(', ')}` : ''}\nClick to look · WASD walks · 1-${Object.keys(SHOP_LAYOUT.stations).length} stations · 0 walks again`;
+    note.style.whiteSpace = 'pre';
+    document.body.append(note);
+
+    // Walk the saved layout with the room's own controller: no new movement or
+    // collision code, only the input wiring the shell already has.
+    const keys = new Set<string>();
+    const canvas = renderer.domElement;
+    window.addEventListener('keydown', (event) => keys.add(event.code));
+    window.addEventListener('keyup', (event) => keys.delete(event.code));
+    canvas.addEventListener('click', () => { if (!preset) void canvas.requestPointerLock(); });
+    window.addEventListener('mousemove', (event) => {
+      if (document.pointerLockElement === canvas && !preset) walker.look(event.movementX, event.movementY);
+    });
+    walkInput = () => ({
+      forward: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
+      strafe: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
+    });
+  }
 
   const applyPreset = (view: ShopCamera): void => {
     camera.position.set(...view.position);
@@ -358,12 +380,26 @@ export function bootShop(container: HTMLElement): ShopHandle {
     walker.applyTo(camera, PLAYER_FOV);
   };
 
+  if (import.meta.env.DEV && params?.has('layoutPreview')) {
+    const station = params.get('station');
+    if (station === 'repair') preset = { name: 'repair', ...SHOP_LAYOUT.repairView };
+    else if (station && Object.hasOwn(SHOP_LAYOUT.stations, station)) preset = { name: station, ...SHOP_LAYOUT.stations[station] };
+  }
   const wanted = params?.get('camera');
   if (wanted) {
     const found = SHOP_CAMERAS.find((view) => view.name === wanted || view.name.startsWith(wanted));
     if (found) preset = found;
   }
+  const stations = import.meta.env.DEV && params?.has('layoutPreview') ? Object.entries(SHOP_LAYOUT.stations) : [];
   window.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLElement && event.target.matches('input,select,textarea')) return;
+    if (stations.length) {
+      // The dev preview's own camera list: 1-4 the stations, 0 walks again.
+      const station = stations[Number(event.key) - 1];
+      if (station) preset = { name: station[0], ...station[1] };
+      if (event.key === '0') preset = null;
+      return;
+    }
     const index = Number(event.key) - 1;
     if (Number.isInteger(index) && index >= 0 && index < SHOP_CAMERAS.length) preset = SHOP_CAMERAS[index];
     if (event.key === '0') preset = null;
@@ -380,12 +416,15 @@ export function bootShop(container: HTMLElement): ShopHandle {
   window.addEventListener('resize', onResize);
 
   const loop = (): void => {
+    const now = performance.now();
     if (preset) applyPreset(preset);
-    else applyWalker();
+    else {
+      if (walkInput) walker.step(walkInput(), now - lastFrameAt);
+      applyWalker();
+    }
     updateLod(performance.now());
     renderer.info.reset();
     ink.render(scene, camera);
-    const now = performance.now();
     frameMs.push(now - lastFrameAt);
     lastFrameAt = now;
     if (frameMs.length > 60) frameMs.shift();
@@ -422,6 +461,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
       return true;
     },
     spawn: () => ({ x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw }),
+    eye: () => ({ x: camera.position.x, y: camera.position.y, z: camera.position.z }),
     drawCalls: () => lastStats.calls,
     stats: () => ({ ...lastStats }),
     board: () => {

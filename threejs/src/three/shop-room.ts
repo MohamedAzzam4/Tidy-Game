@@ -1,3 +1,4 @@
+import { SHOP_LAYOUT } from './shop-layout';
 /**
  * Step 2, phase 1: the Vintage Tape Archive Shop, built beside the old room.
  *
@@ -59,9 +60,9 @@ export function stripBottomM(tapeHeightM: number): number {
 
 /** Where the shop puts the player, and what the first frame looks down. */
 export const SHOP_SPAWN = {
-  x: 0.8,
-  z: 4.3,
-  lookAt: { x: -1.6, y: 1.4, z: -2.0 },
+  x: SHOP_LAYOUT.stations.home.position[0],
+  z: SHOP_LAYOUT.stations.home.position[2],
+  lookAt: { x: SHOP_LAYOUT.stations.home.lookAt[0], y: SHOP_LAYOUT.stations.home.lookAt[1], z: SHOP_LAYOUT.stations.home.lookAt[2] },
 } as const;
 
 interface Interval {
@@ -111,11 +112,8 @@ function merged(parts: Interval[], material: THREE.Material, name: string): THRE
 }
 
 /** The three window bays on +X, and the piers and bands between them. */
-const WINDOW_BAYS = [-2.8, 0, 2.8] as const;
-const WINDOW_WIDTH = 1.8;
-const SILL = 0.95;
-const HEAD = 2.7;
-const CLERESTORY = { bottom: 2.85, top: 3.3 } as const;
+const { windows, sill: SILL, head: HEAD, door: doorLayout } = SHOP_LAYOUT.room;
+const CLERESTORY = { bottom: SHOP_LAYOUT.room.clerestory[0], top: SHOP_LAYOUT.room.clerestory[1] };
 
 function buildShell(
   floorMaterial: THREE.Material,
@@ -166,7 +164,7 @@ function buildShell(
   // The +X wall: piers between three bays, a sill band and a head band, and the
   // clerestory band this wall alone carries.
   const piers: Interval[] = [];
-  const edges = [-hz, ...WINDOW_BAYS.flatMap((centre) => [centre - WINDOW_WIDTH / 2, centre + WINDOW_WIDTH / 2]), hz];
+  const edges = [-hz, ...[...windows].sort((a,b) => a.centre - b.centre).flatMap(({centre, width}) => [centre - width / 2, centre + width / 2]), hz];
   for (let i = 0; i < edges.length; i += 2) {
     const from = edges[i];
     const to = edges[i + 1];
@@ -185,10 +183,10 @@ function buildShell(
 
   const glass: Interval[] = [];
   const mullions: Interval[] = [];
-  for (const centre of WINDOW_BAYS) {
+  for (const { centre, width } of windows) {
     glass.push({
-      min: { x: hx + 0.02, y: SILL, z: centre - WINDOW_WIDTH / 2 },
-      max: { x: hx + 0.04, y: HEAD, z: centre + WINDOW_WIDTH / 2 },
+      min: { x: hx + 0.02, y: SILL, z: centre - width / 2 },
+      max: { x: hx + 0.04, y: HEAD, z: centre + width / 2 },
     });
     // One vertical mullion and one horizontal transom per bay.
     mullions.push({
@@ -196,8 +194,8 @@ function buildShell(
       max: { x: hx + 0.06, y: HEAD, z: centre + 0.03 },
     });
     mullions.push({
-      min: { x: hx + 0.03, y: 1.75, z: centre - WINDOW_WIDTH / 2 },
-      max: { x: hx + 0.06, y: 1.81, z: centre + WINDOW_WIDTH / 2 },
+      min: { x: hx + 0.03, y: 1.75, z: centre - width / 2 },
+      max: { x: hx + 0.06, y: 1.81, z: centre + width / 2 },
     });
   }
   glass.push({
@@ -210,27 +208,29 @@ function buildShell(
   group.add(glassMesh);
   group.add(merged(mullions, trimMaterial, 'shop-mullions'));
 
+  const doorLeft = doorLayout.centre - doorLayout.width / 2;
+  const doorRight = doorLayout.centre + doorLayout.width / 2;
   // The +Z wall with the shop door at X 0: two panels and a lintel.
   group.add(
     merged(
       [
-        { min: { x: -hx, y: 0, z: hz }, max: { x: -0.5, y: h, z: hz + WALL_THICKNESS } },
-        { min: { x: 0.5, y: 0, z: hz }, max: { x: hx, y: h, z: hz + WALL_THICKNESS } },
-        { min: { x: -0.5, y: 2.1, z: hz }, max: { x: 0.5, y: h, z: hz + WALL_THICKNESS } },
+        { min: { x: -hx, y: 0, z: hz }, max: { x: doorLeft, y: h, z: hz + WALL_THICKNESS } },
+        { min: { x: doorRight, y: 0, z: hz }, max: { x: hx, y: h, z: hz + WALL_THICKNESS } },
+        { min: { x: doorLeft, y: doorLayout.height, z: hz }, max: { x: doorRight, y: h, z: hz + WALL_THICKNESS } },
       ],
       wallMaterial,
       'shop-wall-front',
     ),
   );
   // The door itself: fixed scenery, no interaction, no animation.
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.1), trimMaterial);
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(doorLayout.width, doorLayout.height), trimMaterial);
   door.name = 'shop-door';
-  door.position.set(0, 1.05, hz + 0.02);
+  door.position.set(doorLayout.centre, doorLayout.height / 2, hz + 0.02);
   door.rotation.y = Math.PI;
   group.add(door);
-  const doorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.4), glassMaterial);
+  const doorGlass = new THREE.Mesh(new THREE.PlaneGeometry(doorLayout.width * 0.8, doorLayout.height * 2 / 3), glassMaterial);
   doorGlass.name = 'shop-door-glass';
-  doorGlass.position.set(0, 1.3, hz + 0.01);
+  doorGlass.position.set(doorLayout.centre, doorLayout.height * 1.3 / 2.1, hz + 0.01);
   doorGlass.rotation.y = Math.PI;
   group.add(doorGlass);
 
@@ -284,34 +284,28 @@ function buildCabinet(
       ? { min: { x: fromDepth, y: fromY, z: fromLength }, max: { x: toDepth, y: toY, z: toLength } }
       : { min: { x: fromLength, y: fromY, z: fromDepth }, max: { x: toLength, y: toY, z: toDepth } };
 
+  const positive = cabinet.facing.startsWith('+');
+  const depthInterval = (near: number, far: number): [number,number] =>
+    positive ? [depthMax-far,depthMax-near] : [depthMin+near,depthMin+far];
+  const cabinetDepth = depthMax-depthMin;
   const parts: Interval[] = [];
-  // Back panel, two sides, top rail and plinth.
-  group.add(merged([at(lengthMin, lengthMax, 0, max.y, depthMin, depthMin + 0.02)], counterMaterial, `cabinet-${cabinet.format}-back`));
-  parts.push(at(lengthMin, lengthMin + 0.02, 0, max.y, depthMin, depthMax));
-  parts.push(at(lengthMax - 0.02, lengthMax, 0, max.y, depthMin, depthMax));
-  parts.push(at(lengthMin, lengthMax, max.y - 0.04, max.y, depthMin, depthMax));
-  parts.push(at(lengthMin, lengthMax, 0, 0.06, depthMin, depthMax));
-  group.add(merged(parts, carcassMaterial, `cabinet-${cabinet.format}-carcass`));
+  group.add(merged([at(lengthMin,lengthMax,min.y,max.y,...depthInterval(cabinetDepth-.02,cabinetDepth))],counterMaterial,`cabinet-${cabinet.format}-back`));
+  parts.push(at(lengthMin,lengthMin+.02,min.y,max.y,depthMin,depthMax));
+  parts.push(at(lengthMax-.02,lengthMax,min.y,max.y,depthMin,depthMax));
+  parts.push(at(lengthMin,lengthMax,max.y-.04,max.y,depthMin,depthMax));
+  parts.push(at(lengthMin,lengthMax,min.y,min.y+.06,depthMin,depthMax));
+  group.add(merged(parts,carcassMaterial,`cabinet-${cabinet.format}-carcass`));
 
-  // Base cupboard: a closed front with a recessed pull.
-  if (cabinet.cupboard > 0) {
-    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax : depthMin;
-    const pull = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax - 0.02 : depthMin + 0.02;
-    group.add(
-      merged(
-        [
-          at(lengthMin + 0.02, lengthMax - 0.02, 0.06, cabinet.cupboard, front - 0.02, front),
-          at(lengthMin + 0.3, lengthMax - 0.3, cabinet.cupboard - 0.09, cabinet.cupboard - 0.07, pull - 0.01, pull + 0.01),
-        ],
-        counterMaterial,
-        `cabinet-${cabinet.format}-cupboard`,
-      ),
-    );
+  if (cabinet.cupboard > .06) {
+    const top=min.y+cabinet.cupboard;
+    const panels=[at(lengthMin+.02,lengthMax-.02,min.y+.06,top,...depthInterval(0,.02))];
+    if (cabinet.length>.60 && cabinet.cupboard>.15) panels.push(at(lengthMin+.3,lengthMax-.3,top-.09,top-.07,...depthInterval(.01,.03)));
+    group.add(merged(panels,counterMaterial,`cabinet-${cabinet.format}-cupboard`));
   }
 
   // Shelves: one board at every level boundary, from the cupboard up.
   const shelves: Interval[] = [];
-  const base = cabinet.cupboard;
+  const base = min.y+cabinet.cupboard;
   for (let level = 1; level <= cabinet.shelves; level += 1) {
     const y = Math.min(max.y - 0.05, base + cabinet.shelfPitch * level);
     shelves.push(at(lengthMin + 0.02, lengthMax - 0.02, y - 0.009, y + 0.009, depthMin + 0.02, depthMax - 0.02));
@@ -326,7 +320,6 @@ function buildCabinet(
     const panels: Interval[] = [];
     const rims: Interval[] = [];
     const format = formatOf(cabinet.format);
-    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax : depthMin;
     for (let row = 0; row < cabinet.rows; row += 1) {
       const column = row % cabinet.columns;
       const shelf = Math.floor(row / cabinet.columns);
@@ -338,11 +331,11 @@ function buildCabinet(
       const from = centreLength - half;
       const to = centreLength + half;
       // Back, two sides, and the front lip: one box each, merged per shelf.
-      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, front - 0.14, front - 0.137));
-      panels.push(at(from, from + 0.003, y - format.widthM / 2, y + format.widthM / 2, front - 0.14, front - 0.003));
-      panels.push(at(to - 0.003, to, y - format.widthM / 2, y + format.widthM / 2, front - 0.14, front - 0.003));
-      panels.push(at(from, to, y - format.widthM / 2, lip, front - 0.006, front - 0.003));
-      rims.push(at(from, to, lip, lip + 0.0025, front - 0.0075, front - 0.003));
+      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.137,.14)));
+      panels.push(at(from, from + 0.003, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,.14)));
+      panels.push(at(to - 0.003, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,.14)));
+      panels.push(at(from, to, y - format.widthM / 2, lip, ...depthInterval(.003,.006)));
+      rims.push(at(from, to, lip, lip + 0.0025, ...depthInterval(.003,.0075)));
     }
     const acrylic = new THREE.MeshToonMaterial({
       color: '#E8F2F4',
@@ -370,13 +363,13 @@ function buildCabinet(
   if (!active) {
     const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax + 0.001 : depthMin - 0.001;
     const blind = new THREE.Mesh(
-      new THREE.PlaneGeometry(lengthMax - lengthMin - 0.06, max.y - 0.1),
+      new THREE.PlaneGeometry(lengthMax - lengthMin - 0.06, max.y - min.y - 0.1),
       blindMaterial,
     );
     blind.name = `cabinet-${cabinet.format}-blind`;
     blind.position.set(
       alongX ? front : (lengthMin + lengthMax) / 2,
-      0.05 + (max.y - 0.1) / 2,
+      min.y + 0.05 + (max.y - min.y - 0.1) / 2,
       alongX ? (lengthMin + lengthMax) / 2 : front,
     );
     blind.rotation.y = cabinet.facing === '+x' ? Math.PI / 2 : cabinet.facing === '-x' ? -Math.PI / 2 : cabinet.facing === '+z' ? 0 : Math.PI;
@@ -398,81 +391,47 @@ function buildProps(
   const surfaces = new Map<string, THREE.Box3>();
   const colliders: Collider[] = [];
 
-  const tables = [
-    { id: 'table-1', x: [0.6, 2.4], z: [1.1, 1.9] },
-    { id: 'table-2', x: [0.6, 2.4], z: [-2.2, -1.4] },
-  ] as const;
-
-  for (const table of tables) {
-    const top = 0.78;
-    group.add(
-      merged(
-        [
-          { min: { x: table.x[0], y: top - 0.04, z: table.z[0] }, max: { x: table.x[1], y: top, z: table.z[1] } },
-          { min: { x: table.x[0] + 0.06, y: 0, z: table.z[0] + 0.06 }, max: { x: table.x[0] + 0.12, y: top - 0.04, z: table.z[0] + 0.12 } },
-          { min: { x: table.x[1] - 0.12, y: 0, z: table.z[0] + 0.06 }, max: { x: table.x[1] - 0.06, y: top - 0.04, z: table.z[0] + 0.12 } },
-          { min: { x: table.x[0] + 0.06, y: 0, z: table.z[1] - 0.12 }, max: { x: table.x[0] + 0.12, y: top - 0.04, z: table.z[1] - 0.06 } },
-          { min: { x: table.x[1] - 0.12, y: 0, z: table.z[1] - 0.12 }, max: { x: table.x[1] - 0.06, y: top - 0.04, z: table.z[1] - 0.06 } },
-        ],
-        tableMaterial,
-        table.id,
-      ),
-    );
-    surfaces.set(table.id, new THREE.Box3(new THREE.Vector3(table.x[0], 0, table.z[0]), new THREE.Vector3(table.x[1], top, table.z[1])));
-    colliders.push({ name: table.id, min: { x: table.x[0], z: table.z[0] }, max: { x: table.x[1], z: table.z[1] }, top, landable: true });
-  }
-
-  // The bench, against the back wall east of the micro cabinet.
-  group.add(
-    merged(
-      [
-        { min: { x: 0.2, y: 0.83, z: -5.5 }, max: { x: 2.0, y: 0.87, z: -5.0 } },
-        { min: { x: 0.26, y: 0, z: -5.46 }, max: { x: 0.32, y: 0.83, z: -5.04 } },
-        { min: { x: 1.88, y: 0, z: -5.46 }, max: { x: 1.94, y: 0.83, z: -5.04 } },
-      ],
-      benchMaterial,
-      'shop-bench',
-    ),
-  );
-  surfaces.set('shop-bench', new THREE.Box3(new THREE.Vector3(0.2, 0, -5.5), new THREE.Vector3(2.0, 0.87, -5.0)));
-  colliders.push({ name: 'shop-bench', min: { x: 0.2, z: -5.5 }, max: { x: 2.0, z: -5.0 }, top: 0.87, landable: true });
-
-  // Two step stools.
-  for (const [index, spot] of [{ x: -3.3, z: 4.0 }, { x: 2.9, z: -0.4 }].entries()) {
-    group.add(
-      merged(
-        [
-          { min: { x: spot.x - 0.22, y: 0.4, z: spot.z - 0.18 }, max: { x: spot.x + 0.22, y: 0.44, z: spot.z + 0.18 } },
-          { min: { x: spot.x - 0.2, y: 0, z: spot.z - 0.16 }, max: { x: spot.x + 0.2, y: 0.4, z: spot.z + 0.16 } },
-        ],
-        benchMaterial,
-        `shop-stool-${index}`,
-      ),
-    );
-    colliders.push({ name: `shop-stool-${index}`, min: { x: spot.x - 0.22, z: spot.z - 0.18 }, max: { x: spot.x + 0.22, z: spot.z + 0.18 } });
-  }
-
-  // Three plants: a pot and a rough canopy, one merged mesh each.
-  for (const [index, spot] of [{ x: -3.9, z: 4.6 }, { x: 3.9, z: -4.8 }, { x: -0.2, z: -4.55 }].entries()) {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.34, 12), plantMaterial);
-    pot.name = `shop-plant-pot-${index}`;
-    pot.position.set(spot.x, 0.17, spot.z);
-    pot.castShadow = true;
-    // The canopy sits on the pot's rim with no gap, on a short stem, and reads
-    // as a bush rather than a lump floating over a bucket.
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.22, 8), plantMaterial);
-    stem.name = `shop-plant-stem-${index}`;
-    stem.position.set(spot.x, 0.42, spot.z);
-    const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 1), plantMaterial);
-    canopy.name = `shop-plant-canopy-${index}`;
-    canopy.position.set(spot.x, 0.62, spot.z);
-    canopy.castShadow = true;
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), plantMaterial);
-    leaf.name = `shop-plant-leaf-${index}`;
-    leaf.position.set(spot.x + 0.12, 0.5, spot.z + 0.06);
-    leaf.scale.set(1.5, 0.5, 1.0);
-    group.add(pot, stem, canopy, leaf);
-    colliders.push({ name: `shop-plant-${index}`, min: { x: spot.x - 0.25, z: spot.z - 0.25 }, max: { x: spot.x + 0.25, z: spot.z + 0.25 } });
+  for (const prop of SHOP_LAYOUT.props) {
+    if (prop.planned || prop.kind === 'poster') continue;
+    const [w, h, d] = prop.size;
+    const [x, y, z] = prop.position;
+    const model = new THREE.Group();
+    model.name = prop.id;
+    const part = (w: number, h: number, d: number, x: number, y: number, z: number): Interval => ({
+      min: { x: x - w / 2, y: y - h / 2, z: z - d / 2 }, max: { x: x + w / 2, y: y + h / 2, z: z + d / 2 },
+    });
+    if (prop.kind === 'table' || prop.kind === 'bench') {
+      const parts = [part(w, .04, d, 0, h - .02, 0)];
+      for (const side of [-1, 1]) {
+        const xx = side * (w / 2 - .09);
+        if (prop.kind === 'bench') parts.push(part(.06, h - .04, d - .08, xx, (h - .04) / 2, 0));
+        else for (const end of [-1, 1]) parts.push(part(.06, h - .04, .06, xx, (h - .04) / 2, end * (d / 2 - .09)));
+      }
+      model.add(merged(parts, prop.kind === 'table' ? tableMaterial : benchMaterial, `${prop.id}-body`));
+    } else if (prop.kind === 'stool') {
+      model.add(merged([part(w,.04,d,0,h-.02,0),part(w-.04,h-.04,d-.04,0,(h-.04)/2,0)],benchMaterial,`${prop.id}-body`));
+    } else if (prop.kind === 'plant') {
+      for (const [geometry, px, py, pz] of [
+        [new THREE.CylinderGeometry(.18,.14,.34,12),0,.17,0], [new THREE.CylinderGeometry(.02,.025,.22,8),0,.42,0],
+        [new THREE.IcosahedronGeometry(.27,1),0,.62,0], [new THREE.SphereGeometry(.16,10,8),.12,.5,.06],
+      ] as const) {
+        const mesh = new THREE.Mesh(geometry, plantMaterial);
+        mesh.position.set(px,py,pz);
+        mesh.castShadow = py === .17 || py === .62;
+        if (px) mesh.scale.set(1.5,.5,1);
+        model.add(mesh);
+      }
+      model.scale.set(w / .50, h / .89, d / .50);
+    }
+    model.position.set(x,y,z);
+    model.rotation.y = THREE.MathUtils.degToRad(prop.rotation);
+    group.add(model);
+    const c = Math.abs(Math.cos(model.rotation.y)), sn = Math.abs(Math.sin(model.rotation.y));
+    const dx = (c*w + sn*d)/2, dz = (sn*w + c*d)/2;
+    const min = { x: x-dx, z: z-dz }, max = { x:x+dx, z:z+dz };
+    const landable = prop.kind === 'table' || prop.kind === 'bench';
+    colliders.push({name:prop.id,min,max,...(landable ? {top:y+h,landable:true} : {})});
+    if (landable) surfaces.set(prop.id,new THREE.Box3(new THREE.Vector3(min.x,y,min.z),new THREE.Vector3(max.x,y+h,max.z)));
   }
 
   // The two pendants and the terracotta lamp, as bodies: without them the
@@ -503,23 +462,18 @@ function buildProps(
   lampShade.castShadow = true;
   group.add(lampBase, lampStem, lampShade);
 
-  // Three framed posters, on the two walls that have room for them.
-  for (const [index, poster] of [
-    { x: -4.185, y: 2.95, z: -4.2, ry: Math.PI / 2 },
-    { x: -4.185, y: 2.95, z: 4.2, ry: Math.PI / 2 },
-    { x: -2.6, y: 1.9, z: 5.485, ry: 0 },
-  ].entries()) {
-    // A framed poster: a dark frame, a cream mount and a printed plate, so it
-    // reads as art on a wall rather than a pale rectangle with two dark dots.
-    const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 1.03), new THREE.MeshToonMaterial({ color: '#4A3220' }));
-    frame.name = `shop-poster-frame-${index}`;
-    frame.position.set(poster.x, poster.y, poster.z);
-    frame.rotation.y = poster.ry;
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.89), posterMaterial);
-    plate.name = `shop-poster-${index}`;
-    plate.position.set(poster.x + (poster.ry === 0 ? 0 : 0.004), poster.y, poster.z + (poster.ry === 0 ? 0.004 : 0));
-    plate.rotation.y = poster.ry;
-    group.add(frame, plate);
+  for (const prop of SHOP_LAYOUT.props.filter((item) => item.kind === 'poster' && !item.planned)) {
+    const [x,y,z] = prop.position;
+    const [w,h] = prop.size;
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(w,h), new THREE.MeshToonMaterial({ color: '#4A3220' }));
+    frame.name = `${prop.id}-frame`;
+    frame.position.set(x,y,z);
+    frame.rotation.y = THREE.MathUtils.degToRad(prop.rotation);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(w - .14,h - .14), posterMaterial);
+    plate.name = prop.id;
+    plate.position.set(x+(prop.rotation===0 ? 0:.004),y,z+(prop.rotation===0?.004:0));
+    plate.rotation.copy(frame.rotation);
+    group.add(frame,plate);
   }
 
   return { group, surfaces, colliders };

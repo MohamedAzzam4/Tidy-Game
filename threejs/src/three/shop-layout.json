@@ -1,0 +1,582 @@
+{
+  "version": 1,
+  "room": {
+    "width": 8.4,
+    "depth": 11,
+    "height": 3.5,
+    "windows": [
+      {
+        "centre": -2.8,
+        "width": 1.8
+      },
+      {
+        "centre": 0,
+        "width": 1.8
+      },
+      {
+        "centre": 2.8,
+        "width": 1.8
+      }
+    ],
+    "sill": 0.95,
+    "head": 2.7,
+    "clerestory": [
+      2.85,
+      3.3
+    ],
+    "door": {
+      "centre": 0,
+      "width": 1,
+      "height": 2.1
+    },
+    "clock": "wall-clock"
+  },
+  "cabinets": [
+    {
+      "format": "standard",
+      "box": {
+        "min": {
+          "x": -4.2,
+          "y": 0.0,
+          "z": -3.5
+        },
+        "max": {
+          "x": -3.65,
+          "y": 2.5,
+          "z": -0.3
+        }
+      },
+      "facing": "+x",
+      "cupboard": 0.72,
+      "kind": "cubby"
+    },
+    {
+      "format": "double_wide",
+      "box": {
+        "min": {
+          "x": -4.2,
+          "y": 0.0,
+          "z": 0.5
+        },
+        "max": {
+          "x": -3.65,
+          "y": 2.5,
+          "z": 3.6
+        }
+      },
+      "facing": "+x",
+      "cupboard": 0.72,
+      "kind": "bay"
+    },
+    {
+      "format": "transparent",
+      "box": {
+        "min": {
+          "x": -2.15,
+          "y": 0.0,
+          "z": -3.5
+        },
+        "max": {
+          "x": -1.45,
+          "y": 2.2,
+          "z": -0.6
+        }
+      },
+      "facing": "+x",
+      "cupboard": 0.45,
+      "kind": "tray"
+    },
+    {
+      "format": "slipcase",
+      "box": {
+        "min": {
+          "x": -2.15,
+          "y": 0.0,
+          "z": 0.6
+        },
+        "max": {
+          "x": -1.45,
+          "y": 1.35,
+          "z": 3.3
+        }
+      },
+      "facing": "+x",
+      "cupboard": 0.35,
+      "kind": "bin"
+    },
+    {
+      "format": "micro",
+      "box": {
+        "min": {
+          "x": -3.5,
+          "y": 0.0,
+          "z": -5.5
+        },
+        "max": {
+          "x": -1.1,
+          "y": 2.4,
+          "z": -5.05
+        }
+      },
+      "facing": "+z",
+      "cupboard": 0.72,
+      "kind": "pigeonhole"
+    }
+  ],
+  "props": [
+    {
+      "id": "table-1",
+      "kind": "table",
+      "position": [
+        1.5,
+        0,
+        1.5
+      ],
+      "size": [
+        1.8,
+        0.78,
+        0.8
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "table-2",
+      "kind": "table",
+      "position": [
+        1.5,
+        0,
+        -1.8
+      ],
+      "size": [
+        1.8,
+        0.78,
+        0.8
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-bench",
+      "kind": "bench",
+      "position": [
+        1.1,
+        0,
+        -5.25
+      ],
+      "size": [
+        1.8,
+        0.87,
+        0.5
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-stool-0",
+      "kind": "stool",
+      "position": [
+        -3.3,
+        0,
+        4
+      ],
+      "size": [
+        0.44,
+        0.44,
+        0.36
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-stool-1",
+      "kind": "stool",
+      "position": [
+        2.9,
+        0,
+        -0.4
+      ],
+      "size": [
+        0.44,
+        0.44,
+        0.36
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-plant-0",
+      "kind": "plant",
+      "position": [
+        -3.9,
+        0,
+        4.6
+      ],
+      "size": [
+        0.5,
+        0.89,
+        0.5
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-plant-1",
+      "kind": "plant",
+      "position": [
+        3.9,
+        0,
+        -4.8
+      ],
+      "size": [
+        0.5,
+        0.89,
+        0.5
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-plant-2",
+      "kind": "plant",
+      "position": [
+        -0.2,
+        0,
+        -4.55
+      ],
+      "size": [
+        0.5,
+        0.89,
+        0.5
+      ],
+      "rotation": 0
+    },
+    {
+      "id": "shop-poster-0",
+      "kind": "poster",
+      "position": [
+        -4.185,
+        2.95,
+        -4.2
+      ],
+      "size": [
+        0.78,
+        1.03,
+        0.008
+      ],
+      "rotation": 90,
+      "wall": "-x"
+    },
+    {
+      "id": "shop-poster-1",
+      "kind": "poster",
+      "position": [
+        -4.185,
+        2.95,
+        4.2
+      ],
+      "size": [
+        0.78,
+        1.03,
+        0.008
+      ],
+      "rotation": 90,
+      "wall": "-x"
+    },
+    {
+      "id": "shop-poster-2",
+      "kind": "poster",
+      "position": [
+        -2.6,
+        1.9,
+        5.485
+      ],
+      "size": [
+        0.78,
+        1.03,
+        0.008
+      ],
+      "rotation": 0,
+      "wall": "+z"
+    },
+    {
+      "id": "wall-clock",
+      "kind": "clock",
+      "position": [
+        2.6,
+        2.65,
+        -5.45
+      ],
+      "size": [
+        0.36,
+        0.36,
+        0.05
+      ],
+      "rotation": 0,
+      "wall": "-z",
+      "planned": true
+    },
+    {
+      "id": "pegboard",
+      "kind": "pegboard",
+      "position": [
+        1.1,
+        1.55,
+        -5.48
+      ],
+      "size": [
+        1.5,
+        0.65,
+        0.03
+      ],
+      "rotation": 0,
+      "wall": "-z",
+      "planned": true
+    },
+    {
+      "id": "cart",
+      "kind": "cart",
+      "position": [
+        2.95,
+        0,
+        2.55
+      ],
+      "size": [
+        0.7,
+        0.9,
+        0.7
+      ],
+      "rotation": 0,
+      "planned": true
+    },
+    {
+      "id": "tray-2",
+      "kind": "tray",
+      "position": [
+        2.95,
+        0,
+        -3.3
+      ],
+      "size": [
+        0.7,
+        0.9,
+        0.7
+      ],
+      "rotation": 0,
+      "planned": true
+    }
+  ],
+  "scatterSurfaces": [
+    {
+      "id": "table-1",
+      "position": [
+        1.5,
+        0.78,
+        1.5
+      ],
+      "size": [
+        1.6,
+        0.6
+      ],
+      "support": "table-1"
+    },
+    {
+      "id": "table-2",
+      "position": [
+        1.5,
+        0.78,
+        -1.8
+      ],
+      "size": [
+        1.6,
+        0.6
+      ],
+      "support": "table-2"
+    },
+    {
+      "id": "floor-centre",
+      "position": [
+        0.35,
+        0,
+        2.6
+      ],
+      "size": [
+        2.9,
+        1.2
+      ],
+      "support": "floor"
+    },
+    {
+      "id": "floor-back",
+      "position": [
+        1.1,
+        0,
+        -3.775
+      ],
+      "size": [
+        2.6,
+        0.85
+      ],
+      "support": "floor"
+    },
+    {
+      "id": "floor-right",
+      "position": [
+        3.3,
+        0,
+        1.2
+      ],
+      "size": [
+        1.4,
+        1.8
+      ],
+      "support": "floor"
+    }
+  ],
+  "stations": {
+    "home": {
+      "position": [
+        0.8,
+        1.62,
+        4.3
+      ],
+      "lookAt": [
+        -1.6,
+        1.4,
+        -2
+      ],
+      "fov": 60
+    },
+    "desk": {
+      "position": [
+        1.5,
+        1.62,
+        2.2
+      ],
+      "lookAt": [
+        1.5,
+        0.78,
+        1.5
+      ],
+      "fov": 60
+    },
+    "shelves": {
+      "position": [
+        -1.0,
+        1.55,
+        0.6
+      ],
+      "lookAt": [
+        -4.0,
+        1.45,
+        0.6
+      ],
+      "fov": 70
+    },
+    "bench": {
+      "position": [
+        1.1,
+        1.45,
+        -3.6
+      ],
+      "lookAt": [
+        1.1,
+        0.95,
+        -5.2
+      ],
+      "fov": 62
+    }
+  },
+  "repairView": {
+    "position": [
+      1.1,
+      1.55,
+      -4.1
+    ],
+    "lookAt": [
+      1.1,
+      0.87,
+      -5.25
+    ],
+    "fov": 60
+  },
+  "cameras": [
+    {
+      "name": "01_entry",
+      "position": [
+        0.8,
+        1.62,
+        4.3
+      ],
+      "lookAt": [
+        -1.6,
+        1.4,
+        -2.0
+      ],
+      "fov": 62
+    },
+    {
+      "name": "02_bank",
+      "position": [
+        -1.0,
+        1.55,
+        0.6
+      ],
+      "lookAt": [
+        -4.0,
+        1.45,
+        0.6
+      ],
+      "fov": 70
+    },
+    {
+      "name": "03_islands",
+      "position": [
+        1.6,
+        1.55,
+        2.2
+      ],
+      "lookAt": [
+        -1.8,
+        1.3,
+        -0.2
+      ],
+      "fov": 68
+    },
+    {
+      "name": "04_trays",
+      "position": [
+        -0.65,
+        1.4,
+        -1.2
+      ],
+      "lookAt": [
+        -1.55,
+        1.2,
+        -1.2
+      ],
+      "fov": 46
+    },
+    {
+      "name": "05_bench",
+      "position": [
+        1.1,
+        1.45,
+        -3.6
+      ],
+      "lookAt": [
+        1.1,
+        0.95,
+        -5.2
+      ],
+      "fov": 62
+    },
+    {
+      "name": "06_overview",
+      "position": [
+        3.6,
+        2.9,
+        4.6
+      ],
+      "lookAt": [
+        -2.2,
+        1.1,
+        -1.6
+      ],
+      "fov": 74
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { SHOP_LAYOUT } from './shop-layout';
 /**
  * Step 2, phase 1: the five cabinets as data.
  *
@@ -33,7 +34,7 @@ export const SHELF_CLEARANCE = 0.075;
 export const TAPE_RECESS = 0.02;
 
 /** The shop, 8.40 x 11.00 x 3.50 m. Phase 1 builds it beside the old room. */
-export const SHOP_ROOM = { halfX: 4.2, halfZ: 5.5, height: 3.5 } as const;
+export const SHOP_ROOM = { halfX: SHOP_LAYOUT.room.width / 2, halfZ: SHOP_LAYOUT.room.depth / 2, height: SHOP_LAYOUT.room.height };
 
 /** `?shop=1` boots the shop beside the old room; nothing is deleted in phase 1. */
 export const SHOP_ENABLED: boolean =
@@ -69,47 +70,11 @@ export interface Cabinet extends CabinetSpec {
   slotsPerRow: number;
 }
 
-export const CABINET_SPECS: readonly CabinetSpec[] = [
-  {
-    format: 'standard',
-    box: { min: { x: -4.2, y: 0, z: -3.5 }, max: { x: -3.65, y: 2.5, z: -0.3 } },
-    facing: '+x',
-    cupboard: 0.72,
-    kind: 'cubby',
-  },
-  {
-    format: 'double_wide',
-    box: { min: { x: -4.2, y: 0, z: 0.5 }, max: { x: -3.65, y: 2.5, z: 3.6 } },
-    facing: '+x',
-    cupboard: 0.72,
-    kind: 'bay',
-  },
-  {
-    format: 'transparent',
-    box: { min: { x: -2.15, y: 0, z: -3.5 }, max: { x: -1.45, y: 2.2, z: -0.6 } },
-    facing: '+x',
-    cupboard: 0.45,
-    kind: 'tray',
-  },
-  {
-    format: 'slipcase',
-    box: { min: { x: -2.15, y: 0, z: 0.6 }, max: { x: -1.45, y: 1.35, z: 3.3 } },
-    facing: '+x',
-    cupboard: 0.35,
-    kind: 'bin',
-  },
-  {
-    format: 'micro',
-    box: { min: { x: -3.5, y: 0, z: -5.5 }, max: { x: -1.1, y: 2.4, z: -5.05 } },
-    facing: '+z',
-    cupboard: 0.72,
-    kind: 'pigeonhole',
-  },
-];
+export const CABINET_SPECS: readonly CabinetSpec[] = SHOP_LAYOUT.cabinets;
 
 const DIVISORS = [32, 16, 8, 4, 2, 1] as const;
 
-function derive(spec: CabinetSpec): Cabinet {
+export function deriveCabinet(spec: CabinetSpec): Cabinet {
   const format = formatOf(spec.format);
   const usableHeight = spec.box.max.y - spec.box.min.y - spec.cupboard;
   const shelfPitchMin = format.widthM + SHELF_CLEARANCE;
@@ -145,7 +110,7 @@ function derive(spec: CabinetSpec): Cabinet {
 }
 
 /** The five cabinets, derived. Every one holds 32 rows and 256 slots. */
-export const CABINETS: readonly Cabinet[] = CABINET_SPECS.map(derive);
+export const CABINETS: readonly Cabinet[] = CABINET_SPECS.map(deriveCabinet);
 
 const BY_FORMAT = new Map<FormatId, Cabinet>(CABINETS.map((cabinet) => [cabinet.format, cabinet]));
 
