@@ -1061,3 +1061,49 @@ complete, and becomes complete when that tape is repaired.
    the room centre by one tape width) is free of other geometry.
 5. **Framing**: each station preset frames its declared target region; the
    occlusion rule is stated per preset in test-plan.md (not "all tapes visible").
+
+
+---
+
+## FR-F: the five cassette formats (Step 1, approved 2026-12-12)
+
+Source: the user's Architectural & Visual Upgrade Specification (WhatsApp,
+2026-12-12), and his answers to the six decisions the Step 1 plan raised.
+
+- **FR-F1** The game has five cassette formats: standard, double-wide album,
+  microcassette, transparent and cardboard slipcase. Every format is a
+  multiplier on the base unit (`TAPE_W`, `TAPE_D`, `TAPE_H`), applied to the
+  player's current tape size.
+- **FR-F2** The double-wide album is `1.05 W x 1.08 H x 2.0 D`, where D is
+  **thickness**. The user chose 2.0 over the specification's 2.2 so the case
+  reads as a double album without going bulky on the shelf.
+- **FR-F3** Each format's slot pitch is its own thickness plus the board's
+  approved gap, so a row packs tightly whatever the format.
+- **FR-F4** The board holds one row per colour-symbol group per active format:
+  32 rows, 256 slots a cabinet. Two cabinets active is 512 tapes; all five is
+  1280. Slots are laid out first and one tape is created per slot, so
+  `tapes == slots` is structural, not asserted.
+- **FR-F5** Every tape carries two printed cards: a face card with the colour
+  band, the symbol and the 2-digit group number, and a spine card with the
+  colour band and the symbol only. Printed ink is `#2C1B15` on cream
+  `#f6ecd8`, passed through the ink pass untouched.
+- **FR-F6** Symbol order stays star, heart, moon, bolt, so the 32 approved
+  shelf tags keep their numbering.
+- **FR-F7** The eight shell colours are revised to red `#d94e41`, orange
+  `#ee8636`, yellow `#f4c542`, green `#6ea85c`, teal `#4fa39b`, blue `#4c82b8`,
+  purple `#8e67a8`, pink `#df6c98`. The ink stays `#2C1B15`. The look gate is
+  re-opened and T-PALETTE re-measured.
+- **FR-F8** The four opaque formats carry no outline, per the user's 3 Dec
+  decision. The transparent shell carries a permanent ink hull, because tapes
+  are masked out of the screen-space ink pass. Its shadow comes from the
+  opaque internals.
+- **FR-F9** A microcassette must not tunnel: the physics collider is never
+  thinner than 12 mm and the crowded step keeps three CCD substeps while a
+  thinner format is on the board.
+- **FR-F10** Format distinctness is proven by silhouette IoU for the
+  double-wide and the microcassette (<= 0.85 at one common scale, seen from the
+  spine), and by face contrast for the standard/transparent/slipcase cluster,
+  which shares a footprint by design. A five-format review sheet is rendered on
+  the real game page at `?factory=1`.
+- **FR-F11** Old save files are rejected when the board version changes; the
+  user accepted the reset on 2026-12-12.

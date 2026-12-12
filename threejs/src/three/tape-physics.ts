@@ -10,6 +10,17 @@ const SUPPORT_IMPULSE = 0.012;
 const IMPACT_THRESHOLD = SUPPORT_IMPULSE;
 const MIN_STRIKE_SPEED = 0.1;
 
+/**
+ * The thinnest collider the solver can resolve at a crowded step.
+ *
+ * At the crowded timestep (1/60 s) a tape moving 1 m/s travels 16.7 mm per
+ * step, so a microcassette at the 75% tape size (8.5 mm thick) can pass through
+ * a table top in one step if CCD is downgraded. Two guards, both cheap: the
+ * collider is never thinner than this, and CCD keeps its substeps whenever a
+ * body on the board is thinner than it.
+ */
+const MIN_COLLIDER_THICKNESS = 0.012;
+
 type ImpactSound = 'tape-clack' | 'tape-impact';
 type BodyEntry = {
   body: RAPIER.RigidBody;
@@ -46,6 +57,10 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     }
   };
   addBoxes(boxes);
+
+  /** The thinnest format on the board, which decides the CCD substep count. */
+  let minThickness = dimensions.z;
+  const ccdSubsteps = (): number => (minThickness < MIN_COLLIDER_THICKNESS ? 3 : 1);
 
   const bodies = new Map<number, BodyEntry>();
   const byCollider = new Map<RAPIER.ColliderHandle, BodyEntry>();
@@ -105,7 +120,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
   };
 
   const put = (id: number, matrix: Matrix4, fixed = false, asleep = false,
-    launch?: { velocity: RAPIER.Vector; spin: RAPIER.Vector }): void => {
+    launch?: { velocity: RAPIER.Vector; spin: RAPIER.Vector }, dims?: RAPIER.Vector): void => {
     take(id);
     matrix.decompose(position, rotation, scale);
     const descriptor = fixed
@@ -118,8 +133,11 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
     descriptor.setTranslation(position.x, position.y, position.z).setRotation(rotation);
     if (launch) descriptor.setLinvel(launch.velocity.x, launch.velocity.y, launch.velocity.z).setAngvel(launch.spin);
     const body = world.createRigidBody(descriptor);
+    // A format may be thinner than the floor: the collider keeps the floor so
+    // the solver has something to resolve, and the mesh keeps its real size.
+    const size = dims ?? dimensions;
     const shape = RAPIER.ColliderDesc.cuboid(
-      dimensions.x / 2, dimensions.y / 2, dimensions.z / 2,
+      size.x / 2, size.y / 2, Math.max(size.z, MIN_COLLIDER_THICKNESS) / 2,
     ).setDensity(950).setFriction(0.76).setRestitution(0);
     if (!fixed) {
       shape.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS | RAPIER.ActiveEvents.COLLISION_EVENTS)
@@ -216,6 +234,14 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
   return {
     addBoxes,
     put,
+    /** Declare the thinnest format in play, which decides the CCD substeps. */
+    setMinThickness(thickness: number): void {
+      minThickness = thickness;
+    },
+    /** What the world is doing, for the microcassette guard and the reviewer. */
+    stats(): { minThickness: number; ccdSubsteps: number; bodies: number } {
+      return { minThickness, ccdSubsteps: ccdSubsteps(), bodies: bodies.size };
+    },
     take,
     moving(id: number): boolean {
       const entry = bodies.get(id);
@@ -233,7 +259,7 @@ export async function createTapePhysics(boxes: readonly Box[], dimensions: RAPIE
       if (crowdedStep !== crowded) {
         world.timestep = step;
         world.integrationParameters.numSolverIterations = crowded ? 4 : 8;
-        world.integrationParameters.maxCcdSubsteps = crowded ? 1 : 3;
+        world.integrationParameters.maxCcdSubsteps = crowded ? ccdSubsteps() : 3;
         crowdedStep = crowded;
       }
       const frameBudgetMs = crowded ? step * 1_000 : 50;

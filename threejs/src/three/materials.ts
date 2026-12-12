@@ -1,13 +1,28 @@
 import * as THREE from 'three';
 
-/** Approved palette (`style.gd:10-16`), in source order. */
+/**
+ * The eight tape colours, revised 2026-12-12.
+ *
+ * The user's five-format specification replaced the approved Godot palette with
+ * these eight, and he confirmed the swap on 2026-12-12: "adopt the eight new
+ * colours officially, reopen the look gate and re-measure T-PALETTE". The
+ * reason is separation: the approved eight carried no orange, no pink, and two
+ * near-pairs (gold/ochre, plum/mauve), which five formats x 32 groups cannot
+ * afford. The ink does not move: `#2C1B15` stays, on his instruction.
+ *
+ * Order is the reference chart's order: red, orange, yellow, green, teal, blue,
+ * purple, pink.
+ */
 export const SHELL = [
-  '#b25449', '#c08374', '#e0a93f', '#c08a3e', '#8fa173', '#4f8a86',
-  '#5b7fa6', '#6f7f96', '#7d4f68', '#9c7b8a', '#e8d6b4', '#4a4038',
+  '#d94e41', '#ee8636', '#f4c542', '#6ea85c',
+  '#4fa39b', '#4c82b8', '#8e67a8', '#df6c98',
 ] as const;
 
-/** Gameplay colours (`game_data.gd:13`), as indexes into SHELL. */
-export const GAME_COLORS = [0, 2, 3, 4, 5, 6, 8, 9] as const;
+/** Gameplay colours, as indexes into SHELL. All eight are in play. */
+export const GAME_COLORS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
+/** The cardboard of a slipcase: the one format whose body is not the tape colour. */
+export const KRAFT = '#d9c39a';
 
 export const INK = {
   /** The visible line: depth-pass ink, `ink_depth.gdshader:10`. */
@@ -51,6 +66,12 @@ const GRADIENT = (() => {
 
 export interface ToonOptions {
   color: THREE.ColorRepresentation;
+  /**
+   * Multiply by the geometry's vertex colours. The five-format factory shades
+   * its parts with vertex colour (a darker shade of the tape's own colour, and
+   * the cream of a hub), so every shell material turns this on.
+   */
+  vertexColors?: boolean;
 }
 
 /**
@@ -66,7 +87,11 @@ export interface ToonOptions {
  * and leaves alpha-1 printed art (row tags) in display space.
  */
 export function toonMaterial(options: ToonOptions): THREE.MeshToonMaterial {
-  const material = new THREE.MeshToonMaterial({ color: options.color, gradientMap: GRADIENT });
+  const material = new THREE.MeshToonMaterial({
+    color: options.color,
+    gradientMap: GRADIENT,
+    vertexColors: options.vertexColors ?? false,
+  });
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
@@ -77,7 +102,7 @@ export function toonMaterial(options: ToonOptions): THREE.MeshToonMaterial {
 }
 
 /** Cream label with an ink symbol, drawn procedurally at 64x40 per cell. */
-const SYMBOLS: Record<number, (ctx: CanvasRenderingContext2D, s: number) => void> = {
+export const SYMBOLS: Record<number, (ctx: CanvasRenderingContext2D, s: number) => void> = {
   0: (ctx, s) => { // star
     ctx.beginPath();
     for (let i = 0; i < 10; i += 1) {
@@ -234,4 +259,78 @@ export function labelMaterial(atlas: THREE.Texture, preservePrint = false): THRE
     `,
     uniforms: { uAtlas: { value: atlas } },
   });
+}
+
+/**
+ * A display-space colour: the value that must reach the screen, never
+ * converted into the linear working space.
+ */
+function displayColour(hex: string): THREE.Color {
+  const value = parseInt(hex.replace('#', ''), 16);
+  return new THREE.Color().setRGB(
+    ((value >> 16) & 255) / 255,
+    ((value >> 8) & 255) / 255,
+    (value & 255) / 255,
+    THREE.NoColorSpace,
+  );
+}
+
+/**
+ * Printed-art material: a flat display-space colour written with alpha 0.625 so
+ * the ink pass passes it through untouched (`ink.ts:147-150`). This is how a
+ * line can land at exactly `#2C1B15` without the screen-space pass drawing it,
+ * which is what the transparent tape's silhouette edge needs: tapes are masked
+ * out of that pass, so their edge has to be geometry.
+ */
+export function printedArtMaterial(hex: string, side: THREE.Side = THREE.FrontSide): THREE.ShaderMaterial {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: displayColour(hex) } },
+    vertexShader: /* glsl */ `
+      void main() {
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      void main() {
+        gl_FragColor = vec4(uColor, 0.625);
+      }
+    `,
+    side,
+    depthWrite: false,
+  });
+  material.name = `printed-${hex}`;
+  return material;
+}
+
+/**
+ * The translucent shell.
+ *
+ * This is NOT `toonMaterial()`: that material injects `gl_FragColor.a = 0.0` so
+ * the ink pass can tell a lit surface from printed art, and a blended material
+ * with a zero alpha multiplies its colour away and renders nothing. Measured
+ * the hard way on 2026-12-12; see LESSONS_LEARNED.
+ */
+export function translucentShellMaterial(): THREE.MeshToonMaterial {
+  const material = new THREE.MeshToonMaterial({
+    color: '#ffffff',
+    gradientMap: GRADIENT,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+    side: THREE.FrontSide,
+  });
+  material.name = 'shell-translucent';
+  return material;
+}
+
+/**
+ * The colour a format's body is tinted with. Four formats are the tape's own
+ * colour; a slipcase is kraft board and carries the colour in its printed
+ * stripes, so its shell is the board, not the tape.
+ */
+export function tapeShellColor(format: string, group: number): THREE.Color {
+  if (format === 'slipcase') return new THREE.Color(KRAFT);
+  return shellColor(group);
 }

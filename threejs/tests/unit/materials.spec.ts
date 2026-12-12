@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { ATLAS_COLS, ATLAS_ROWS, GAME_COLORS, INK, SHELL, labelCellOffset } from '../../src/three/materials';
+import * as THREE from 'three';
+import {
+  ATLAS_COLS,
+  ATLAS_ROWS,
+  GAME_COLORS,
+  INK,
+  KRAFT,
+  SHELL,
+  labelCellOffset,
+  printedArtMaterial,
+  shellColor,
+  tapeShellColor,
+  toonMaterial,
+  translucentShellMaterial,
+} from '../../src/three/materials';
 
 /**
  * T-INK and T-PALETTE at the constant level. The rendered-pixel versions of
@@ -75,12 +89,15 @@ describe('T-INK constants', () => {
     expect(INK.label).toBe('#f6ecd8');
   });
 
-  it('keeps the approved palette in source order', () => {
+  it('carries the eight colours the user approved on 2026-12-12, in chart order', () => {
+    // The five-format specification replaced the approved Godot palette with
+    // these eight and the user confirmed the swap: red, orange, yellow, green,
+    // teal, blue, purple, pink. The ink did not move.
     expect(SHELL).toEqual([
-      '#b25449', '#c08374', '#e0a93f', '#c08a3e', '#8fa173', '#4f8a86',
-      '#5b7fa6', '#6f7f96', '#7d4f68', '#9c7b8a', '#e8d6b4', '#4a4038',
+      '#d94e41', '#ee8636', '#f4c542', '#6ea85c',
+      '#4fa39b', '#4c82b8', '#8e67a8', '#df6c98',
     ]);
-    expect([...GAME_COLORS]).toEqual([0, 2, 3, 4, 5, 6, 8, 9]);
+    expect([...GAME_COLORS]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 });
 
@@ -94,6 +111,36 @@ describe('T-PALETTE authored separation', () => {
       }
     }
     expect(worst.delta).toBeGreaterThanOrEqual(8);
+  });
+
+  it('gives a slipcase its kraft board and the other four the tape colour', () => {
+    const kraft = tapeShellColor('slipcase', 4);
+    expect(`#${kraft.getHexString()}`).toBe(KRAFT);
+    for (const id of ['standard', 'double_wide', 'micro', 'transparent']) {
+      expect(`#${tapeShellColor(id, 4).getHexString()}`).toBe(`#${shellColor(4).getHexString()}`);
+    }
+  });
+});
+
+describe('T-INK materials', () => {
+  it('draws printed art in display space, at the exact ink, marked 0.625', () => {
+    const material = printedArtMaterial(INK.line);
+    expect(material.uniforms.uColor.value.getHexString(THREE.NoColorSpace)).toBe('2c1b15');
+    expect(material.depthWrite).toBe(false);
+    material.dispose();
+  });
+
+  it('keeps the translucent shell visible: it must not zero the blend alpha', () => {
+    // toonMaterial() injects gl_FragColor.a = 0.0, which makes a blended shell
+    // invisible. The translucent material is a separate constructor for that
+    // reason, and this test is the guard.
+    const opaque = toonMaterial({ color: '#ffffff', vertexColors: true });
+    expect(typeof opaque.onBeforeCompile).toBe('function');
+    const translucent = translucentShellMaterial();
+    expect(translucent.transparent).toBe(true);
+    expect(translucent.opacity).toBeCloseTo(0.48, 6);
+    expect(translucent.depthWrite).toBe(false);
+    expect(translucent.onBeforeCompile).toBe(THREE.Material.prototype.onBeforeCompile);
   });
 });
 

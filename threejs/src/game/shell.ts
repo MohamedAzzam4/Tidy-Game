@@ -298,7 +298,7 @@ export function bootGame(options: ShellOptions): Shell {
 
   if (options.save) applySavedRun(options.save);
 
-  const pools = new CassettePools({ capacity: board.totalTapes, atlas: matchAtlas });
+  const pools = new CassettePools({ capacity: board.totalTapes, decals: true });
   const tapes = pools.shell;
   const launchRandom = new Rng(seed).fork('opening-drop');
   const openingQueue = playerControls && !options.save
@@ -997,10 +997,10 @@ export function bootGame(options: ShellOptions): Shell {
       // The outline rides the body it outlines, so it cannot drift off its tape.
       const level = flashLevel(elapsed, order, ripple.flash);
       if (level <= 0) {
-        pools.writeOutline(pools.instanceOf(id), null);
+        pools.writeOutline(id, null);
       } else {
         outlineColor.copy(OUTLINE_WARM).lerp(OUTLINE_INK, level);
-        pools.writeOutline(pools.instanceOf(id), matrix, outlineColor);
+        pools.writeOutline(id, matrix, outlineColor);
       }
     }
     // A combo runs until both the lift and the flash are done; the flash is the
@@ -1014,7 +1014,7 @@ export function bootGame(options: ShellOptions): Shell {
       ripple = null;
       for (const id of done) {
         syncInstance(id);
-        if (flashed) pools.writeOutline(pools.instanceOf(id), null);
+        if (flashed) pools.writeOutline(id, null);
       }
     }
   };

@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { CassettePools, LABEL_H, LABEL_W, poseFor, tapeGeometry, type TapePose } from '../../src/three/cassettes';
+import { CassettePools, poseFor, tapeGeometry, type TapePose } from '../../src/three/cassettes';
 import { TAPE_D, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { TAPES_TOTAL } from '../../src/game/constants';
+import { FORMATS, FORMAT_IDS, formatOf, type FormatId } from '../../src/three/formats';
+import { TAPE_TRIANGLE_BUDGET } from '../../src/three/tape-art';
 
 /**
  * T-INST (test-plan.md): the pools are the only way a tape reaches the screen,
  * so their invariants are gated on numbers a renderer is not needed to check.
  *
- *  - pool counts match plan §5 (shell 1, label 1, defects 3, held 1 mesh)
- *  - 512 ids map 1:1 to instances
+ *  - pool counts match plan §5 as revised for the five formats
+ *  - every tape id maps 1:1 to an (format, instance) pair
  *  - a state change rewrites attributes and changes no draw call
- *  - the body geometry is the OQ-1 tape size within 1 mm
+ *  - each format's shell is its descriptor within a fraction of a millimetre
+ *  - a single-format pool set is the shape the live game boots with
  */
 const box = (geometry: THREE.BufferGeometry) => {
   geometry.computeBoundingBox();
@@ -20,20 +23,72 @@ const box = (geometry: THREE.BufferGeometry) => {
   return size;
 };
 
+const fiveFormats = (): { formats: typeof FORMATS; tapeFormats: FormatId[] } => ({
+  formats: FORMATS,
+  // 3 tapes per format, 15 total: enough to prove the mapping, small enough to read.
+  tapeFormats: FORMATS.flatMap((format) => [format.id, format.id, format.id]),
+});
+
 describe('T-INST: cassette pools', () => {
-  it('matches the plan §5 pool counts', () => {
+  it('matches the pool counts for a single-format board', () => {
     const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    // shell + label + outline + three defect pools; the held tape is a separate Mesh.
+    // shell + decal + flash + three defect pools; the held tape is a separate Mesh.
     expect(pools.drawCalls).toBe(6);
     expect(pools.group.children.filter((child) => child instanceof THREE.InstancedMesh)).toHaveLength(6);
-    expect(pools.group.children.filter((child) => child === pools.held)).toHaveLength(1);
+    expect(pools.group.children.filter((child) => child === pools.held[0])).toHaveLength(1);
     expect(pools.defectPools).toHaveLength(3);
     expect(pools.shell.count).toBe(TAPES_TOTAL);
     expect(pools.label.count).toBe(TAPES_TOTAL);
-    expect(pools.held.visible).toBe(false);
+    expect(pools.held[0].visible).toBe(false);
+    expect(pools.hulls).toHaveLength(0);
   });
 
-  it('maps 512 ids to 512 instances one to one', () => {
+  it('gives every format its own pools, and one permanent hull for the translucent one', () => {
+    const { formats, tapeFormats } = fiveFormats();
+    const pools = new CassettePools({ capacity: tapeFormats.length, formats, tapeFormats });
+    expect(pools.shells).toHaveLength(5);
+    expect(pools.decals).toHaveLength(5);
+    expect(pools.flashes).toHaveLength(5);
+    // Only the transparent shell carries a printed ink edge; the other four are
+    // lineless, which is the user's 3 Dec decision, kept.
+    expect(pools.hulls).toHaveLength(1);
+    expect(pools.hulls[0].name).toBe('cassette-hull-transparent');
+    expect(pools.drawCalls).toBe(5 + 5 + 5 + 1 + 3);
+
+    // A single-format accessor on a five-format set is a bug, not a default.
+    expect(() => pools.shell).toThrow(/more than one format/);
+    expect(() => pools.label).toThrow(/more than one format/);
+  });
+
+  it('refuses a pool set whose tape formats are missing or unknown', () => {
+    expect(() => new CassettePools({ capacity: 4, formats: FORMATS })).toThrow(/tapeFormats/);
+    expect(
+      () => new CassettePools({ capacity: 2, formats: [formatOf('standard')], tapeFormats: ['standard', 'micro'] }),
+    ).toThrow(/not in play/);
+    expect(
+      () => new CassettePools({ capacity: 2, formats: [formatOf('standard')], tapeFormats: ['standard'] }),
+    ).toThrow(/2 tapes/);
+  });
+
+  it('maps every id to one (format, instance) pair, and back', () => {
+    const { formats, tapeFormats } = fiveFormats();
+    const pools = new CassettePools({ capacity: tapeFormats.length, formats, tapeFormats });
+    const seen = new Set<string>();
+    for (let id = 0; id < tapeFormats.length; id += 1) {
+      const instance = pools.instanceOf(id);
+      expect(instance).toBeGreaterThanOrEqual(0);
+      expect(instance).toBeLessThan(3);
+      const format = pools.formatOfTape(id);
+      expect(format.id).toBe(tapeFormats[id]);
+      expect(pools.tapeOf(instance, format.id)).toBe(id);
+      seen.add(`${format.id}:${instance}`);
+    }
+    expect(seen.size).toBe(tapeFormats.length);
+    expect(() => pools.instanceOf(tapeFormats.length)).toThrow();
+    expect(() => pools.tapeOf(3, 'standard')).toThrow();
+  });
+
+  it('maps 512 ids to 512 instances one to one on the live board', () => {
     const pools = new CassettePools({ capacity: TAPES_TOTAL });
     const instances = new Set<number>();
     for (let id = 0; id < TAPES_TOTAL; id += 1) {
@@ -75,19 +130,138 @@ describe('T-INST: cassette pools', () => {
     expect(pools.shell.count).toBe(TAPES_TOTAL);
   });
 
-  it('the body geometry is the OQ-1 tape size within 1 mm', () => {
+  it('the legacy box is still the OQ-1 tape size within 1 mm', () => {
     const size = box(tapeGeometry());
     const expected = [TAPE_W, TAPE_H, TAPE_D].sort((a, b) => a - b);
     const actual = [size.x, size.y, size.z].sort((a, b) => a - b);
-    expect(actual[0]).toBeCloseTo(expected[0], 3);
-    expect(actual[1]).toBeCloseTo(expected[1], 3);
-    expect(actual[2]).toBeCloseTo(expected[2], 3);
     for (let i = 0; i < 3; i += 1) expect(Math.abs(actual[i] - expected[i])).toBeLessThan(0.001);
     // The OQ-1 tape at the size the user's own commit set (2026-12-06, 150%):
     // 0.138 wide x 0.090 deep x 0.023625 thick.
     expect(actual[2]).toBeCloseTo(0.138, 4);
     expect(actual[1]).toBeCloseTo(0.09, 4);
     expect(actual[0]).toBeCloseTo(0.023625, 5);
+  });
+
+  it("every format's shell is its descriptor exactly, in the seated frame", () => {
+    const pools = new CassettePools({ capacity: 1, formats: FORMATS, tapeFormats: ['standard'] });
+    for (const format of FORMATS) {
+      const size = box(pools.artOf(format.id).shell);
+      // local x is depth, y is the long edge, z is thickness.
+      expect(size.x).toBeCloseTo(format.depthM, 6);
+      expect(size.y).toBeCloseTo(format.widthM, 6);
+      expect(size.z).toBeCloseTo(format.thicknessM, 6);
+    }
+  });
+
+  it('stays inside the per-format triangle budget', () => {
+    const pools = new CassettePools({ capacity: 1, formats: FORMATS, tapeFormats: ['standard'] });
+    for (const format of FORMATS) {
+      const art = pools.artOf(format.id);
+      expect(art.triangles).toBeGreaterThan(0);
+      expect(art.triangles).toBeLessThanOrEqual(TAPE_TRIANGLE_BUDGET);
+    }
+  });
+
+  it('carries a face card and two spine cards on every format', () => {
+    const pools = new CassettePools({ capacity: 1, formats: FORMATS, tapeFormats: ['standard'] });
+    for (const format of FORMATS) {
+      const art = pools.artOf(format.id);
+      const block = art.decal.getAttribute('aBlock');
+      expect(block).toBeTruthy();
+      let face = 0;
+      let spine = 0;
+      for (let i = 0; i < block.count; i += 1) {
+        if (block.getX(i) === 0) face += 1;
+        else spine += 1;
+      }
+      // One quad is two triangles is six vertices; two spine quads on ±x.
+      expect(face).toBe(6);
+      expect(spine).toBe(12);
+    }
+  });
+
+  it('the held mesh reads a tape matrix and the tape keeps its instance', () => {
+    const pools = new CassettePools({ capacity: TAPES_TOTAL });
+    pools.setTapeState(11, 'seated', { x: 3.7, y: 0.5, z: -1.2 });
+    const instance = pools.instanceOf(11);
+    const tapeMatrix = new THREE.Matrix4();
+    pools.shell.getMatrixAt(instance, tapeMatrix);
+
+    pools.setHeld(11);
+    expect(pools.held[0].visible).toBe(true);
+    expect(pools.held[0].matrix.equals(tapeMatrix)).toBe(true);
+    expect(pools.instanceOf(11)).toBe(instance);
+    expect(pools.drawCalls).toBe(6);
+
+    pools.setHeld(null);
+    expect(pools.held[0].visible).toBe(false);
+    expect(pools.instanceOf(11)).toBe(instance);
+  });
+
+  it('shows the held tape through the mesh of its own format', () => {
+    const { formats, tapeFormats } = fiveFormats();
+    const pools = new CassettePools({ capacity: tapeFormats.length, formats, tapeFormats });
+    const microId = tapeFormats.findIndex((id) => id === 'micro');
+    pools.setHeld(microId);
+    const visible = pools.held.filter((mesh) => mesh.visible);
+    expect(visible).toHaveLength(1);
+    expect(visible[0].name).toBe('cassette-held-micro');
+  });
+
+  it('defects allocate fixed pool instances and never resize a pool', () => {
+    const pools = new CassettePools({ capacity: TAPES_TOTAL });
+    const counts = pools.defectPools.map((pool) => pool.count);
+    pools.setTapeState(3, 'seated', { x: 3.7, y: 0.5, z: -1.2 });
+    pools.setDefect(3, 'rewind');
+    expect(pools.defectCount('rewind')).toBe(1);
+    expect(pools.defectCount('sticker')).toBe(0);
+    pools.setDefect(3, 'sticker');
+    expect(pools.defectCount('rewind')).toBe(0);
+    expect(pools.defectCount('sticker')).toBe(1);
+    pools.setDefect(3, null);
+    expect(pools.defectCount('sticker')).toBe(0);
+    expect(pools.defectPools.map((pool) => pool.count)).toEqual(counts);
+    expect(pools.drawCalls).toBe(6);
+  });
+
+  it('keeps a flash pool that draws nothing until a flash lights it', () => {
+    const pools = new CassettePools({ capacity: TAPES_TOTAL });
+    const flash = pools.flashes[0];
+    expect(flash.name).toBe('cassette-flash-standard');
+    expect(flash.renderOrder).toBe(1);
+    const material = flash.material as THREE.MeshBasicMaterial & { allowOverride?: boolean };
+    // BackSide, so only the shell standing proud of the body draws; the ink pass
+    // must not take it over, which is what `allowOverride` false is for.
+    expect(material.side).toBe(THREE.BackSide);
+    expect(material.depthWrite).toBe(false);
+    expect(material.toneMapped).toBe(false);
+    expect(material.allowOverride).toBe(false);
+    const size = box(flash.geometry);
+    expect(size.x).toBeCloseTo(TAPE_D + 0.004, 6);
+    expect(size.y).toBeCloseTo(TAPE_W + 0.004, 6);
+    expect(size.z).toBeCloseTo(TAPE_H + 0.0035, 6);
+
+    // Every instance at zero scale at construction: the pool costs a draw call
+    // and draws nothing until a flash writes a matrix.
+    const matrix = new THREE.Matrix4();
+    const scaleOf = (index: number): number => {
+      flash.getMatrixAt(index, matrix);
+      return new THREE.Vector3().setFromMatrixScale(matrix).length();
+    };
+    let visible = 0;
+    for (let i = 0; i < flash.count; i += 1) if (scaleOf(i) > 0) visible += 1;
+    expect(visible).toBe(0);
+
+    // Light one tape, then put it out: the matrix is the tape's own, so the
+    // outline cannot drift off the body it outlines.
+    const instance = pools.instanceOf(4);
+    const lit = poseFor('seated', { x: 1, y: 0.5, z: -2 });
+    pools.writeOutline(4, lit, new THREE.Color('#ffd9a0'));
+    flash.getMatrixAt(instance, matrix);
+    expect(matrix.equals(lit)).toBe(true);
+    expect(flash.instanceColor).not.toBeNull();
+    pools.writeOutline(4, null);
+    expect(scaleOf(instance)).toBe(0);
   });
 
   it('poseFor is pure, and each state has its own orientation', () => {
@@ -114,112 +288,8 @@ describe('T-INST: cassette pools', () => {
     expect(seatedQuat.angleTo(looseQuat)).toBeGreaterThan(1.5);
   });
 
-  it('the held mesh reads a tape matrix and the tape keeps its instance', () => {
-    const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    pools.setTapeState(11, 'seated', { x: 3.7, y: 0.5, z: -1.2 });
-    const instance = pools.instanceOf(11);
-    const tapeMatrix = new THREE.Matrix4();
-    pools.shell.getMatrixAt(instance, tapeMatrix);
-
-    pools.setHeld(11);
-    expect(pools.held.visible).toBe(true);
-    expect(pools.held.matrix.equals(tapeMatrix)).toBe(true);
-    expect(pools.instanceOf(11)).toBe(instance);
-    expect(pools.drawCalls).toBe(6);
-
-    pools.setHeld(null);
-    expect(pools.held.visible).toBe(false);
-    expect(pools.instanceOf(11)).toBe(instance);
-  });
-
-  it('defects allocate fixed pool instances and never resize a pool', () => {
-    const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    const counts = pools.defectPools.map((pool) => pool.count);
-    pools.setTapeState(3, 'seated', { x: 3.7, y: 0.5, z: -1.2 });
-    pools.setDefect(3, 'rewind');
-    expect(pools.defectCount('rewind')).toBe(1);
-    expect(pools.defectCount('sticker')).toBe(0);
-    pools.setDefect(3, 'sticker');
-    expect(pools.defectCount('rewind')).toBe(0);
-    expect(pools.defectCount('sticker')).toBe(1);
-    pools.setDefect(3, null);
-    expect(pools.defectCount('sticker')).toBe(0);
-    expect(pools.defectPools.map((pool) => pool.count)).toEqual(counts);
-    expect(pools.drawCalls).toBe(6);
-  });
-
-  it('keeps an outline pool that draws nothing until a flash lights it', () => {
-    const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    expect(pools.outline.name).toBe('cassette-outline');
-    expect(pools.outline.renderOrder).toBe(1);
-    const material = pools.outline.material as THREE.MeshBasicMaterial & { allowOverride?: boolean };
-    // BackSide, so only the shell standing proud of the body draws; the ink pass
-    // must not take it over, which is what `allowOverride` false is for.
-    expect(material.side).toBe(THREE.BackSide);
-    expect(material.depthWrite).toBe(false);
-    expect(material.toneMapped).toBe(false);
-    expect(material.allowOverride).toBe(false);
-    const size = box(pools.outline.geometry);
-    expect(size.x).toBeCloseTo(TAPE_D + 0.004, 6);
-    expect(size.y).toBeCloseTo(TAPE_W + 0.004, 6);
-    expect(size.z).toBeCloseTo(TAPE_H + 0.0035, 6);
-
-    // Every instance at zero scale at construction: the pool costs a draw call
-    // and draws nothing until a flash writes a matrix.
-    const matrix = new THREE.Matrix4();
-    const scaleOf = (index: number): number => {
-      pools.outline.getMatrixAt(index, matrix);
-      return new THREE.Vector3().setFromMatrixScale(matrix).length();
-    };
-    let visible = 0;
-    for (let i = 0; i < pools.outline.count; i += 1) if (scaleOf(i) > 0) visible += 1;
-    expect(visible).toBe(0);
-
-    // Light one tape, then put it out: the matrix is the tape's own, so the
-    // outline cannot drift off the body it outlines.
-    const instance = pools.instanceOf(4);
-    const lit = poseFor('seated', { x: 1, y: 0.5, z: -2 });
-    pools.writeOutline(instance, lit, new THREE.Color('#ffd9a0'));
-    pools.outline.getMatrixAt(instance, matrix);
-    expect(matrix.equals(lit)).toBe(true);
-    expect(pools.outline.instanceColor).not.toBeNull();
-    pools.writeOutline(instance, null);
-    expect(scaleOf(instance)).toBe(0);
-  });
-});
-
-describe("T-INST: every label rides its tape's face", () => {
-  it('writes the same matrix as the body, on a card sized and placed for the face', () => {
-    const pools = new CassettePools({ capacity: TAPES_TOTAL });
-    const body = new THREE.Matrix4();
-    const label = new THREE.Matrix4();
-    const poses: TapePose[] = ['seated', 'loose', 'tray', 'held', 'repair'];
-    for (let i = 0; i < TAPES_TOTAL; i += 1) {
-      const pose = poses[i % poses.length];
-      pools.writeMatrix(i, poseFor(pose, { x: i * 0.01, y: 0.5, z: 0 }, 0));
-    }
-    // The card is the body's matrix: one write moves the tape and its label
-    // together, so the label cannot drift off its own tape.
-    let mismatched = 0;
-    for (let i = 0; i < pools.label.count; i += 1) {
-      pools.shell.getMatrixAt(i, body);
-      pools.label.getMatrixAt(i, label);
-      if (!body.equals(label)) mismatched += 1;
-    }
-    expect(mismatched).toBe(0);
-
-    // The card's own geometry: 78 x 30.5 mm, long axis along the tape's width,
-    // 0.4 mm proud of the face along the tape's thickness axis.
-    const geometry = pools.label.geometry;
-    geometry.computeBoundingBox();
-    const box = geometry.boundingBox;
-    expect(box).not.toBeNull();
-    if (!box) return;
-    expect(box.max.x - box.min.x).toBeCloseTo(LABEL_H, 6);
-    expect(box.max.y - box.min.y).toBeCloseTo(LABEL_W, 6);
-    expect(box.max.z).toBeCloseTo(TAPE_H / 2 + 0.0004, 6);
-    expect(box.max.z - box.min.z).toBeLessThan(1e-6);
-    expect(box.max.x - box.min.x).toBeLessThan(TAPE_D);
-    expect(box.max.y - box.min.y).toBeLessThan(TAPE_W);
+  it('names every format it knows', () => {
+    expect(FORMAT_IDS).toEqual(['standard', 'double_wide', 'micro', 'transparent', 'slipcase']);
+    expect(FORMATS).toHaveLength(5);
   });
 });

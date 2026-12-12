@@ -112,12 +112,14 @@ at 6:40 AM. A first-person shot is diffed against set 2 and against
 3. **Strict GPU disposal.** Every geometry, material, texture, render
    target and instanced buffer is disposed when its owner unmounts or is
    rebuilt. No per-frame allocations in the loop.
-4. **Instancing budget.** Cassettes render through one shell pool (one
-   `InstancedMesh` with `instanceColor`) plus one label pool with an atlas
-   index attribute, plus small defect pools — 5 tape draw calls total
-   (plan.md §5). Scene gate: draw calls <= 400, triangles <= 900k with the
-   full 512-tape board; 60 FPS at 1080p on the named reference hardware,
-   verified by the user's hardware run (test-plan.md §7).
+4. **Instancing budget.** Cassettes render through one pool set per format:
+   a shell pool (`InstancedMesh` + `instanceColor`), a decal pool (two cards
+   per tape from that format's atlas), a flash pool, a hull for the
+   translucent format, plus three defect pools — 19 tape draw calls at five
+   formats, 6 at one (plan.md §5, revised 2026-12-12). Scene gate: draw calls
+   <= 400, triangles <= 900k with the full five-format board; 60 FPS at 1080p
+   on the named reference hardware, verified by the user's hardware run
+   (test-plan.md §7).
 5. **Surface-derived placement only.** All positions come from the single
    shared layout config (`src/three/layout.ts`) using surface anchors
    (`Box3.max.y` for tops, wall plane point+normal for mounts). Hand-typed
@@ -129,7 +131,10 @@ at 6:40 AM. A first-person shot is diffed against set 2 and against
    are a backstop only; tapes carry no outline. Printed symbols:
    `#2C1B15` on cream `#f6ecd8`, minimum 7:1 contrast measured on rendered
    pixels. Shells: the eight `GAME_COLORS` hexes in
-   `docs/references/look-godot-fp.md` only. Tone mapping: ACES, exposure
+   `src/three/materials.ts`, revised 2026-12-12 on the user's instruction
+   (red `#d94e41`, orange `#ee8636`, yellow `#f4c542`, green `#6ea85c`, teal
+   `#4fa39b`, blue `#4c82b8`, purple `#8e67a8`, pink `#df6c98`). The ink does
+   not move: `#2C1B15`. Tone mapping: ACES, exposure
    0.80. Never substitute a value from memory or from a prose document;
    read `look-godot-fp.md` or the source file.
 7. **Locked after approval.** Lighting rig, tone mapping and the approved
@@ -205,3 +210,41 @@ agent's own judgement.
    `LESSONS_LEARNED.md`; each task's `Files` list is the write allowlist.
 5. Circuit breaker: the same failure 3 times in a row → stop patching,
    re-plan with EGM review, update `plan.md`, resume.
+
+## Five cassette formats (approved 2026-12-12)
+
+The user's Architectural & Visual Upgrade Specification, Step 1. The five
+formats are multipliers on the game's own base unit (`formats.ts`):
+
+| Format | W / H / D (his axes) | Code fields | At the default 150% |
+| --- | --- | --- | --- |
+| standard | 1.00 / 1.00 / 1.00 | `width`/`depth`/`thickness` | 138 x 90 x 24 mm |
+| double_wide | 1.05 / 1.08 / **2.0** | same | 145 x 97 x 47 mm |
+| micro | 0.55 / 0.58 / 0.72 | same | 76 x 52 x 17 mm |
+| transparent | 1.00 / 1.00 / 1.00 | same | 138 x 90 x 24 mm |
+| slipcase | 1.06 / 1.06 / 1.18 | same | 146 x 95 x 28 mm |
+
+- **Never write a bare `D`.** The spec's `D` is thickness; this codebase's
+  `TAPE_D` is depth. Reading "2.2 D" as `TAPE_D` builds a 198 mm deep tape.
+- **The board is slots-first.** `board.ts` lays out the slots, then creates one
+  tape per slot, so tapes == slots is structural. One row per group per format:
+  32 rows and 256 slots a cabinet; two cabinets active is today's 512, all five
+  is 1280. Symbol order stays 0 star, 1 heart, 2 moon, 3 bolt, because the 32
+  shelf tags are numbered by it.
+- **Two decals per tape**: a face card with the symbol and the 2-digit number,
+  and a spine card with the colour band and the symbol only. A spine is 24 px
+  wide at 0.9 m at 150%, and 12 px at 75%, so no number goes on it.
+- **Tape outlines:** the four opaque formats carry none (the user's 3 Dec
+  decision). The transparent shell carries a permanent back-face hull in
+  printed ink (`printedArtMaterial`), because tapes are masked out of the ink
+  pass and a glass edge needs geometry. Its shadow comes from the opaque
+  internals only, never the translucent shell.
+- **The translucent shell must not use `toonMaterial()`**: that material injects
+  `gl_FragColor.a = 0.0`, which makes a blended material invisible. Use
+  `translucentShellMaterial()`.
+- **Thin formats:** the collider is floored at 12 mm and the crowded physics
+  step keeps its CCD substeps whenever a format is thinner than that
+  (`tape-physics.ts`, `setMinThickness`).
+- **Review:** `?factory=1` on the game page. Views `sheet`, `sheetb`, `flat`,
+  `macro`; `window.__FACTORY__` carries the silhouette IoU, face statistics and
+  atlas pixel counts the suite asserts.

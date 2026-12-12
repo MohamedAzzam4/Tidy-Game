@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { disposeAll, registerDisposable } from './three/dispose';
 import { randomSeed } from './game/rng';
 import { bootProbe } from './three/probe';
+import { bootFactory } from './three/factory-view';
 import { CassettePools } from './three/cassettes';
 import { applyPreset } from './three/cameras';
 import { installDebug } from './three/debug';
@@ -104,7 +105,10 @@ export function boot(): void {
 }
 
 const params = new URLSearchParams(window.location.search);
-if (params.has('probe')) {
+if (params.has('factory')) {
+  // Step 1: the five-format factory sheet, on the real game page.
+  bootFactory(document.body);
+} else if (params.has('probe')) {
   bootProbe(document.body);
 } else {
   // T2.7: the game page is the game now, not the T0.2 scaffold: the room, the

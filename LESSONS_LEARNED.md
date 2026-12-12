@@ -351,3 +351,28 @@ repeat.
     tested" while the only test drove it from outside the game.
     Same family as #22: the spec passed because it exercised the function, not
     the counter.
+
+
+## Step 1: the five-format factory (2026-12-12)
+
+**L-F1 A merged geometry that drops `uv` draws black decals.**
+Symptom: every tape face rendered near-black in the first factory capture, with
+the shell colour only on the rim. Root cause: `mergeParts` copied position,
+normal and colour but not `uv`, so the decal shader sampled one texel for the
+whole card. Prevention: a merge helper copies every attribute the shader reads;
+the decal geometry test asserts the `aBlock` attribute, and the factory suite
+reads the rendered face pixels, which is what caught it.
+
+**L-F2 `toonMaterial()` makes a blended material invisible.**
+Symptom: none yet, caught before it shipped. `toonMaterial` injects
+`gl_FragColor.a = 0.0` so the ink pass can tell lit surfaces from printed art;
+with `transparent: true` the blend multiplies the colour away. Prevention: the
+translucent shell has its own constructor, and a test asserts it does not carry
+that injection.
+
+**L-F3 A silhouette metric normalised to the bounding box cannot tell two
+rectangles apart.**
+Symptom: the first IoU pass reported 1.0 for every pair. Root cause: the mask
+was cropped to its own bounding box and resampled, which normalises size away.
+Prevention: compare masks at one common px/m with no crop, and pick the view
+where the discriminating axis shows (the spine, where the double album doubles).
