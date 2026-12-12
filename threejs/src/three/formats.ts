@@ -47,6 +47,13 @@ export interface FormatSpec {
   thickness: number;
   shell: 'opaque' | 'translucent';
   faces: readonly DecalFace[];
+  /**
+   * How much of the face's depth the printed card covers. 1 for a full card;
+   * the transparent format prints a frosted strip along one edge only, and its
+   * atlas cell is that fraction as tall, so the art is never squashed into a
+   * strip five times shorter than the cell it was drawn in.
+   */
+  faceCoverage: number;
 }
 
 export const FORMAT_SPECS: readonly FormatSpec[] = [
@@ -58,6 +65,7 @@ export const FORMAT_SPECS: readonly FormatSpec[] = [
     thickness: 1,
     shell: 'opaque',
     faces: ['face', 'spine'],
+    faceCoverage: 1,
   },
   {
     id: 'double_wide',
@@ -67,6 +75,7 @@ export const FORMAT_SPECS: readonly FormatSpec[] = [
     thickness: 2.0,
     shell: 'opaque',
     faces: ['face', 'spine'],
+    faceCoverage: 1,
   },
   {
     id: 'micro',
@@ -76,6 +85,7 @@ export const FORMAT_SPECS: readonly FormatSpec[] = [
     thickness: 0.72,
     shell: 'opaque',
     faces: ['face', 'spine'],
+    faceCoverage: 1,
   },
   {
     id: 'transparent',
@@ -85,6 +95,7 @@ export const FORMAT_SPECS: readonly FormatSpec[] = [
     thickness: 1,
     shell: 'translucent',
     faces: ['face', 'spine'],
+    faceCoverage: 0.2,
   },
   {
     id: 'slipcase',
@@ -94,6 +105,7 @@ export const FORMAT_SPECS: readonly FormatSpec[] = [
     thickness: 1.18,
     shell: 'opaque',
     faces: ['face', 'spine'],
+    faceCoverage: 1,
   },
 ];
 

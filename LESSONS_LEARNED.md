@@ -392,3 +392,17 @@ brown. Root cause: the reels and the cream hubs shared one vertex-coloured
 geometry, and the vertex colour was not reaching the surface. Prevention: the
 reels and the hubs are two geometries with two materials. A shade multiplier can
 be a vertex colour; a colour that carries meaning cannot.
+
+**L-F6 A part that belongs to an opaque shell must be dropped for the clear one.**
+Symptom: an unexplained orange block inside the transparent tape, at one end.
+Root cause: the shell's bottom bridge is a shaded box that the opaque formats
+need, and on a clear cassette it sits inside the glass and reads as a foreign
+part. Prevention: a part added for the shell's look is conditional on the shell
+being opaque, and the transparent format's internals are exactly two reels, two
+hubs and the corner posts.
+
+**L-F7 A decal that covers part of a face needs a cell of that part's aspect.**
+Symptom: the transparent strip's symbol and number were squashed and clipped.
+Root cause: the strip covers a fifth of the face but its atlas cell was a full
+face tall, so the art was drawn for a cell five times too tall. Prevention:
+`faceCoverage` on the format scales the cell height, and the aspect test reads it.

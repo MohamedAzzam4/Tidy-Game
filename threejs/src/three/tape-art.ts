@@ -143,8 +143,12 @@ function shellParts(format: Format): Part[] {
   const t = format.thicknessM;
   const parts: Part[] = [boxPart(d, w, t, [0, 0, 0], 1)];
   // The tape bridge along the bottom edge: a shade darker, flush in thickness
-  // so the shell's box stays exactly the descriptor.
-  parts.push(boxPart(d * 0.62, w * 0.11, t, [0, -w * 0.42, 0], 0.84));
+  // so the shell's box stays exactly the descriptor. Opaque formats only: on a
+  // clear cassette it is a moulded rail, and as a shaded box inside the glass it
+  // read as an unexplained orange block at one end of the tape.
+  if (format.shell !== 'translucent') {
+    parts.push(boxPart(d * 0.62, w * 0.11, t, [0, -w * 0.42, 0], 0.84));
+  }
   if (format.id === 'slipcase') {
     // The sleeve's open end, recessed: the cassette edge peeks out at the top.
     parts.push(boxPart(d * 0.86, w * 0.9, t * 0.12, [0, w * 0.04, t * 0.42], 0.72));

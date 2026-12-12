@@ -57,7 +57,9 @@ const ROWS = 4;
  * width : thickness (5.8 on a standard tape).
  */
 export function atlasLayout(format: Format): AtlasLayout {
-  const faceH = Math.max(24, Math.round((CELL_W * format.depthM) / format.widthM));
+  // The card covers `faceCoverage` of the face, so its cell is that fraction as
+  // tall: a strip drawn in a full-face cell would be squashed five times over.
+  const faceH = Math.max(10, Math.round(((CELL_W * format.depthM) / format.widthM) * format.faceCoverage));
   const spineH = Math.max(10, Math.round((CELL_W * format.thicknessM) / format.widthM));
   const face: AtlasBlock = { cols: COLS, rows: ROWS, cellW: CELL_W, cellH: faceH, top: 0 };
   const spine: AtlasBlock = { cols: COLS, rows: ROWS, cellW: CELL_W, cellH: spineH, top: faceH * ROWS };

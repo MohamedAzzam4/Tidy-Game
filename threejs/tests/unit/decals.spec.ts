@@ -103,7 +103,7 @@ describe('T-DECAL: the atlas grid', () => {
       // Landscape: the cell is wider than it is tall, because u runs along the
       // tape's long side (the 138 mm edge) and v along the other axis.
       const faceAspect = layout.face.cellW / layout.face.cellH;
-      const wanted = format.widthM / format.depthM;
+      const wanted = format.widthM / (format.depthM * format.faceCoverage);
       expect(faceAspect).toBeGreaterThan(1);
       expect(Math.abs(faceAspect - wanted)).toBeLessThan(0.03);
       const spineAspect = layout.spine.cellW / layout.spine.cellH;
