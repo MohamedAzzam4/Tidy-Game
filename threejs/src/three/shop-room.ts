@@ -383,8 +383,10 @@ function buildProps(
 }
 
 /** The shop, in the shape `game/shell.ts` already knows how to consume. */
-export function buildShopScene(options: RoomOptions & { atlas?: THREE.Texture } = {}): ShopBuild {
-  void options;
+export function buildShopScene(
+  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean } = {},
+): ShopBuild {
+  const bare = options.bare === true;
   const group = new THREE.Group();
   group.name = 'shop';
 
@@ -401,8 +403,10 @@ export function buildShopScene(options: RoomOptions & { atlas?: THREE.Texture } 
   const plantMaterial = new THREE.MeshToonMaterial({ color: '#5F7A4A' });
   const posterMaterial = new THREE.MeshToonMaterial({ color: '#E0C9A0' });
 
-  const shell = buildShell(floorMaterial, wallMaterial, ceilingMaterial, glassMaterial, trimMaterial);
-  group.add(shell);
+  if (!bare) {
+    const shell = buildShell(floorMaterial, wallMaterial, ceilingMaterial, glassMaterial, trimMaterial);
+    group.add(shell);
+  }
 
   const cabinetGroup = new THREE.Group();
   cabinetGroup.name = 'shop-cabinets';
@@ -412,7 +416,9 @@ export function buildShopScene(options: RoomOptions & { atlas?: THREE.Texture } 
   }
   group.add(cabinetGroup);
 
-  const props = buildProps(tableMaterial, benchMaterial, plantMaterial, posterMaterial);
+  const props = bare
+    ? { group: new THREE.Group(), surfaces: new Map<string, THREE.Box3>(), colliders: [] as Collider[] }
+    : buildProps(tableMaterial, benchMaterial, plantMaterial, posterMaterial);
   group.add(props.group);
 
   const surfaces = new Map<string, THREE.Box3>(props.surfaces);

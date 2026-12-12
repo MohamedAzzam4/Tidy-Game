@@ -3,6 +3,7 @@ import { disposeAll, registerDisposable } from './three/dispose';
 import { randomSeed } from './game/rng';
 import { bootProbe } from './three/probe';
 import { bootFactory } from './three/factory-view';
+import { bootShop } from './shop-view';
 import { CassettePools } from './three/cassettes';
 import { applyPreset } from './three/cameras';
 import { installDebug } from './three/debug';
@@ -108,6 +109,9 @@ const params = new URLSearchParams(window.location.search);
 if (params.has('factory')) {
   // Step 1: the five-format factory sheet, on the real game page.
   bootFactory(document.body);
+} else if (params.has('shop')) {
+  // Step 2, phase 1: the shop beside the old room, on the real page.
+  bootShop(document.body);
 } else if (params.has('probe')) {
   bootProbe(document.body);
 } else {

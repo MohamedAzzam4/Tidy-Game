@@ -86,6 +86,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
 
   const capture =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('capture') === '1';
+  const bare =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('bare') === '1';
   const lighting = createLightingRig(scene);
   // The shop's floor is 65% larger than the old room's, so the sun's shadow
   // camera is widened to the plan's 7.0 m half-extent.
@@ -114,9 +116,15 @@ export function bootShop(container: HTMLElement): ShopHandle {
     }
     renderer.shadowMap.enabled = false;
     sun.castShadow = false;
+    scene.fog = null;
+    if (bare) {
+      // The barest geometry check: one ambient light, no sun, nothing else.
+      scene.remove(sun);
+      scene.add(new THREE.AmbientLight('#ffffff', 2.4));
+    }
   }
 
-  const shop = buildShopScene({});
+  const shop = buildShopScene({ bare });
   scene.add(shop.group);
 
   const yaw = Math.atan2(-(SHOP_SPAWN.lookAt.x - SHOP_SPAWN.x), -(SHOP_SPAWN.lookAt.z - SHOP_SPAWN.z));

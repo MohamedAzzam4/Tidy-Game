@@ -36,8 +36,12 @@ interface ShopProbe {
   room(): { halfX: number; halfZ: number; height: number };
 }
 
-const probe = (page: import('@playwright/test').Page) =>
-  page.evaluate(() => (window as unknown as { __SHOP__: ShopProbe }).__SHOP__ as never) as Promise<ShopProbe>;
+/** `page.evaluate` returns plain data, so every read is its own call. */
+const read = <T,>(page: import('@playwright/test').Page, key: keyof ShopProbe): Promise<T> =>
+  page.evaluate((name) => {
+    const handle = (window as unknown as { __SHOP__: Record<string, () => unknown> }).__SHOP__;
+    return handle[name]() as never;
+  }, key as string) as Promise<T>;
 
 test('the shop, phase 1: six frames and the derived table', async ({ page }, testInfo) => {
   // One project: this spec sets its own 1920 x 1080 viewport, so running it twice
@@ -50,22 +54,20 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   page.on('pageerror', (error) => errors.push(String(error)));
 
   fs.mkdirSync(OUT, { recursive: true });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/?shop=1&capture=1');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?shop=1&capture=1&bare=1');
   await page.waitForFunction(
     () => Boolean((window as unknown as { __SHOP__?: { ready(): boolean } }).__SHOP__?.ready()),
     undefined,
     { timeout: 180_000 },
   );
 
-  const handle = await probe(page);
-
-  const room = await handle.room();
+  const room = await read<{ halfX: number; halfZ: number; height: number }>(page, 'room');
   expect(room).toEqual({ halfX: 4.2, halfZ: 5.5, height: 3.5 });
 
   // The derived table: every cabinet closes at 32 rows and 256 slots, and the
   // three cabinets the user chose are the active ones.
-  const cabinets = await handle.cabinets();
+  const cabinets = await read<ShopProbe['cabinets'] extends () => infer R ? R : never>(page, 'cabinets');
   expect(cabinets).toHaveLength(5);
   for (const cabinet of cabinets) {
     expect(cabinet.rows).toBe(32);
@@ -80,19 +82,19 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   ]);
 
   // Every cabinet's first slot is inside its own carcass and behind its face.
-  const slots = await handle.firstSlots();
+  const slots = await read<{ format: string; x: number; y: number; z: number }[]>(page, 'firstSlots');
   expect(slots).toHaveLength(5);
   for (const slot of slots) {
     expect(Number.isFinite(slot.x) && Number.isFinite(slot.y) && Number.isFinite(slot.z)).toBe(true);
   }
   testInfo.annotations.push({ type: 'first-slots', description: JSON.stringify(slots) });
 
-  const spawn = await handle.spawn();
+  const spawn = await read<{ x: number; z: number; yaw: number }>(page, 'spawn');
   expect(spawn.x).toBeCloseTo(0.8, 6);
   expect(spawn.z).toBeCloseTo(4.3, 6);
 
   // The six frames, one file each.
-  const cameras = await handle.cameras();
+  const cameras = await read<{ name: string; position: number[]; lookAt: number[]; fov: number }[]>(page, 'cameras');
   expect(cameras.map((camera) => camera.name)).toEqual([
     '01_entry',
     '02_bank',
@@ -105,11 +107,11 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   for (const camera of cameras) {
     await page.evaluate((name) => (window as unknown as { __SHOP__: ShopProbe }).__SHOP__.setCamera(name), camera.name);
     await page.waitForTimeout(60);
-    await page.screenshot({ path: path.join(OUT, `1280x800-${camera.name}.png`) });
+    await page.screenshot({ path: path.join(OUT, `1280x720-${camera.name}.png`) });
   }
 
-  const drawCalls = await handle.drawCalls();
-  const triangles = await handle.triangles();
+  const drawCalls = await read<number>(page, 'drawCalls');
+  const triangles = await read<number>(page, 'triangles');
   testInfo.annotations.push({ type: 'draw-calls', description: String(drawCalls) });
   testInfo.annotations.push({ type: 'triangles', description: String(triangles) });
   expect(drawCalls).toBeGreaterThan(0);
