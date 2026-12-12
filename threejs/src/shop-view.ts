@@ -161,13 +161,22 @@ export function bootShop(container: HTMLElement): ShopHandle {
   });
   scene.add(pools.group);
   const matrix = new THREE.Matrix4();
+  let seated = 0;
   const facingYaw: Record<string, number> = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
+  // Diagnostics: `tapes=N` keeps only the bottom N shelves populated, and
+  // `placard=magenta` paints the placards so they cannot be mistaken for a tape
+  // part. Both exist for one frame, not for the build.
+  const tapesParam = Number(typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tapes') : NaN);
+  const magenta =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('placard') === 'magenta';
   for (const slot of plan.slots) {
     const cabinet = cabinetOf(slot.format);
+    if (Number.isFinite(tapesParam) && tapesParam > 0 && slot.row >= tapesParam * cabinet.columns) continue;
     const at = slotWorld(cabinet, slot.row, slot.slot);
     const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
     matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
     pools.writeMatrix(tapeIdOf(slot.format, slot.row, slot.slot), matrix);
+    seated += 1;
   }
 
   // What the first tape actually occupies, so the placard's height is measured
@@ -190,7 +199,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const placardCount = active.length * 32;
   const placards = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.10, 0.045, 0.012),
-    new THREE.MeshToonMaterial({ color: '#2C1B15' }),
+    new THREE.MeshToonMaterial({ color: magenta ? '#FF00AA' : '#2C1B15' }),
     placardCount,
   );
   placards.name = 'shop-placards';
@@ -198,6 +207,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   for (const format of active) {
     const cabinet = cabinetOf(format);
     for (let row = 0; row < cabinet.rows; row += 1) {
+      if (Number.isFinite(tapesParam) && tapesParam > 0 && row >= tapesParam * cabinet.columns) continue;
       const bay = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
       const format3 = formatOf(format);
       const lift = format3.widthM / 2 + 0.09;
@@ -277,9 +287,9 @@ export function bootShop(container: HTMLElement): ShopHandle {
       const at = slotWorld(first, 0, 0);
       const format3 = formatOf(active[0]);
       return {
-        tapes: plan.slots.length,
+        tapes: seated,
         slots: plan.slots.length,
-        placards: placardCount,
+        placards: placard,
         problems: checkOneToOne(plan, tapesFromSlots(plan)),
         sample: {
           tapeY: at.y,
