@@ -57,7 +57,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   fs.mkdirSync(OUT, { recursive: true });
   const wide = true;
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await page.goto('/?shop=1&capture=1&exposure=0.3&sun=0.8&formats=standard&tapes=2&placard=magenta');
+  await page.goto('/?shop=1&capture=1&exposure=0.3&sun=0.8&formats=standard');
   await page.waitForFunction(
     () => Boolean((window as unknown as { __SHOP__?: { ready(): boolean } }).__SHOP__?.ready()),
     undefined,
@@ -119,9 +119,9 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   });
   testInfo.annotations.push({ type: 'board', description: JSON.stringify(board) });
   expect(board.problems).toEqual([]);
-  expect(board.tapes).toBe(64);
+  expect(board.tapes).toBe(256);
   expect(board.slots).toBe(256);
-  expect(board.placards).toBe(8);
+  expect(board.placards).toBe(32);
 
   const drawCalls = await read<number>(page, 'drawCalls');
   const triangles = await read<number>(page, 'triangles');

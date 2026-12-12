@@ -210,7 +210,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
       if (Number.isFinite(tapesParam) && tapesParam > 0 && row >= tapesParam * cabinet.columns) continue;
       const bay = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
       const format3 = formatOf(format);
-      const lift = format3.widthM / 2 + 0.09;
+      const lift = format3.widthM / 2 + 0.03;
       const at =
         cabinet.facing === '+x'
           ? new THREE.Vector3(cabinet.box.max.x - 0.03, bay.y + lift, bay.z)
@@ -294,8 +294,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
         sample: {
           tapeY: at.y,
           tapeTop: at.y + format3.widthM / 2,
-          placardY: at.y + format3.widthM / 2 + 0.09,
-          placardBottom: at.y + format3.widthM / 2 + 0.09 - 0.0225,
+          placardY: at.y + format3.widthM / 2 + 0.03,
+          placardBottom: at.y + format3.widthM / 2 + 0.03 - 0.0225,
           meshMinY: meshBox.min.y,
           meshMaxY: meshBox.max.y,
         },
