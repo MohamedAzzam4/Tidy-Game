@@ -100,12 +100,16 @@ describe('T-DECAL: the atlas grid', () => {
   it('keeps a cell the shape of the face it prints on', () => {
     for (const format of FORMATS) {
       const layout = atlasLayout(format);
+      // Landscape: the cell is wider than it is tall, because u runs along the
+      // tape's long side (the 138 mm edge) and v along the other axis.
       const faceAspect = layout.face.cellW / layout.face.cellH;
-      const wanted = format.depthM / format.widthM;
-      expect(Math.abs(faceAspect - wanted)).toBeLessThan(0.02);
+      const wanted = format.widthM / format.depthM;
+      expect(faceAspect).toBeGreaterThan(1);
+      expect(Math.abs(faceAspect - wanted)).toBeLessThan(0.03);
       const spineAspect = layout.spine.cellW / layout.spine.cellH;
-      const spineWanted = format.thicknessM / format.widthM;
-      expect(Math.abs(spineAspect - spineWanted)).toBeLessThan(0.02);
+      const spineWanted = format.widthM / format.thicknessM;
+      expect(spineAspect).toBeGreaterThan(1);
+      expect(Math.abs(spineAspect - spineWanted)).toBeLessThan(0.1);
     }
   });
 
@@ -162,7 +166,8 @@ describe('T-DECAL: the atlas grid', () => {
       // At least one rect fill per cell: the card ground. The bands, chevrons,
       // circles and symbols are path fills, counted below.
       expect(ctx.fillRects.length).toBeGreaterThanOrEqual(64);
-      expect(ctx.strokeRects).toHaveLength(64);
+      // One border a cell, plus the bridge outline on the four shell formats.
+      expect(ctx.strokeRects.length).toBeGreaterThanOrEqual(64);
       expect(ctx.fills).toBeGreaterThanOrEqual(64);
       // A fill inside each cell: the ground colour of the card.
       for (const block of [layout.face, layout.spine]) {

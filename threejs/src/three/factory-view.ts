@@ -125,19 +125,27 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
   });
   scene.add(pools.group);
 
-  // Internals of the transparent format: opaque, so they cast and receive.
+  // The reels and hubs of the transparent format: opaque, so they cast and
+  // receive, and the reels are their own dark material rather than a vertex
+  // colour, which is what makes them read as reels through the glass.
   const internalsMeshes: THREE.InstancedMesh[] = [];
   for (const format of FORMATS) {
     if (format.shell !== 'translucent') continue;
     const art = pools.artOf(format.id);
-    if (!art.internals) continue;
-    const mesh = new THREE.InstancedMesh(art.internals, toonMaterial({ color: '#ffffff', vertexColors: true }), 32);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.name = `factory-internals-${format.id}`;
-    scene.add(mesh);
-    internalsMeshes.push(mesh);
+    const parts: [THREE.BufferGeometry | null, string][] = [
+      [art.reels, '#3a2a20'],
+      [art.hubs, '#f4ecd8'],
+    ];
+    for (const [geometry, colour] of parts) {
+      if (!geometry) continue;
+      const mesh = new THREE.InstancedMesh(geometry, toonMaterial({ color: colour }), 32);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.name = `factory-internals-${format.id}`;
+      scene.add(mesh);
+      internalsMeshes.push(mesh);
+    }
   }
 
   for (let id = 0; id < capacity; id += 1) {
@@ -167,12 +175,13 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
     // Internals ride the transparent tapes, so the mask can stay shell-only:
     // the shell covers them in silhouette.
     const transparent = pools.formats.findIndex((format) => format.id === 'transparent');
-    if (transparent >= 0 && internalsMeshes[0]) {
+    if (transparent >= 0) {
       const shell = pools.shells[transparent];
-      const mesh = internalsMeshes[0];
-      (mesh.instanceMatrix.array as Float32Array).set(shell.instanceMatrix.array as Float32Array);
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.count = shell.count;
+      for (const mesh of internalsMeshes) {
+        (mesh.instanceMatrix.array as Float32Array).set(shell.instanceMatrix.array as Float32Array);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.count = shell.count;
+      }
     }
   };
 
@@ -234,34 +243,41 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
     picks.forEach((id, index) => {
       const format = formatOf(tapeFormats[id]);
       const gap = 0.03;
-      // Lying flat with a quarter turn, so the card's top edge points away from
-      // the camera and the card reads upright. Without the turn the label's up
-      // axis runs along world x and every card is seen on its side.
-      const span = format.depthM;
+      // No yaw: the card is authored landscape with its u axis along the long
+      // side, which the loose pose already lays along world x, and its v axis
+      // pointing away from the camera. So a flat tape reads upright as it lies.
+      const span = format.widthM;
       x += span / 2 + (index === 0 ? 0 : gap);
-      pools.setTapeState(id, 'loose', { x, y: TABLE_TOP + format.thicknessM / 2, z: 0 }, Math.PI / 2);
+      pools.setTapeState(id, 'loose', { x, y: TABLE_TOP + format.thicknessM / 2, z: 0 }, 0);
       x += span / 2;
       widest = x;
     });
     return { centre: new THREE.Vector3(widest / 2 - 0.1, TABLE_TOP, 0), height: 0.1, width: widest };
   };
 
+  /**
+   * The review pair: each format twice, one standing so the spine shows and one
+   * lying flat so the face shows, close enough to judge by eye. The user asked
+   * for exactly this on 2026-12-12.
+   */
   const layoutMacro = (): { centre: THREE.Vector3; height: number; width: number } => {
-    let x = 0;
     const picks = [0, 1, 2, 3, 4].map((row) => row * 32 + 4);
+    const partner = new Set(picks.map((id) => id + 1));
     for (let id = 0; id < capacity; id += 1) {
-      if (!picks.includes(id)) park(id);
+      if (!picks.includes(id) && !partner.has(id)) park(id);
     }
-    let widest = 0;
+    let x = 0;
     picks.forEach((id, index) => {
       const format = formatOf(tapeFormats[id]);
-      const width = sheetWidth(format) + 0.05;
-      x += width / 2 + (index === 0 ? 0 : 0.03);
-      pools.setTapeState(id, 'seated', { x, y: 1.0 + format.widthM / 2, z: 0 }, Math.PI / 2 - 0.3);
-      x += width / 2;
-      widest = x;
+      const span = Math.max(sheetWidth(format), format.depthM) + 0.07;
+      x += span / 2 + (index === 0 ? 0 : 0.01);
+      // Standing on the table, spine toward the camera: grounded, not floating.
+      pools.setTapeState(id, 'seated', { x, y: TABLE_TOP + format.widthM / 2, z: -0.05 }, Math.PI / 2 - 0.3);
+      // The same format lying flat in front of it, face up and reading upright.
+      pools.setTapeState(id + 1, 'loose', { x, y: TABLE_TOP + format.thicknessM / 2, z: 0.3 }, 0);
+      x += span / 2;
     });
-    return { centre: new THREE.Vector3(widest / 2 - 0.1, 1.0 + 0.07, 0), height: 0.2, width: widest };
+    return { centre: new THREE.Vector3(x / 2 - 0.02, TABLE_TOP + 0.09, 0.12), height: 0.3, width: x };
   };
 
   const table = new THREE.Mesh(
@@ -288,10 +304,10 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
 
   const applyView = (view: FactoryView): void => {
     current = view;
-    table.visible = view === 'flat';
+    table.visible = view === 'flat' || view === 'macro';
     if (view === 'sheet' || view === 'sheetb') {
       const { centre, height, width } = layoutSheet(view === 'sheet' ? 0 : 16);
-      frame(centre, height * 1.16, width * 1.06, 34, new THREE.Vector3(0, 0, 0));
+      frame(centre, height * 1.38, width * 1.08, 34, new THREE.Vector3(0, 0, 0));
       currentCamera = `factory.${view}`;
     } else if (view === 'flat') {
       const { centre, height, width } = layoutFlat();
@@ -301,9 +317,12 @@ export function bootFactory(container: HTMLElement): FactoryHandle {
       camera.lookAt(centre);
       currentCamera = 'factory.flat';
     } else {
-      const { centre, width } = layoutMacro();
-      frame(centre, 0.24, width, 34, new THREE.Vector3(0, 0, 0));
-      camera.position.z = centre.z + 0.9;
+      const { centre } = layoutMacro();
+      // Close: the pair fills the frame, so a symbol, a number and a reel can be
+      // judged at the size the player reads them.
+      camera.fov = 40;
+      camera.updateProjectionMatrix();
+      camera.position.set(centre.x, TABLE_TOP + 0.62, centre.z + 1.02);
       camera.lookAt(centre);
       currentCamera = 'factory.macro';
     }

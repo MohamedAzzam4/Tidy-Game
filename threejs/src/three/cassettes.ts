@@ -167,7 +167,7 @@ export class CassettePools {
 
       const decalGeometry = art.decal;
       const decalMat = atlas
-        ? decalMaterial(atlas.texture, atlas.layout, capacity)
+        ? decalMaterial(atlas.texture, atlas.layout)
         : new THREE.MeshBasicMaterial({ color: '#f6ecd8' });
       const decal = new THREE.InstancedMesh(decalGeometry, decalMat, Math.max(1, count));
       decal.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

@@ -317,7 +317,12 @@ export function translucentShellMaterial(): THREE.MeshToonMaterial {
     gradientMap: GRADIENT,
     vertexColors: true,
     transparent: true,
-    opacity: 0.48,
+    // Light, not milky: the shell is a tinted window over the reels, and the
+    // toon band alone reads dark on an unlit face. A little emissive keeps the
+    // plastic bright in the shade instead of turning it into dark glass.
+    opacity: 0.38,
+    emissive: new THREE.Color('#ffffff'),
+    emissiveIntensity: 0.1,
     depthWrite: false,
     side: THREE.FrontSide,
   });

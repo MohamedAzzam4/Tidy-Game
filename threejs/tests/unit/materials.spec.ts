@@ -138,7 +138,7 @@ describe('T-INK materials', () => {
     expect(typeof opaque.onBeforeCompile).toBe('function');
     const translucent = translucentShellMaterial();
     expect(translucent.transparent).toBe(true);
-    expect(translucent.opacity).toBeCloseTo(0.48, 6);
+    expect(translucent.opacity).toBeCloseTo(0.38, 6);
     expect(translucent.depthWrite).toBe(false);
     expect(translucent.onBeforeCompile).toBe(THREE.Material.prototype.onBeforeCompile);
   });

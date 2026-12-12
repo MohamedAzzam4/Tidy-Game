@@ -376,3 +376,19 @@ Symptom: the first IoU pass reported 1.0 for every pair. Root cause: the mask
 was cropped to its own bounding box and resampled, which normalises size away.
 Prevention: compare masks at one common px/m with no crop, and pick the view
 where the discriminating axis shows (the spine, where the double album doubles).
+
+**L-F4 The face was authored portrait on the 90 mm side.**
+Symptom: every label read sideways and the words clipped, and the user caught it
+before I did. Root cause: I sized the face cell as depth : width (90 : 138) and
+rotated the quad to suit, instead of authoring the card landscape, 138 across by
+90 down, which is what a cassette face is. Prevention: u always runs along the
+tape's long side on both cards (`decals.ts`, `tape-art.ts`), the cell aspect test
+asserts width : depth greater than one, and a standing tape showing the card
+turned a quarter with it is correct, not a bug.
+
+**L-F5 A colour decision is a material, not a vertex colour.**
+Symptom: the transparent format's reels rendered pale grey instead of dark
+brown. Root cause: the reels and the cream hubs shared one vertex-coloured
+geometry, and the vertex colour was not reaching the surface. Prevention: the
+reels and the hubs are two geometries with two materials. A shade multiplier can
+be a vertex colour; a colour that carries meaning cannot.

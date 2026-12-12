@@ -34,8 +34,10 @@ export interface TapeArt {
   shell: THREE.BufferGeometry;
   /** Face card plus both spine cards, with a per-vertex `aBlock` flag. */
   decal: THREE.BufferGeometry;
-  /** Opaque parts seen through a translucent shell. Null for opaque formats. */
-  internals: THREE.BufferGeometry | null;
+  /** The dark reels seen through a translucent shell. Null for opaque formats. */
+  reels: THREE.BufferGeometry | null;
+  /** The cream hubs, a separate mesh so the two colours are materials, not vertices. */
+  hubs: THREE.BufferGeometry | null;
   /** Back-face hull for the ink edge on the translucent shell. */
   hull: THREE.BufferGeometry | null;
   triangles: number;
@@ -111,16 +113,24 @@ function mergeParts(parts: readonly Part[], withBlock: boolean): THREE.BufferGeo
   return merged;
 }
 
-/** A plane facing +z, spanning x (width) and y (height), at `z`. */
-function faceQuad(w: number, h: number, y: number, z: number): Part {
-  const geometry = new THREE.PlaneGeometry(w, h);
-  geometry.translate(0, y, z);
+/**
+ * A card facing +z whose **u axis runs along the tape's long side** (local +y)
+ * and whose v axis runs along the depth (local -x). That is the landscape
+ * authoring the decals use: 138 across, 90 down.
+ */
+function faceQuad(uLength: number, vLength: number, x: number, y: number, z: number): Part {
+  const geometry = new THREE.PlaneGeometry(uLength, vLength);
+  // u (local +x) -> +y, v (local +y) -> -x: the card turns a quarter onto the
+  // broad face with its long side horizontal.
+  geometry.rotateZ(Math.PI / 2);
+  geometry.translate(x, y, z);
   return { geometry, shade: 1, block: 0 };
 }
 
-/** A plane facing ±x, spanning z (thickness) and y (width), at `x`. */
-function spineQuad(h: number, w: number, x: number, side: 1 | -1): Part {
-  const geometry = new THREE.PlaneGeometry(w, h);
+/** A card facing ±x, u along the long side (local +y), v along the thickness. */
+function spineQuad(uLength: number, vLength: number, x: number, side: 1 | -1): Part {
+  const geometry = new THREE.PlaneGeometry(uLength, vLength);
+  geometry.rotateZ(Math.PI / 2);
   geometry.rotateY((side * Math.PI) / 2);
   geometry.translate(x, 0, 0);
   return { geometry, shade: 1, block: 1 };
@@ -157,40 +167,54 @@ function decalParts(format: Format): Part[] {
   const parts: Part[] = [];
   const clear = 0.0005;
   if (format.id === 'transparent') {
-    // A frosted strip, not a card: the reels must stay visible.
-    parts.push(faceQuad(d * 0.86, w * 0.22, w * 0.3, t / 2 + clear));
+    // A frosted strip along the top edge, not a card: the reels stay visible.
+    // The card's v axis points at local -x, so the top edge is at x = -d/2.
+    parts.push(faceQuad(w * 0.86, d * 0.2, -d * 0.39, 0, t / 2 + clear));
   } else {
-    parts.push(faceQuad(d * 0.86, w * 0.8, w * 0.02, t / 2 + clear));
+    parts.push(faceQuad(w * 0.82, d * 0.88, 0, 0, t / 2 + clear));
   }
-  parts.push(spineQuad(w * 0.8, t * 0.86, d / 2 + clear, 1));
-  parts.push(spineQuad(w * 0.8, t * 0.86, -d / 2 - clear, -1));
+  parts.push(spineQuad(w * 0.82, t * 0.88, d / 2 + clear, 1));
+  parts.push(spineQuad(w * 0.82, t * 0.88, -d / 2 - clear, -1));
   return parts;
 }
 
-function internalsParts(format: Format): Part[] {
+/**
+ * The reels and the hubs are two geometries with two materials rather than one
+ * vertex-coloured geometry: a dark reel and a cream hub are a colour decision,
+ * not a shading one, and a material cannot be lost the way a vertex colour can.
+ */
+function reelParts(format: Format): Part[] {
   const d = format.depthM;
   const w = format.widthM;
   const t = format.thicknessM;
-  const parts: Part[] = [];
-  // Two reels, deliberately unequal: one fuller than the other.
-  parts.push(cylinderPart(w * 0.17, t * 0.44, [-d * 0.17, 0, 0], 0.32));
-  parts.push(cylinderPart(w * 0.115, t * 0.44, [d * 0.19, 0, 0], 0.32));
-  // Cream hubs, proud of the reels so the teeth read.
-  parts.push(cylinderPart(w * 0.058, t * 0.52, [-d * 0.17, 0, 0], 1.0));
-  parts.push(cylinderPart(w * 0.05, t * 0.52, [d * 0.19, 0, 0], 1.0));
-  // Corner screw posts.
-  for (const sx of [-1, 1]) {
-    for (const sy of [-1, 1]) {
-      parts.push(boxPart(0.006, 0.006, t * 0.5, [sx * d * 0.38, sy * w * 0.4, 0], 0.5));
-    }
-  }
-  return parts;
+  return [
+    // Side by side along the LONG side, deliberately unequal: one fuller.
+    cylinderPart(d * 0.3, t * 0.42, [0, -w * 0.2, 0], 1),
+    cylinderPart(d * 0.2, t * 0.42, [0, w * 0.21, 0], 1),
+    // Corner screw posts.
+    boxPart(0.006, 0.006, t * 0.5, [-d * 0.38, -w * 0.42, 0], 1),
+    boxPart(0.006, 0.006, t * 0.5, [d * 0.38, -w * 0.42, 0], 1),
+    boxPart(0.006, 0.006, t * 0.5, [-d * 0.38, w * 0.42, 0], 1),
+    boxPart(0.006, 0.006, t * 0.5, [d * 0.38, w * 0.42, 0], 1),
+  ];
+}
+
+function hubParts(format: Format): Part[] {
+  const d = format.depthM;
+  const w = format.widthM;
+  const t = format.thicknessM;
+  return [
+    // Proud of the reels, so the teeth catch the light.
+    cylinderPart(d * 0.11, t * 0.52, [0, -w * 0.2, 0], 1),
+    cylinderPart(d * 0.09, t * 0.52, [0, w * 0.21, 0], 1),
+  ];
 }
 
 export function buildTapeArt(format: Format): TapeArt {
   const shell = mergeParts(shellParts(format), false);
   const decal = mergeParts(decalParts(format), true);
-  const internals = format.shell === 'translucent' ? mergeParts(internalsParts(format), false) : null;
+  const reels = format.shell === 'translucent' ? mergeParts(reelParts(format), false) : null;
+  const hubs = format.shell === 'translucent' ? mergeParts(hubParts(format), false) : null;
   let hull: THREE.BufferGeometry | null = null;
   if (format.shell === 'translucent') {
     // A back-face shell a hair proud: the silhouette edge, drawn in the colour
@@ -207,16 +231,18 @@ export function buildTapeArt(format: Format): TapeArt {
     format,
     shell,
     decal,
-    internals,
+    reels,
+    hubs,
     hull,
-    triangles: count(shell) + count(decal) + count(internals) + count(hull),
+    triangles: count(shell) + count(decal) + count(reels) + count(hubs) + count(hull),
   };
 }
 
 export function disposeTapeArt(art: TapeArt): void {
   art.shell.dispose();
   art.decal.dispose();
-  art.internals?.dispose();
+  art.reels?.dispose();
+  art.hubs?.dispose();
   art.hull?.dispose();
 }
 
