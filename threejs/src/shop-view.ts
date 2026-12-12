@@ -16,6 +16,7 @@ import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slo
 import { checkOneToOne, planSlots, tapesFromSlots, tapeIdOf } from './three/board';
 import { CassettePools } from './three/cassettes';
 import { formatOf } from './three/formats';
+import { shellColor } from './three/materials';
 import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
 import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
 import { InkPass } from './three/ink';
@@ -181,7 +182,12 @@ export function bootShop(container: HTMLElement): ShopHandle {
     const at = slotWorld(cabinet, slot.row, slot.slot);
     const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
     matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
-    pools.writeMatrix(tapeIdOf(slot.format, slot.row, slot.slot), matrix);
+    const id = tapeIdOf(slot.format, slot.row, slot.slot);
+    pools.writeMatrix(id, matrix);
+    // Without these two the decal's atlas cell is whatever the attribute was
+    // born with, which draws stripes on the face instead of a label.
+    pools.writeColor(id, shellColor(slot.group));
+    pools.writeLabelIndex(id, slot.group);
     seated += 1;
   }
 

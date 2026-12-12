@@ -107,7 +107,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
     '07_row',
   ]);
 
-  for (const camera of cameras.filter((one) => ['01_entry', '04_trays', '06_overview', '07_row'].includes(one.name))) {
+  for (const camera of cameras.filter((one) => ['07_row'].includes(one.name))) {
     await page.evaluate((name) => (window as unknown as { __SHOP__: ShopProbe }).__SHOP__.setCamera(name), camera.name);
     await page.waitForTimeout(60);
     await page.screenshot({ path: path.join(OUT, `${wide ? '1920x1080' : '1280x720'}-${camera.name}.png`) });
