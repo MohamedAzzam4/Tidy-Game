@@ -66,14 +66,16 @@ Revision 1 hand-typed shelf counts and three of the five did not divide 32. The 
 ```
 rowLength(f)   = slotPitch(f) * SLOTS_PER_ROW          // formats.ts:136, already per format
 shelfPitch(f)  = widthM(f) + SHELF_CLEARANCE           // SHELF_CLEARANCE = 0.075 m
-C              = the largest divisor of 32 with C * rowLength(f) <= L
-shelves        = 32 / C
-assert  shelves * shelfPitch(f) <= H
-columnPitch    = L / C
-actualShelfPitch = H / shelves
+S              = the largest divisor of 32 with S * shelfPitch(f) <= H
+C              = 32 / S
+assert  C * rowLength(f) <= L
+columnPitch      = L / C
+actualShelfPitch = H / S
 ```
 
-The divisors of 32 are 1, 2, 4, 8, 16 and 32, so `shelves` is always an integer and every cabinet always holds exactly 32 rows. Where `columnPitch` exceeds `rowLength`, the extra is display spacing between groups, not a wider bay: the bay is `rowLength` wide, centred in its column, which is what makes a placard read as belonging to one group.
+**Shelves are maximised first, then columns.** That order is the design rule, not an accident: air above a shelf is what makes a cabinet read half empty, so the shelf pitch is driven as close to the tape's own height as the carcass allows, and the surplus goes horizontally, between groups, where it reads as display spacing and gives each group's placard its own place. Revision 2 maximised columns instead and produced 0.445 m and 0.550 m shelf pitches over a 0.138 m tape in cabinets 1 and 3, which is 0.31 m and 0.41 m of air on every shelf.
+
+The divisors of 32 are 1, 2, 4, 8, 16 and 32, so `S` and `C` are always integers and every cabinet always holds exactly 32 rows. Where `columnPitch` exceeds `rowLength`, the bay stays `rowLength` wide and is centred in its column, so a placard reads as belonging to one group rather than to a gap.
 
 **Why `SHELF_CLEARANCE` is 0.075 m.** It is the smallest value that clears a tape's full height (`widthM`) plus the shelf board (0.018 m) plus enough air for a hand to reach over a seated tape, and it reproduces the double-wide pitch the user computed himself (0.22 m) exactly: 0.1449 + 0.075 = 0.2199.
 
@@ -81,15 +83,17 @@ The divisors of 32 are 1, 2, 4, 8, 16 and 32, so `shelves` is always an integer 
 
 | # | Format | Carcass (X, Z, height) | Cupboard | Usable L x H | `rowLength` | `shelfPitch` | Columns | Shelves | Column pitch | Shelf pitch | Rows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | standard | X -4.20..-3.65, Z -3.50..-0.30, 2.50 | 0.72 | 3.20 x 1.78 | 0.210 | 0.213 | 8 | 4 | 0.400 | 0.445 | 32 |
-| 2 | double_wide | X -4.20..-3.65, Z +0.50..+3.60, 2.50 | 0.72 | 3.10 x 1.78 | 0.399 | 0.220 | 4 | 8 | 0.775 | 0.223 | 32 |
-| 3 | transparent | X -2.15..-1.45, Z -3.50..-0.60, 2.20 | none | 2.90 x 2.20 | 0.210 | 0.213 | 8 | 4 | 0.362 | 0.550 | 32 |
-| 4 | slipcase | X -2.15..-1.45, Z +0.60..+3.30, 1.35 | none | 2.70 x 1.35 | 0.244 | 0.221 | 8 | 4 | 0.338 | 0.338 | 32 |
-| 5 | micro | X -3.50..-1.10, Z -5.50..-5.05, 2.40 | 0.72 | 2.40 x 1.68 | 0.157 | 0.151 | 8 | 4 | 0.300 | 0.420 | 32 |
+| 1 | standard | X -4.20..-3.65, Z -3.50..-0.30, 2.50 | 0.72 | 3.20 x 1.78 | 0.210 | 0.213 | 4 | 8 | 0.800 | 0.2225 | 32 |
+| 2 | double_wide | X -4.20..-3.65, Z +0.50..+3.60, 2.50 | 0.72 | 3.10 x 1.78 | 0.399 | 0.220 | 4 | 8 | 0.775 | 0.2225 | 32 |
+| 3 | transparent | X -2.15..-1.45, Z -3.50..-0.60, 2.20 | none | 2.90 x 2.20 | 0.210 | 0.213 | 4 | 8 | 0.725 | 0.275 | 32 |
+| 4 | slipcase | X -2.15..-1.45, Z +0.60..+3.30, 1.35 | none | 2.70 x 1.35 | 0.244 | 0.221 | 8 | 4 | 0.3375 | 0.3375 | 32 |
+| 5 | micro | X -3.50..-1.10, Z -5.50..-5.05, 2.40 | 0.72 | 2.40 x 1.68 | 0.157 | 0.151 | 4 | 8 | 0.600 | 0.210 | 32 |
 
-Every cabinet closes at 32 rows and 256 slots. **The shelves fill the usable height**: `actualShelfPitch = H / shelves`, so the top shelf sits against the top rail and there is no leftover band anywhere. That is one rule, and it is the one that decides every tape's Y. The minimum check is the guard: cabinet 2 needs 1.759 m of its 1.78 m (0.223 m a shelf against a 0.220 m minimum) and is the tightest in the room, so it is the first cabinet the test walks.
+Every cabinet closes at 32 rows and 256 slots, and every one now packs vertically: shelf pitches are 0.2225, 0.2225, 0.275, 0.3375 and 0.210 m against tape heights of 0.138, 0.145, 0.138, 0.146 and 0.076 m, so the air above a shelf is 0.085, 0.078, 0.137, 0.191 and 0.134 m. **The shelves fill the usable height** (`actualShelfPitch = H / S`), so the top shelf sits against the top rail and there is no leftover band; the minimum check `S * shelfPitch(f) <= H` is the guard, and cabinet 2 at 1.759 m of its 1.78 m is the tightest, so it is the first the test walks.
 
-Horizontally the same rule applies: `columnPitch = L / C` and the bay is `rowLength` wide, centred in its column, so the extra is air between two groups, never a wider bay. Cabinet 1 therefore has 0.400 m columns holding 0.210 m bays, which is what makes a placard read as belonging to one group rather than to a gap.
+Horizontally, `columnPitch = L / C` with the bay `rowLength` wide and centred, so the surplus is air between two groups, never a wider bay: cabinet 1 has four 0.800 m columns holding four 0.210 m bays, and each group's placard stands in that air. Cabinet 4 is the loosest vertically at 0.191 m of air, because its 1.35 m carcass cannot hold eight shelves of 0.221 m; that is his height and the plan keeps it.
+
+**The four columns also match his reference.** A placard above a column of one group (`♥ 05`) needs a column that is one group wide, which is what C = 4 with S = 8 gives: eight groups stacked in a column, each with its own placard above its own bay.
 
 The user's own arithmetic reproduces from these formulas: 4 groups a shelf x 8 shelves for double_wide, 0.22 m pitch, four groups across 1.60 m of the 3.10 m length; 8 groups a shelf x 4 shelves for slipcase, 8 x 0.244 = 1.95 m of the 2.70 m length; 8 x 4 for micro.
 
@@ -169,7 +173,7 @@ Table 1 is at +0.30 rather than revision 2's -0.40 because at -0.40 its west edg
 | `table-1` | table | -0.40..+1.00 | +0.50..+1.10 | 0.78 |
 | `table-2` | table | +0.70..+2.30 | -2.10..-1.50 | 0.78 |
 | `floor-centre` | floor | -1.10..+1.80 | +2.00..+3.20 | 0 |
-| `floor-back` | floor | -0.20..+2.40 | -4.45..-3.35 | 0 |
+| `floor-back` | floor | -0.20..+2.40 | -4.20..-3.35 | 0 |
 | `floor-right` | floor | +2.60..+4.00 | +0.30..+2.10 | 0 |
 
 **Skill surfaces** (the two containers the skills add) are in `SKILL_SURFACES` and stay out of the scatter list, exactly as `layout.ts:288-299` records: a cart the player has not bought must not have tapes on it at boot.
@@ -205,9 +209,10 @@ The transparent tapes stand **upright** (his decision, subject to the design cri
 **Sorting: the tapes are one pool, so the tray is split into a back half and a front half.** All 256 transparent tapes are one merged pool (that is what makes the ink pass's geometry contiguous and what the 19 draw calls of Step 1 measure), so a tape cannot carry a per-tray order. The acrylic therefore splits into **two merged meshes per cabinet**, each covering all 32 bays:
 
 - **backs and sides**, all 32 trays, merged: `renderOrder` 0, before every tape;
-- **front lips**, all 32 trays, merged: `renderOrder` 4, after every tape.
+- **front lip panels**, all 32 trays, merged: `renderOrder` 4, after every tape;
+- **rim strips**, all 32 trays, merged: `renderOrder` 5, after the lip panels.
 
-The tapes keep their own three bands between them (reels 1, shell 2, strip 3). A lip is therefore always in front of every tape in the cabinet and a back panel always behind every tape, which is the ordering a player sees when standing at the cabinet. Two draw calls a cabinet, not thirty-two, and section 11 counts two.
+The tapes keep their own three bands between them (reels 1, shell 2, strip 3). **No acrylic element shares a band with any tape element**, which is the point: the rim is the part that must always be in front of a seated tape, so it sits at 5 with nothing else. A lip is therefore always in front of every tape in the cabinet and a back panel always behind every tape, which is the ordering a player sees when standing at the cabinet. Three draw calls a cabinet, not thirty-two, and section 11 counts three.
 
 **The limit this accepts:** a tape on a far shelf seen through a near shelf's back panel is drawn before that panel rather than after it, so it misses the panel's 22% tint. The panels are near edge-on from every standing position and the acceptance frame in 14.4 stages the case, so it is a documented limit rather than a discovery. Fixing it would need a tape pool per shelf, which costs 4 draw calls a cabinet and breaks the ink pass's single contiguous pool.
 
@@ -219,7 +224,8 @@ The tapes keep their own three bands between them (reels 1, shell 2, strip 3). A
 | Transparent shell | `translucentShellMaterial()`, opacity 0.38, `FrontSide` | **true** | false | 2 | cast off |
 | Printed strip and spine card | `printedArtMaterial()`, **opaque**, no alpha in the material | false | true | 3 | off |
 | Acrylic backs and sides, all 32 merged | toon, opacity 0.22, `DoubleSide` | true | false | 0 | off |
-| Acrylic front lips, all 32 merged | unlit `#F4ECE0`, opacity 0.85 | true | false | 4 | off |
+| Acrylic front lip panels, all 32 merged | toon, opacity 0.22, `DoubleSide` | true | false | 4 | off |
+| Acrylic rim strips, all 32 merged | unlit `#F4ECE0`, opacity 0.85 | true | false | 5 | off |
 
 The strip's `faceCoverage` is 0.2 (`formats.ts:95`) and the printed art is baked into the strip's own atlas cell, so the strip is a solid opaque quad of the right aspect. Revision 1's "opaque, alpha 0.625" was two materials in one row; there is no alpha.
 
@@ -242,10 +248,10 @@ Revision 1 gave no energies, no frustum, no disposition of the existing lights, 
 | Light (`lighting.ts`) | Disposition |
 | --- | --- |
 | `sun` | **Replaced.** New position (+9.00, +7.50, +2.00), target (0.00, 1.20, 0.00), colour `#FFBC75`, energy **2.10**, shadow map 2048 |
-| `sky` | **Replaced, same name, new type**: becomes the room's only `HemisphereLight` (sky `#FFF2DC`, ground `#A86E42`, energy 0.65). `LightingRig.sky` is retyped from `DirectionalLight` to `HemisphereLight` |
+| `sky` | **Replaced and renamed `skyBounce`**: the room's only `HemisphereLight` (sky `#FFF2DC`, ground `#A86E42`, energy 0.65). `LightingRig.sky` is retyped and renamed |
 | `roomFill` | **Deleted.** Its own comment says it must go when the window lands, and this step lands three |
 | `cool` | **Kept**, re-valued: colour `#A8BCD6`, energy 0.55, position (-4.00, 2.50, +3.00) |
-| `bounce` | **Kept**, re-valued: colour `#FFC79A`, energy 0.30, position (+0.50, -3.00, +1.50) |
+| `bounce` | **Kept and renamed `floorBounce`**: still a `DirectionalLight`, colour `#FFC79A`, energy 0.30, position (+0.50, -3.00, +1.50) |
 | `shelfFill` | **Kept and re-aimed** at cabinet 1: colour `#FFD9B0`, energy 1.6, position (-3.20, 1.60, -1.90), distance 4.2 |
 | `shelfFillRight` | **Kept and re-aimed** at cabinets 3 and 4: colour `#FFD9B0`, energy 1.3, position (-1.20, 1.60, +1.40), distance 4.0 |
 | `tableFill` | **Kept**, re-placed over Table 2: (-1.35, 1.75, -1.05) -> (+1.50, 1.75, -1.80), distance 3.2 |
@@ -255,7 +261,7 @@ Revision 1 gave no energies, no frustum, no disposition of the existing lights, 
 **The new rig:**
 
 - **Key:** `DirectionalLight` at (+9.00, +7.50, +2.00) aimed at (0.00, 1.20, 0.00), `#FFBC75`, energy **2.10**, the only *directional* shadow caster, `PCFSoftShadowMap`, 2048. **Shadow frustum 7.0**, up from 5.5: the room's diagonal grew with the floor, and 7.0 is the smallest half-extent that covers every surface the sun can reach in the new frame (5.5 was measured for 8.0 x 7.0; the new room is 8.40 x 11.00, and the far corner is 6.94 m from the light's axis). At 2048 that is 6.8 mm per texel, so a 60 mm mullion still reads as a bar. `near` 0.5, `far` 40, `bias` -0.0004, `normalBias` 0.02.
-- **Bounce:** `bounce` stays a `DirectionalLight`, re-valued to energy **0.30**. There is exactly one hemisphere in the room and it is `sky`; the two energies 0.65 and 0.30 belong to `sky` and `bounce` respectively, and the returned rig is `{ sun: DirectionalLight, sky: HemisphereLight, cool: DirectionalLight, bounce: DirectionalLight, shelfFill: PointLight, shelfFillRight: PointLight, tableFill: PointLight, pendantA: PointLight, pendantB: PointLight, terracotta: PointLight, lamp: SpotLight, ambient: AmbientLight }`. `roomFill` is not in it.
+- **Bounce:** two lights, two names, no shared noun. `skyBounce` is the single `HemisphereLight` (energy 0.65) and `floorBounce` is the kept `DirectionalLight` (energy 0.30). The returned rig is exactly `{ sun: DirectionalLight, skyBounce: HemisphereLight, cool: DirectionalLight, floorBounce: DirectionalLight, shelfFill: PointLight, shelfFillRight: PointLight, tableFill: PointLight, pendantA: PointLight, pendantB: PointLight, terracotta: PointLight, lamp: SpotLight, ambient: AmbientLight }`, twelve nodes, and `roomFill` is not in it. `lighting.spec.ts` asserts those twelve names and their types, so a renamed or missing node fails the build.
 - **Practicals, `castShadow = false` except the lamp:** two pendants over the centre aisle at Y 2.75, positions (-1.20, 2.75, +1.20) and (-1.20, 2.75, -2.20), energy 0.9, distance 5.0; the terracotta shelf lamp on Table 1, energy 0.5, distance 2.4.
 - **Atmosphere:** `FogExp2` `#F2D5B1` at **0.006**, down from revision 1's 0.010, because an 11 m room at 0.010 puts about 1% haze on a tape at arm's length and 10% on the far wall. Fog does not reach `ShaderMaterial`s (the printed art and the decals), which is why it stays low: the far wall may haze, a printed symbol may not.
 - **Dust motes:** one `Points` cloud, 400 points, 0.8-1.6 mm, colour `#FFE9C9`, opacity 0.35, bounds X -4.0..+4.0, Y 0.3..2.8, Z -5.2..+5.2, drift 0.02 m/s on a 12 s loop, owned by `lighting.ts`, animated on the existing single loop.
@@ -276,18 +282,18 @@ The ink pass and the ACES 0.80 tone curve are untouched. If the room reads dark,
 export function slotWorld(cabinet: CabinetSpec, row: number, slot: number): Vec3
 ```
 
-**Row order is fixed: rows are numbered along a shelf first, then up the shelves.** For cabinet `c` with `C` columns and `S` shelves, row `r` sits at column `r % C` and shelf `floor(r / C)`. Within a column, slot `j` runs left to right in the direction of the facing's right-hand vector. This is the mapping the reference placard implies (a placard above a column of one group), and it is asserted by a test that walks all 32 rows of every cabinet.
+**Row order is fixed: rows are numbered along a shelf first, then up the shelves.** For cabinet `c` with `C` columns and `S` shelves, row `r` sits at column `r % C` and shelf `floor(r / C)`; with C = 4 and S = 8, rows 0-3 are the bottom shelf and rows 28-31 the top. Within a column, slot `j` runs left to right in the direction of the facing's right-hand vector. This is the mapping the reference placard implies (a placard above a column of one group), and it is asserted by a test that walks all 32 rows of every cabinet.
 
 **One worked result**, cabinet 1 (standard, facing `+x`, carcass X -4.20..-3.65, Z -3.50..-0.30, cupboard 0.72, C 8, S 4, column pitch 0.400, shelf pitch 0.445):
 
 ```
-columnCentreZ(r=0) = -3.50 + 0.400 * (0 + 0.5)          = -3.30
-shelfCentreY(r=0)  =  0.72 + 0.445 * (0 + 0.5)          =  0.9425
-slotZ(j)           = -3.30 - (7 * 0.02625)/2 + j*0.02625 = -3.3919 + 0.02625j
+columnCentreZ(r=0) = -3.50 + 0.800 * (0 + 0.5)          = -3.10
+shelfCentreY(r=0)  =  0.72 + 0.2225 * (0 + 0.5)         =  0.8313
+slotZ(j)           = -3.10 - (7 * 0.02625)/2 + j*0.02625 = -3.1919 + 0.02625j
 tapeX              = -3.65 + 0.09/2 + 0.02               = -3.585   (recessed 20 mm behind the face)
 ```
 
-`slotWorld(cabinet1, 0, 0)` = (-3.585, 0.9425, -3.3919).
+`slotWorld(cabinet1, 0, 0)` = (-3.585, 0.8313, -3.1919), and row 5 is column 1, shelf 1: Z -3.10 + 0.800 = -2.30, Y 0.72 + 0.2225 * 1.5 = 1.0538.
 
 **What is deleted or retyped.** `Row`, `Bay`, `BAYS`, `BAYS_FINAL`, `ROWS`, `GROUPS`, `ROW_LEN`, `RIGHT_LEVELS`, `RIGHT_WINDOWS`, `BACK_LEVELS`, `BACK_SLOT_X`, `rowChannel()` and `rowChannels()` all go; `rowChannel` and `rowChannels` come back cabinet-derived in `cabinets.ts` (the grab volume and the corridor test read them). `Group.rowIds: [number, number]` becomes `rowIds: Record<FormatId, number>`, which is the type change revision 1 never mentioned. `model.ts` and `game/shell.ts` read `rowIds` and are updated with it.
 
@@ -299,7 +305,9 @@ A tape's id stays a **number**, because `checkOneToOne`, `chooseLoose`, `TraySta
 id = FORMAT_IDS.indexOf(format) * SLOTS_PER_FORMAT + slot    // 0..1279, stable
 ```
 
-An id is now a function of (format, slot) and not of the position in the active list, so dropping a cabinet cannot renumber a surviving tape. `board.ts`'s `idFor()` changes and nothing else does: `PlannedTape.id` stays `number`, `group` stays `number`, `supportGraphSchema`'s positive-integer rule still holds, and the tray keeps its numeric ids. Section 16's entry for `board.ts` is therefore "id derivation", not "ids only".
+An id is now a function of (format, slot) and not of the position in the active list, so dropping a cabinet cannot renumber a surviving tape. `PlannedTape.id` stays `number`, `group` stays `number`, `supportGraphSchema`'s positive-integer rule still holds, and `tray.ts`, `drag.ts` and `interaction.ts` keep their numeric types.
+
+**The lookup changes with it.** `checkOneToOne` (`board.ts:156-161`) resolves a tape's home as `plan.slots[tape.id]`, which is only correct while an id is a slot index. It becomes `plan.slotsByFormat[tape.format][tape.slot]`, built once by `planSlots`. That is the one place the id change is more than arithmetic, and the 1:1 invariant in section 3 depends on it, so `board-live.spec.ts` asserts `checkOneToOne` returns empty after a cabinet is dropped from the active set. Section 16's entry for `board.ts` is "id derivation and the `checkOneToOne` lookup".
 
 ### 9.3 The board is live
 
@@ -398,7 +406,9 @@ That is inside 900k with 124k of headroom at five cabinets, and it does not cut 
 
 **Named machine and measurement.** The perf suite (`tests/unit/perf.spec.ts` and the e2e run) records `renderer.info.render.triangles`, `.calls`, and a 120-frame mean frame time at 1920 x 1080 with the ink pass on, at both configurations, and prints the numbers into the checkpoint report. The user's GPU is recorded in that report; the gate is judged on his machine, not on a spec sheet.
 
-**Draw calls.** Step 1 measured 19 for five formats' merged pools, so a format is about 3.8 calls (shell, decal, spine). At the **default three cabinets**: 12 tape pools + 1 transparent LOD pool + 1 placards (instanced) + 2 acrylic + 2 inactive blinds + the room's own ~14 = **32**. At **five cabinets**: 19 + 1 + 1 + 2 + 0 blinds + ~14 = **37**. The acrylic is two calls a cabinet, not thirty-two, because the tapes are one pool (section 7).
+**Draw calls.** Step 1 measured 19 for five formats' merged pools, so a format is about 3.8 calls (shell, decal, spine). At the **default three cabinets**: 12 tape pools + 1 transparent LOD pool + 1 placards (instanced) + 3 acrylic + 2 inactive blinds + the room's own ~14 = **33**. At **five cabinets**: 19 + 1 + 1 + 3 + 0 blinds + ~14 = **38**. The acrylic is three calls a cabinet, not thirty-two, because the tapes are one pool (section 7); there is one strategy in this document and the earlier counts that added both are withdrawn.
+
+**Fragment cost, and what is not modelled.** The rig grows from ten lights to twelve in a forward renderer, and every light is paid per fragment on three passes (base, ink, shadow). This plan does not pretend to model that: it states the count, keeps it to twelve, and judges the result on the measured frame time, which the perf suite records alongside the triangles and draw calls. If the frame time misses with the triangles inside budget, the light count is the first thing to cut (the two pendants and the terracotta are the cheapest to lose), and the look gate decides whether they were earning their cost.
 
 **Fallback ladder if five cabinets miss 16.6 ms:** 1) transparent LOD distance 3.5 -> 2.5 m; 2) per-cabinet frustum culling (five merged room meshes instead of one); 3) drop the acrylic lip mesh and keep the backs only, which removes one call a cabinet and loses the lip's read; 4) report to the user with measured numbers and ask which cabinet set he wants. The default set is his decision and is not a perf mitigation.
 
@@ -424,7 +434,7 @@ That is inside 900k with 124k of headroom at five cabinets, and it does not cut 
 
 1. **Old saves are lost.** A v1 file is rejected, not migrated, and the player starts a fresh board. His decision, and the cost is a save he cannot carry forward. The file is left on disk.
 2. **A tape knocked behind a cabinet is unrecoverable today.** No existing system returns an out-of-bounds tape to play. Step 2 adds a bounds check to the physics step: a tape whose centre leaves the room AABB, or falls below Y -0.2, returns to its cabinet home with its pose reset, and a test drives a tape through a wall to prove it.
-3. **The transparent blend is order-fixed, not depth-correct.** Two cases: a tape behind a lip it should be in front of, which the geometry prevents and the acceptance frame catches; and a tape on a far shelf seen through a near shelf's back panel, which misses that panel's 22% tint because all tapes share one band. The second is accepted, documented in section 7, and staged in 14.4.
+3. **The transparent blend is order-fixed, not depth-correct.** Three cases: a tape behind a lip it should be in front of, which the geometry prevents and the acceptance frame catches; a tape on a far shelf seen through a near shelf's back panel, which misses that panel's 22% tint because all tapes share one band; and a tape coplanar with a rim, which the separate rim band at 5 handles by order rather than by depth, so it is correct from the front and can read wrong from a steep angle. The second and third are accepted, documented in section 7, and staged in 14.4.
 4. **Five cabinets may miss 16.6 ms on his machine.** The LOD is designed to land at 772k triangles, but the room's 260k is an estimate until measured. The fallback ladder is in section 11, and the last rung is asking him rather than silently cutting content.
 5. **The look gate can fail.** A new rig on a room 65% larger may not read as golden hour. The rig is re-tuned before the baselines are shot; the baselines are the gate, and no baseline is committed until the frames are reviewed by eye.
 6. **Eight baselines are a full visual review, not a diff.** Every frame must be looked at, and that is the largest single block of review time in the step.
@@ -443,7 +453,7 @@ That is inside 900k with 124k of headroom at five cabinets, and it does not cut 
 | `threejs/tests/unit/board-live.spec.ts` | new | The live board is the plan: 256 tapes an active cabinet, ids are `format:group:slot`, `checkOneToOne` returns empty at both configurations, and 31 non-empty cabinet sets are exercised (the 31 non-empty subsets of five formats) |
 | `threejs/tests/unit/room.spec.ts` | rewrite | Walls, windows, door and the clerestory at his coordinates; glass does not cast; `ROOM_DIMS` is gone and `layout.ROOM` is the only size |
 | `threejs/tests/unit/lighting.spec.ts` | rewrite | Every light in section 8 exists with its energy and position; `roomFill` is absent; the lamp casts shadows; the key's frustum is 7.0 and its shadow camera covers the room's far corner |
-| `threejs/tests/unit/acrylic.spec.ts` | new | Each material's `transparent`, `depthWrite` and order band; the acrylic backs draw at 0 and the lips at 4, so every tape sits between them; the tapes are one pool per format and no tape carries a per-tray order; the lip's top is at 19% of each format's height and below the strip's bottom edge |
+| `threejs/tests/unit/acrylic.spec.ts` | new | Each material's `transparent`, `depthWrite` and order band; the acrylic backs draw at 0, the lip panels at 4 and the rims at 5, so every tape sits between them and no acrylic element shares a band with a tape; the tapes are one pool per format and no tape carries a per-tray order; the lip's top is at 19% of each format's height and below the strip's bottom edge |
 | `threejs/tests/unit/save-v2.spec.ts` | new | A v1 file is rejected with `unknown save version 1`, `loadSave` returns null, the file on disk is untouched; a v2 round-trip restores ids, active set and milestones; a tape whose surface id no longer exists returns to its cabinet home |
 | `threejs/tests/unit/milestones.spec.ts` | new | Each kind's completion count at both configurations: 96/32/3/1 and 160/32/5/1 |
 | `threejs/tests/unit/perf.spec.ts` | new | Draw calls and triangles at both configurations, with the LOD on, against the section 11 table; fails if the transparent LOD pool is missing |
@@ -460,9 +470,11 @@ He names them; these are the positions the plan proposes and the framing each is
 | 1 | `01_entry` | (0.80, 1.62, +4.30) | (0.00, 1.40, -2.00) | 62 | the first frame, the spawn view |
 | 2 | `02_bank` | (-1.00, 1.55, +0.60) | (-4.00, 1.45, +0.60) | 70 | the -X bank, standard above double_wide |
 | 3 | `03_islands` | (+1.60, 1.55, +2.20) | (-1.80, 1.30, -0.20) | 68 | both islands and the aisle behind them |
-| 4 | `04_trays` | (-2.60, 1.40, -1.20) | (-1.80, 1.20, -1.20) | 46 | the acrylic trays and the transparent format close |
+| 4 | `04_trays` | (-1.10, 1.40, -1.20) | (-1.60, 1.20, -1.20) | 46 | the acrylic trays and the transparent format close |
 | 5 | `05_bench` | (+1.10, 1.45, -3.60) | (+1.10, 0.95, -5.20) | 62 | the bench, the lamp's pool, the pegboard |
 | 6 | `06_overview` | (+3.60, 2.90, +4.60) | (-2.20, 1.10, -1.60) | 74 | the whole shop from the front-right corner |
+
+**Every camera is checked against the facing column before the baselines are shot.** Cabinet 3 faces `+x` with its face at X -1.45, so revision 2's `04_trays` at X -2.60 stood in the service aisle photographing a plain back panel; it now stands at X -1.10, in front of the face, looking back at it. `probe.spec.ts` asserts, for each camera, that its position is on the facing side of the cabinet it frames (the dot product of the position minus the carcass centre with the facing normal is positive), so a camera behind a cabinet fails the test rather than the review.
 
 They are exported as `SHOP_CAMERAS` from `layout.ts`, replacing `DIAGNOSTIC_CAMERAS` in place, so `cameras.ts:18` (`PRESETS = DIAGNOSTIC_CAMERAS`), `probe.ts` and `debug.ts` keep one import and only its name changes.
 
@@ -501,11 +513,13 @@ Five phases. Each leaves the build green and testable; each ends in one commit o
 
 **Create:** `threejs/src/three/cabinets.ts`; `threejs/tests/unit/{cabinets,board-live,acrylic,save-v2,milestones,perf}.spec.ts`.
 
-**Modify, source:** `threejs/src/three/{layout,room,lighting,materials,decals,cassettes,tape-physics,cameras,debug,probe,factory-view,interaction,formats,hud,tray,board}.ts`; `threejs/src/game/{save,shell,model,constants,achievements,notebook}.ts`; `threejs/src/main.ts`.
+**Modify, source:** `threejs/src/three/{layout,room,lighting,materials,decals,cassettes,tape-physics,cameras,debug,probe,factory-view,interaction,drag,formats,hud,tray,board}.ts`; `threejs/src/game/{save,shell,model,constants,achievements,notebook}.ts`; `threejs/src/main.ts`.
 
-Named individually because a phase needs them and revision 2's list missed them: `hud.ts` (the combo predicate), `tray.ts` (numeric ids and `traySlot` order), `formats.ts` (`DEFAULT_ACTIVE_FORMATS`), `game/constants.ts` (`SCATTER_SURFACES` derived from `SURFACES`), `board.ts` (id derivation), `layout.ts` (`ROOM`, `TAPE_SIZE.min` 75 -> 100, `SHOP_CAMERAS`, `STATIONS`, `REPAIR_VIEW`, `SURFACES`, `SKILL_SURFACES`, `NOTEBOOK_AT`).
+Named individually because a phase needs them and revision 2's list missed them: `hud.ts` (the combo predicate), `tray.ts` (numeric ids and `traySlot` order), `drag.ts` (the drag's tape id and drop target), `formats.ts` (`DEFAULT_ACTIVE_FORMATS`), `game/constants.ts` (`SCATTER_SURFACES` derived from `SURFACES`), `board.ts` (id derivation and the `checkOneToOne` lookup), `layout.ts` (`ROOM`, `TAPE_SIZE.min` 75 -> 100, `SHOP_CAMERAS`, `STATIONS`, `REPAIR_VIEW`, `SURFACES`, `SKILL_SURFACES`, `NOTEBOOK_AT`, `BENCH_REACH_M`, `NOTEBOOK_REACH_M`).
 
-**Modify, tests:** `threejs/tests/unit/{room,lighting,spatial-room,board,save,tray,hud,interaction,cassettes,spatial,formats}.spec.ts`; `threejs/tests/visual/probe.spec.ts`; `threejs/tests/e2e/{walk,journey,rowcomplete,tray,drag,hover,swap,factory}.spec.ts`.
+**Modify, tests:** `threejs/tests/unit/{room,lighting,spatial-room,board,save,tray,hud,interaction,cassettes,spatial,formats,model,materials,decals,achievements,notebook}.spec.ts`; `threejs/tests/visual/probe.spec.ts`; `threejs/tests/e2e/{walk,journey,rowcomplete,tray,drag,hover,swap,factory}.spec.ts`.
+
+Every one of those specs compiles against a type this step changes, which is why they are listed: `board`, `tray`, `hud`, `save`, `model`, `cassettes`, `materials`, `decals`, `interaction`, `achievements` and `notebook` are the eleven the re-review caught, and `spatial` and `formats` assert geometry the derivation now produces.
 
 **Modify, docs:** `AGENTS.md`; `specs/001-tidy-tapes-3d/spec.md`; `LESSONS_LEARNED.md`.
 
@@ -531,7 +545,7 @@ Named individually because a phase needs them and revision 2's list missed them:
 9. `SHELF_CLEARANCE` = 0.075 m, and every shelf count derived from it.
 10. The inactive cabinets are built with a drawn fabric blind rather than left empty.
 11. The transparent interior gets a 3.5 m LOD (586 -> 62 triangles) instead of any cabinet cut.
-12. The acrylic splits into backs (before the tapes) and lips (after them), two draw calls a cabinet, with the cross-shelf tint accepted as a limit.
+12. The acrylic splits into backs (band 0), lip panels (4) and rims (5), three draw calls a cabinet, with the cross-shelf tint and the steep-angle rim accepted as limits.
 13. Tape ids become `format * 256 + slot`, so a set change cannot renumber them.
 14. No save migration; a v1 file is rejected and left on disk.
 15. The lamp stays a shadow caster and moves to the bench; `roomFill` is deleted.
@@ -566,6 +580,34 @@ Five fresh reviewers read revision 1 with no context: zoom-out (6 blocking), com
 | `worldgen.ts`'s fate and `lighting.spec.ts` are unlisted | zoom-out, codebase-details | §16, §14.1 |
 | The spawn does not look at the cabinets | zoom-out | §5, §14.2 |
 | "his" with no name, and 14:33 with no date | comprehension | §3 |
+
+### The R2 re-reviews
+
+Revision 2 was re-reviewed by implementation-readiness and design-critic, on the same packets, because a revised document has not been reviewed. They returned six and five blocking findings, and revision 3 resolves them:
+
+| Finding (R2 re-review) | Resolved in |
+| --- | --- |
+| Per-tray tape ordering cannot be built from one merged pool | §7, the acrylic split into backs (0), lip panels (4), rims (5) |
+| The rim shares the tapes' band | §7, the band table |
+| `04_trays` stands behind cabinet 3 | §14.2, moved, plus a facing assertion in `probe.spec.ts` |
+| The write allowlist omits five source files and eleven specs | §16 |
+| A string tape id breaks `checkOneToOne` and four typed consumers | §9.2, numeric ids and a rewritten lookup |
+| Phase 1 cannot compile green | §15, phase 1 builds beside the old room and deletes nothing |
+| Save v2 drops tray order and stacks | §10, `traySlot` and `stacks` |
+| Two placement tables the save reads are missing | §6, `SKILL_SURFACES` and the notebook host |
+| Shelves fill the height, or the leftover is display spacing | §4, one rule: shelves fill, and shelves are maximised before columns |
+| Cabinets 1 and 3 read half empty at 0.445 and 0.550 m | §4, S-first derivation gives 0.2225 and 0.275 m |
+| `floor-centre` contains Table 1 | §6, the prop table and the scatter table re-placed |
+| The draw-call total counts two tray strategies | §11, one strategy, 33 and 38 |
+| Two lights called Bounce | §8, `skyBounce` and `floorBounce`, twelve named nodes |
+
+**What revision 3 does not fix, and why:**
+
+- **v1 save migration.** Not attempted; a v1 row has no defined mapping to a (format, group) pair, and a guess would look like corruption. His decision, carried as risk 1.
+- **The acrylic cross-shelf tint and the steep-angle rim.** Accepted as limits with acceptance frames rather than fixed, because fixing either costs a tape pool per shelf and breaks the ink pass's contiguous geometry.
+- **Cabinet 4's 0.191 m of air.** Its 1.35 m carcass cannot hold eight shelves, so 8 columns x 4 shelves is the only arrangement; the height is his.
+- **The room's 260k triangles.** Still an estimate. The perf suite measures it first, and the gate is the measured frame time, not the estimate.
+- **A fragment-cost model for twelve lights.** Not modelled. The plan states the count, keeps the number small, names which lights go first if the frame time misses, and judges on measurement.
 
 **Where two reviewers disagreed, and which way this revision went:**
 
