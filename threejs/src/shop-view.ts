@@ -73,7 +73,10 @@ export function bootShop(container: HTMLElement): ShopHandle {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.8;
+  const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const exposureParam = Number(query?.get('exposure'));
+  const sunParam = Number(query?.get('sun'));
+  renderer.toneMappingExposure = Number.isFinite(exposureParam) && exposureParam > 0 ? exposureParam : 0.8;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
@@ -92,6 +95,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   // The shop's floor is 65% larger than the old room's, so the sun's shadow
   // camera is widened to the plan's 7.0 m half-extent.
   const sun = lighting.sun;
+  if (Number.isFinite(sunParam) && sunParam > 0) sun.intensity = sunParam;
   sun.position.set(9.0, 7.5, 2.0);
   sun.target.position.set(0, 1.2, 0);
   sun.shadow.camera.left = -7.0;

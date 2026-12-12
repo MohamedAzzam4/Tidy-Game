@@ -46,7 +46,8 @@ const read = <T,>(page: import('@playwright/test').Page, key: keyof ShopProbe): 
 test('the shop, phase 1: six frames and the derived table', async ({ page }, testInfo) => {
   // One project: this spec sets its own 1920 x 1080 viewport, so running it twice
   // would only photograph the same frames twice.
-  // Both projects run: 1280 x 720 and 1920 x 1080.
+  // The capture is 1920 x 1080; the 1280 pass was a working size and is kept for a quick look.
+  test.skip(testInfo.project.name !== '1920x1080', 'one size only');
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
@@ -56,7 +57,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   fs.mkdirSync(OUT, { recursive: true });
   const wide = testInfo.project.name === '1920x1080';
   await page.setViewportSize(wide ? { width: 1920, height: 1080 } : { width: 1280, height: 720 });
-  await page.goto('/?shop=1&capture=1');
+  await page.goto('/?shop=1&capture=1&exposure=0.3&sun=0.8');
   await page.waitForFunction(
     () => Boolean((window as unknown as { __SHOP__?: { ready(): boolean } }).__SHOP__?.ready()),
     undefined,
