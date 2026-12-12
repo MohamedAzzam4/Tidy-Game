@@ -15,12 +15,13 @@ import * as THREE from 'three';
 import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slotWorld, type Cabinet } from './three/cabinets';
 import { checkOneToOne, planSlots, tapesFromSlots } from './three/board';
 import { CassettePools } from './three/cassettes';
-import { formatOf } from './three/formats';
+import { FORMAT_IDS, formatOf } from './three/formats';
 import { shellColor } from './three/materials';
 import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
 import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
 import { InkPass } from './three/ink';
 import { createWalker } from './three/player';
+import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
 
 // Pull the tape bottoms onto the boards and expose the depth seams. These
@@ -31,6 +32,10 @@ function shopTapePosition(cabinet: Cabinet, row: number, slot: number): THREE.Ve
   at.y = cabinet.cupboard + cabinet.shelfPitch * Math.floor(row / cabinet.columns)
     + (row >= cabinet.columns ? 0.009 : 0) + format.widthM / 2;
   return at;
+}
+
+function meshTriangles(mesh: THREE.Mesh): number {
+  return (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3;
 }
 
 export interface ShopCamera {
@@ -81,6 +86,7 @@ export interface ShopHandle {
     };
   };
   triangles(): number;
+  lod(): { near: number; far: number; detailedTrianglesPerTape: number; proxyTrianglesPerTape: number };
   cabinets(): {
     format: string;
     facing: string;
@@ -164,16 +170,17 @@ export function bootShop(container: HTMLElement): ShopHandle {
     scene.fog = null;
   }
 
-  const shop = buildShopScene({ bare });
 
   // Step 2, phase 2: the board, seated on the cabinets. One tape per slot of
   // every active cabinet, at the position `slotWorld` derives, and one placard
   // per group above its bay.
-  const formatsParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('formats') : null;
-  const active = formatsParam
-    ? (formatsParam.split(',').filter(Boolean) as typeof DEFAULT_SHOP_FORMATS[number][])
+  const formatsParam = params?.get('formats');
+  const active = formatsParam === 'all' ? [...FORMAT_IDS] : formatsParam
+    ? FORMAT_IDS.filter((format) => formatsParam.split(',').includes(format))
     : [...DEFAULT_SHOP_FORMATS];
+  if (active.length === 0) active.push(...DEFAULT_SHOP_FORMATS);
   const plan = planSlots(active);
+  const shop = buildShopScene({ bare, activeFormats: active });
   const pools = new CassettePools({
     capacity: plan.slots.length,
     decals: true,
@@ -183,6 +190,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   scene.add(pools.group);
   const matrix = new THREE.Matrix4();
   let seated = 0;
+  const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number; id: number }[] = [];
   const facingYaw: Record<string, number> = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
   // Diagnostics: `tapes=N` keeps only the bottom N shelves populated, and
   // `placard=magenta` paints the placards so they cannot be mistaken for a tape
@@ -202,6 +210,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     // born with, which draws stripes on the face instead of a label.
     pools.writeColor(id, shellColor(slot.group));
     pools.writeLabelIndex(id, slot.group);
+    if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group, id });
     seated += 1;
   }
 
@@ -221,48 +230,62 @@ export function bootShop(container: HTMLElement): ShopHandle {
     }
   }
 
-  // The transparent format's distance LOD (plan section 11): 586 triangles a
-  // tape within 3.5 m, a 12-triangle box proxy beyond it, one extra draw call
-  // for the proxy pool and a distance check four times a second rather than
-  // every frame. The detailed pool keeps its instance and is scaled to nothing
-  // when the proxy stands in, so the swap never changes the instance count.
-  const LOD_DISTANCE = 3.5;
-  const transparentSlots = plan.slots.filter((slot) => slot.format === 'transparent');
-  const proxy = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.138, 0.138, 0.0236),
-    new THREE.MeshToonMaterial({ color: '#F4ECE0' }),
-    Math.max(1, transparentSlots.length),
+  // The shop is a static display. Pack close tapes into the front of the
+  // detail pool and reduce each mesh's draw count. Far tapes have their own
+  // compact pool, so neither partition submits the other's triangles.
+  const transparentIndex = active.indexOf('transparent');
+  const detailMeshes = transparentIndex < 0 ? [] : [
+    pools.shells[transparentIndex], pools.decals[transparentIndex], ...pools.hulls,
+  ];
+  const internalMeshes: THREE.InstancedMesh[] = [];
+  if (transparentIndex >= 0) {
+    const art = pools.artOf('transparent');
+    for (const [name, geometry, color] of [
+      ['reels', art.reels, '#573835'], ['hubs', art.hubs, '#F1DFBA'],
+    ] as const) {
+      if (!geometry) continue;
+      const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshToonMaterial({ color }), transparentTapes.length);
+      mesh.name = `shop-transparent-${name}`;
+      mesh.count = 0;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      internalMeshes.push(mesh);
+      detailMeshes.push(mesh);
+      scene.add(mesh);
+    }
+  }
+  const proxy = transparentTapes.length === 0 ? null : new THREE.InstancedMesh(
+    makeShopProxy(formatOf('transparent')),
+    new THREE.MeshToonMaterial({ color: '#F1DFBA', vertexColors: true }),
+    transparentTapes.length,
   );
-  proxy.name = 'shop-transparent-proxy';
-  proxy.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-  for (let i = 0; i < transparentSlots.length; i += 1) proxy.setMatrixAt(i, hidden);
-  proxy.instanceMatrix.needsUpdate = true;
-  scene.add(proxy);
-
-  const proxyYaw = Math.PI / 2;
-  const proxyQuaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, proxyYaw, 0));
-  const proxyScale = new THREE.Vector3(1, 1, 1);
-  let lodAt = 0;
+  if (proxy) {
+    proxy.name = 'shop-transparent-proxy';
+    proxy.count = 0;
+    proxy.frustumCulled = false;
+    proxy.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(proxy);
+  }
+  for (const mesh of detailMeshes) mesh.frustumCulled = false;
+  // The static shop never uses interaction flashes or defect badges.
+  for (const mesh of [...pools.flashes, ...pools.defectPools]) mesh.count = 0;
+  let lodAt = -Infinity;
   const updateLod = (now: number): void => {
-    if (transparentSlots.length === 0 || now - lodAt < 250) return;
+    if (!proxy || now - lodAt < SHOP_LOD_INTERVAL_MS) return;
     lodAt = now;
-    const eye = camera.position;
-    transparentSlots.forEach((slot, index) => {
-      const cabinet = cabinetOf(slot.format);
-      const at = shopTapePosition(cabinet, slot.group, slot.slot);
-      const near = at.distanceTo(eye) <= LOD_DISTANCE;
-      const id = slot.index;
-      if (near) {
-        matrix.compose(at, proxyQuaternion, new THREE.Vector3(1, 1, 0.85));
-        pools.writeMatrix(id, matrix);
-        proxy.setMatrixAt(index, hidden);
-      } else {
-        pools.writeMatrix(id, hidden);
-        matrix.compose(at, proxyQuaternion, proxyScale);
-        proxy.setMatrixAt(index, matrix);
-      }
+    const { near, far } = partitionShopLod(transparentTapes, camera.position);
+    near.forEach((tape, i) => {
+      const id = transparentTapes[i].id; // dense render slot, not a persistent tape id
+      pools.writeMatrix(id, tape.matrix);
+      pools.writeColor(id, shellColor(tape.group));
+      pools.writeLabelIndex(id, tape.group);
+      for (const mesh of internalMeshes) mesh.setMatrixAt(i, tape.matrix);
     });
+    for (const mesh of detailMeshes) {
+      mesh.count = near.length;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    far.forEach((tape, i) => proxy.setMatrixAt(i, tape.matrix));
+    proxy.count = far.length;
     proxy.instanceMatrix.needsUpdate = true;
   };
 
@@ -310,7 +333,6 @@ export function bootShop(container: HTMLElement): ShopHandle {
   let ready = false;
   let frames = 0;
   const frameMs: number[] = [];
-  let lastMoteAt = performance.now();
   let lastFrameAt = performance.now();
   let statsAt = performance.now();
   let lastStats = { calls: 0, triangles: 0, meanMs: 0 };
@@ -361,8 +383,6 @@ export function bootShop(container: HTMLElement): ShopHandle {
     if (preset) applyPreset(preset);
     else applyWalker();
     updateLod(performance.now());
-    if (!params?.has('woodCompare')) shop.motes.rotation.y += 0.00008 * Math.min(50, performance.now() - lastMoteAt);
-    lastMoteAt = performance.now();
     renderer.info.reset();
     ink.render(scene, camera);
     const now = performance.now();
@@ -424,6 +444,12 @@ export function bootShop(container: HTMLElement): ShopHandle {
       };
     },
     triangles: () => renderer.info.render.triangles,
+    lod: () => ({
+      near: detailMeshes[0]?.count ?? 0,
+      far: proxy?.count ?? 0,
+      detailedTrianglesPerTape: detailMeshes.reduce((sum, mesh) => sum + meshTriangles(mesh), 0),
+      proxyTrianglesPerTape: proxy ? meshTriangles(proxy) : 0,
+    }),
     cabinets: () =>
       CABINETS.map((cabinet) => ({
         format: cabinet.format,
@@ -435,7 +461,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
         shelfPitch: Number(cabinet.shelfPitch.toFixed(4)),
         rows: cabinet.rows,
         slots: cabinet.rows * cabinet.slotsPerRow,
-        active: cabinet.format === 'standard' || cabinet.format === 'transparent' || cabinet.format === 'double_wide',
+        active: active.includes(cabinet.format),
       })),
     firstSlots: () =>
       CABINETS.map((cabinet) => {

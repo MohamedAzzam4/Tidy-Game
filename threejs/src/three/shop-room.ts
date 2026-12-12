@@ -12,7 +12,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { formatOf } from './formats';
+import { formatOf, type FormatId } from './formats';
 import {
   CABINETS,
   DEFAULT_SHOP_FORMATS,
@@ -21,7 +21,6 @@ import {
   shopWalls,
   type Cabinet,
 } from './cabinets';
-import { Rng } from '../game/rng';
 import { floorBoardTexture, plasterTexture, sunsetTexture, texturedToon, woodGrainTexture } from './room';
 import type { Collider } from './player';
 import type { RoomBuild, RoomOptions } from './room';
@@ -32,8 +31,6 @@ const colour = <T,>(hex: string): T => hex as unknown as T;
 export interface ShopBuild extends RoomBuild {
   /** The walk colliders the shop's furniture contributes. */
   colliders: Collider[];
-  /** The dust cloud, so the page can drift it. */
-  motes: THREE.Points;
 }
 
 const WALL_THICKNESS = 0.1;
@@ -528,39 +525,9 @@ function buildProps(
   return { group, surfaces, colliders };
 }
 
-/**
- * Dust in the sun: one `Points` cloud over the room, 400 motes, 1 mm, drifting.
- * The drift is a slow rotation of the whole cloud, which is cheap and reads the
- * same as per-mote motion at this density.
- */
-export function buildMotes(): THREE.Points {
-  const count = 400;
-  const positions = new Float32Array(count * 3);
-  const rng = new Rng(673);
-  for (let i = 0; i < count; i += 1) {
-    positions[i * 3] = (rng.next() * 2 - 1) * (SHOP_ROOM.halfX - 0.2);
-    positions[i * 3 + 1] = 0.3 + rng.next() * 2.5;
-    positions[i * 3 + 2] = (rng.next() * 2 - 1) * (SHOP_ROOM.halfZ - 0.2);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const motes = new THREE.Points(
-    geometry,
-    new THREE.PointsMaterial({
-      color: '#FFE9C9',
-      size: 0.0016,
-      transparent: true,
-      opacity: 0.35,
-      depthWrite: false,
-    }),
-  );
-  motes.name = 'shop-motes';
-  return motes;
-}
-
 /** The shop, in the shape `game/shell.ts` already knows how to consume. */
 export function buildShopScene(
-  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean } = {},
+  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean; activeFormats?: readonly FormatId[] } = {},
 ): ShopBuild {
   const bare = options.bare === true;
   const group = new THREE.Group();
@@ -582,7 +549,20 @@ export function buildShopScene(
     : texturedToon(woodGrainTexture(colour('#A9764C'), colour('#8A5A3B')), '#ffffff');
   const trimMaterial = new THREE.MeshToonMaterial({ color: '#F4ECE0' });
   const glassMaterial = new THREE.MeshToonMaterial({ color: '#FFE9C9', transparent: true, opacity: 0.1, depthWrite: false });
-  const blindMaterial = new THREE.MeshBasicMaterial({ color: '#554331' });
+  // Alternating warp/weft and broad folds, so a closed cabinet reads as linen.
+  const weave = new Uint8Array(64 * 32 * 4);
+  for (let y = 0; y < 32; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      const i = 4 * (y * 64 + x);
+      const fold = Math.round(12 * Math.cos(x * Math.PI / 8)) + ((x + y) % 2 ? 6 : -6);
+      weave.set([166 + fold, 128 + fold, 89 + fold, 255], i);
+    }
+  }
+  const fabric = new THREE.DataTexture(weave, 64, 32);
+  fabric.colorSpace = THREE.SRGBColorSpace;
+  fabric.magFilter = THREE.LinearFilter;
+  fabric.needsUpdate = true;
+  const blindMaterial = new THREE.MeshBasicMaterial({ map: fabric });
   const tableMaterial = texturedToon(woodGrainTexture(colour('#B07A4A'), colour('#8A5A3B')), '#ffffff');
   // The cupboard front is a big flat plane, so it takes whatever the rig throws
   // at it as a smear. Unlit wood reads as wood and leaves the light to the room.
@@ -601,7 +581,7 @@ export function buildShopScene(
   const cabinetGroup = new THREE.Group();
   cabinetGroup.name = 'shop-cabinets';
   for (const cabinet of CABINETS) {
-    const active = DEFAULT_SHOP_FORMATS.includes(cabinet.format);
+    const active = (options.activeFormats ?? DEFAULT_SHOP_FORMATS).includes(cabinet.format);
     cabinetGroup.add(buildCabinet(cabinet, active, carcassMaterial, shelfMaterial, blindMaterial, counterMaterial));
   }
   group.add(cabinetGroup);
@@ -610,9 +590,6 @@ export function buildShopScene(
     ? { group: new THREE.Group(), surfaces: new Map<string, THREE.Box3>(), colliders: [] as Collider[] }
     : buildProps(tableMaterial, benchMaterial, plantMaterial, posterMaterial);
   group.add(props.group);
-
-  const motes = bare ? new THREE.Points() : buildMotes();
-  if (!bare) group.add(motes);
 
   const surfaces = new Map<string, THREE.Box3>(props.surfaces);
   surfaces.set(
@@ -631,7 +608,6 @@ export function buildShopScene(
     surfaces,
     labels: null,
     colliders,
-    motes,
     dispose: () => {
       group.traverse((node) => {
         const mesh = node as THREE.Mesh;

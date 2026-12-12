@@ -77,11 +77,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
     expect(cabinet.columns * cabinet.shelves).toBe(32);
     expect(cabinet.shelfPitch).toBeGreaterThan(0.15);
   }
-  expect(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.format).sort()).toEqual([
-    'double_wide',
-    'standard',
-    'transparent',
-  ]);
+  expect(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.format)).toEqual(['standard']);
 
   // Every cabinet's first slot is inside its own carcass and behind its face.
   const slots = await read<{ format: string; x: number; y: number; z: number }[]>(page, 'firstSlots');
