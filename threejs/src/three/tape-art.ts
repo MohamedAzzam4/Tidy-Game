@@ -192,9 +192,11 @@ function reelParts(format: Format): Part[] {
   const w = format.widthM;
   const t = format.thicknessM;
   return [
-    // Side by side along the LONG side, deliberately unequal: one fuller.
-    cylinderPart(d * 0.3, t * 0.42, [0, -w * 0.2, 0], 1),
-    cylinderPart(d * 0.2, t * 0.42, [0, w * 0.21, 0], 1),
+    // Side by side along the LONG side, deliberately unequal: one fuller. 24
+    // radial segments reads as a disc at reading distance; 10 read as an
+    // octagon, which is what the user saw.
+    cylinderPart(d * 0.3, t * 0.42, [0, -w * 0.2, 0], 1, 24),
+    cylinderPart(d * 0.2, t * 0.42, [0, w * 0.21, 0], 1, 24),
     // Corner screw posts.
     boxPart(0.006, 0.006, t * 0.5, [-d * 0.38, -w * 0.42, 0], 1),
     boxPart(0.006, 0.006, t * 0.5, [d * 0.38, -w * 0.42, 0], 1),
@@ -207,11 +209,26 @@ function hubParts(format: Format): Part[] {
   const d = format.depthM;
   const w = format.widthM;
   const t = format.thicknessM;
-  return [
-    // Proud of the reels, so the teeth catch the light.
-    cylinderPart(d * 0.11, t * 0.52, [0, -w * 0.2, 0], 1),
-    cylinderPart(d * 0.09, t * 0.52, [0, w * 0.21, 0], 1),
+  const hubs: Part[] = [];
+  const hubsAt: [number, number][] = [
+    [-w * 0.2, d * 0.11],
+    [w * 0.21, d * 0.09],
   ];
+  for (const [y, radius] of hubsAt) {
+    // Proud of the reels, so the hub and its teeth catch the light.
+    hubs.push(cylinderPart(radius, t * 0.52, [0, y, 0], 1, 16));
+    // Eight teeth around the hub, each turned to point out along its own
+    // radius, merged into the same geometry so they cost triangles and not a
+    // draw call. Each tooth is a 12-triangle box.
+    for (let i = 0; i < 8; i += 1) {
+      const angle = (i / 8) * Math.PI * 2;
+      const tooth = new THREE.BoxGeometry(radius * 0.36, radius * 0.2, t * 0.54);
+      tooth.rotateZ(angle);
+      tooth.translate(Math.cos(angle) * radius * 1.06, y + Math.sin(angle) * radius * 1.06, 0);
+      hubs.push({ geometry: tooth, shade: 1 });
+    }
+  }
+  return hubs;
 }
 
 export function buildTapeArt(format: Format): TapeArt {
@@ -250,5 +267,21 @@ export function disposeTapeArt(art: TapeArt): void {
   art.hull?.dispose();
 }
 
-/** Triangle budget per format: the pool gate in AGENTS.md guardrail 4. */
+/**
+ * Triangle budget per format: the pool gate in AGENTS.md guardrail 4.
+ *
+ * The four opaque formats are a box, a bridge and three cards, so 320 is
+ * generous. The translucent one carries the internals: two round reels (24
+ * radial segments each), two 16-segment hubs with eight teeth apiece, and four
+ * corner posts. That is 586 triangles, measured, and the teeth are merged into
+ * the hub geometry so they cost triangles and no draw call. Rounding the reels
+ * from 10 segments to 24 is what took it from 250 to 586; at the full five-format
+ * board that is 190k triangles over 1,280 tapes, doubled by the ink pass to
+ * 380k, inside the 900k scene gate.
+ */
 export const TAPE_TRIANGLE_BUDGET = 320;
+export const TRANSLUCENT_TRIANGLE_BUDGET = 700;
+
+export function triangleBudgetFor(format: Format): number {
+  return format.shell === 'translucent' ? TRANSLUCENT_TRIANGLE_BUDGET : TAPE_TRIANGLE_BUDGET;
+}

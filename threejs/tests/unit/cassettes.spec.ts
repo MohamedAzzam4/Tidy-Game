@@ -4,7 +4,7 @@ import { CassettePools, poseFor, tapeGeometry, type TapePose } from '../../src/t
 import { TAPE_D, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { TAPES_TOTAL } from '../../src/game/constants';
 import { FORMATS, FORMAT_IDS, formatOf, type FormatId } from '../../src/three/formats';
-import { TAPE_TRIANGLE_BUDGET } from '../../src/three/tape-art';
+import { triangleBudgetFor } from '../../src/three/tape-art';
 
 /**
  * T-INST (test-plan.md): the pools are the only way a tape reaches the screen,
@@ -158,7 +158,7 @@ describe('T-INST: cassette pools', () => {
     for (const format of FORMATS) {
       const art = pools.artOf(format.id);
       expect(art.triangles).toBeGreaterThan(0);
-      expect(art.triangles).toBeLessThanOrEqual(TAPE_TRIANGLE_BUDGET);
+      expect(art.triangles).toBeLessThanOrEqual(triangleBudgetFor(format));
     }
   });
 

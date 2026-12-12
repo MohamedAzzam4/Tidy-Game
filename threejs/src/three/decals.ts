@@ -325,10 +325,13 @@ const FACE_PAINTERS: Record<
  */
 function drawSpine(ctx: Ctx, r: Rect, colour: string, symbolId: number): void {
   fill(ctx, r.x, r.y, r.w, r.h, colour);
-  fill(ctx, r.x + r.w * 0.06, r.y + r.h * 0.14, r.w * 0.88, r.h * 0.72, INK.label);
-  const size = Math.min(r.h * 0.66, r.w * 0.12);
+  // A slim cream label, not a full panel: on a tape lying flat the spine card
+  // faces the player, and a wide cream band there out-weighed the face it was
+  // meant to sit beside. 56% of the spine, and the symbol smaller than before.
+  fill(ctx, r.x + r.w * 0.1, r.y + r.h * 0.22, r.w * 0.8, r.h * 0.56, INK.label);
+  const size = Math.min(r.h * 0.46, r.w * 0.1);
   symbol(ctx, symbolId, r.x + r.w * 0.5, r.y + r.h * 0.5, size, INK.line);
-  stroke(ctx, r.x, r.y, r.w, r.h, INK.line, Math.max(1, r.h * 0.09));
+  stroke(ctx, r.x, r.y, r.w, r.h, INK.line, Math.max(1, r.h * 0.07));
 }
 
 export function drawDecals(ctx: Ctx, format: Format, layout: AtlasLayout): void {
