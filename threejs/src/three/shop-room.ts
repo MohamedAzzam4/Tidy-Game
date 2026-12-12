@@ -31,9 +31,33 @@ const colour = <T,>(hex: string): T => hex as unknown as T;
 export interface ShopBuild extends RoomBuild {
   /** The walk colliders the shop's furniture contributes. */
   colliders: Collider[];
+  /** The dust cloud, so the page can drift it. */
+  motes: THREE.Points;
 }
 
 const WALL_THICKNESS = 0.1;
+
+/**
+ * The acrylic contract, as constants so a test can assert it rather than read a
+ * table in a document: two meshes a shelf (panel and rim), a lip at 19% of the
+ * tape's height, and the two opacities the look depends on.
+ */
+export const ACRYLIC = {
+  lipFraction: 0.19,
+  meshesPerShelf: 2,
+  panelOpacity: 0.22,
+  rimOpacity: 0.85,
+} as const;
+
+/** The lip's top edge, in metres above the shelf the tape stands on. */
+export function acrylicLipTop(tapeHeightM: number): number {
+  return tapeHeightM * ACRYLIC.lipFraction;
+}
+
+/** The printed strip's bottom edge: 20% up the face, so the lip must stay below. */
+export function stripBottomM(tapeHeightM: number): number {
+  return tapeHeightM * 0.2;
+}
 
 /** Where the shop puts the player, and what the first frame looks down. */
 export const SHOP_SPAWN = {
@@ -282,7 +306,7 @@ function buildCabinet(
       const centreLength = lengthMin + cabinet.columnPitch * (column + 0.5);
       const half = cabinet.rowLength / 2 + 0.012;
       const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * (shelf + 0.5);
-      const lip = y - format.widthM / 2 + format.widthM * 0.19;
+      const lip = y - format.widthM / 2 + acrylicLipTop(format.widthM);
       const from = centreLength - half;
       const to = centreLength + half;
       // Back, two sides, and the front lip: one box each, merged per shelf.
@@ -292,8 +316,19 @@ function buildCabinet(
       panels.push(at(from, to, y - format.widthM / 2, lip, front - 0.006, front - 0.003));
       rims.push(at(from, to, lip, lip + 0.0025, front - 0.0075, front - 0.003));
     }
-    const acrylic = new THREE.MeshToonMaterial({ color: '#E8F2F4', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
-    const rimMaterial = new THREE.MeshBasicMaterial({ color: '#F4ECE0', transparent: true, opacity: 0.85, depthWrite: false });
+    const acrylic = new THREE.MeshToonMaterial({
+      color: '#E8F2F4',
+      transparent: true,
+      opacity: ACRYLIC.panelOpacity,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const rimMaterial = new THREE.MeshBasicMaterial({
+      color: '#F4ECE0',
+      transparent: true,
+      opacity: ACRYLIC.rimOpacity,
+      depthWrite: false,
+    });
     const panelMesh = merged(panels, acrylic, `cabinet-${cabinet.format}-acrylic`);
     panelMesh.renderOrder = 0;
     panelMesh.castShadow = false;
@@ -403,6 +438,34 @@ function buildProps(
     colliders.push({ name: `shop-plant-${index}`, min: { x: spot.x - 0.25, z: spot.z - 0.25 }, max: { x: spot.x + 0.25, z: spot.z + 0.25 } });
   }
 
+  // The two pendants and the terracotta lamp, as bodies: without them the
+  // practicals are lights with nothing casting a shape.
+  for (const spot of [
+    { x: -1.2, z: 1.2 },
+    { x: -1.2, z: -2.2 },
+  ]) {
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 16, 1, true), benchMaterial);
+    shade.name = 'shop-pendant-shade';
+    shade.position.set(spot.x, 2.78, spot.z);
+    shade.rotation.x = Math.PI;
+    shade.castShadow = true;
+    const flex = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.72, 6), benchMaterial);
+    flex.name = 'shop-pendant-flex';
+    flex.position.set(spot.x, 3.2, spot.z);
+    group.add(shade, flex);
+  }
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.05, 12), plantMaterial);
+  lampBase.name = 'shop-terracotta-base';
+  lampBase.position.set(1.5, 0.805, 1.5);
+  const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 8), plantMaterial);
+  lampStem.name = 'shop-terracotta-stem';
+  lampStem.position.set(1.5, 0.93, 1.5);
+  const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.1, 14, 1, true), plantMaterial);
+  lampShade.name = 'shop-terracotta-shade';
+  lampShade.position.set(1.5, 1.05, 1.5);
+  lampShade.castShadow = true;
+  group.add(lampBase, lampStem, lampShade);
+
   // Three framed posters, on the two walls that have room for them.
   for (const [index, poster] of [
     { x: -4.19, y: 2.95, z: -4.2, ry: Math.PI / 2 },
@@ -417,6 +480,35 @@ function buildProps(
   }
 
   return { group, surfaces, colliders };
+}
+
+/**
+ * Dust in the sun: one `Points` cloud over the room, 400 motes, 1 mm, drifting.
+ * The drift is a slow rotation of the whole cloud, which is cheap and reads the
+ * same as per-mote motion at this density.
+ */
+export function buildMotes(): THREE.Points {
+  const count = 400;
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    positions[i * 3] = (Math.random() * 2 - 1) * (SHOP_ROOM.halfX - 0.2);
+    positions[i * 3 + 1] = 0.3 + Math.random() * 2.5;
+    positions[i * 3 + 2] = (Math.random() * 2 - 1) * (SHOP_ROOM.halfZ - 0.2);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const motes = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({
+      color: '#FFE9C9',
+      size: 0.0016,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+    }),
+  );
+  motes.name = 'shop-motes';
+  return motes;
 }
 
 /** The shop, in the shape `game/shell.ts` already knows how to consume. */
@@ -458,6 +550,9 @@ export function buildShopScene(
     : buildProps(tableMaterial, benchMaterial, plantMaterial, posterMaterial);
   group.add(props.group);
 
+  const motes = bare ? new THREE.Points() : buildMotes();
+  if (!bare) group.add(motes);
+
   const surfaces = new Map<string, THREE.Box3>(props.surfaces);
   surfaces.set(
     'floor',
@@ -475,6 +570,7 @@ export function buildShopScene(
     surfaces,
     labels: null,
     colliders,
+    motes,
     dispose: () => {
       group.traverse((node) => {
         const mesh = node as THREE.Mesh;

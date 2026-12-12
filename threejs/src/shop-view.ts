@@ -211,6 +211,51 @@ export function bootShop(container: HTMLElement): ShopHandle {
     }
   }
 
+  // The transparent format's distance LOD (plan section 11): 586 triangles a
+  // tape within 3.5 m, a 12-triangle box proxy beyond it, one extra draw call
+  // for the proxy pool and a distance check four times a second rather than
+  // every frame. The detailed pool keeps its instance and is scaled to nothing
+  // when the proxy stands in, so the swap never changes the instance count.
+  const LOD_DISTANCE = 3.5;
+  const transparentSlots = plan.slots.filter((slot) => slot.format === 'transparent');
+  const proxy = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.138, 0.138, 0.0236),
+    new THREE.MeshToonMaterial({ color: '#F4ECE0' }),
+    Math.max(1, transparentSlots.length),
+  );
+  proxy.name = 'shop-transparent-proxy';
+  proxy.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < transparentSlots.length; i += 1) proxy.setMatrixAt(i, hidden);
+  proxy.instanceMatrix.needsUpdate = true;
+  scene.add(proxy);
+
+  const proxyYaw = Math.PI / 2;
+  const proxyQuaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, proxyYaw, 0));
+  const proxyScale = new THREE.Vector3(1, 1, 1);
+  let lodAt = 0;
+  const updateLod = (now: number): void => {
+    if (transparentSlots.length === 0 || now - lodAt < 250) return;
+    lodAt = now;
+    const eye = camera.position;
+    transparentSlots.forEach((slot, index) => {
+      const cabinet = cabinetOf(slot.format);
+      const at = slotWorld(cabinet, slot.row, slot.slot);
+      const near = at.distanceTo(eye) <= LOD_DISTANCE;
+      const id = tapeIdOf(slot.format, slot.row, slot.slot);
+      if (near) {
+        matrix.compose(at, proxyQuaternion, proxyScale);
+        pools.writeMatrix(id, matrix);
+        proxy.setMatrixAt(index, hidden);
+      } else {
+        pools.writeMatrix(id, hidden);
+        matrix.compose(at, proxyQuaternion, proxyScale);
+        proxy.setMatrixAt(index, matrix);
+      }
+    });
+    proxy.instanceMatrix.needsUpdate = true;
+  };
+
   // Placards: one per group per cabinet, above its bay, as one instanced mesh.
   const placardCount = active.length * 32;
   const placards = new THREE.InstancedMesh(
@@ -255,6 +300,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   let ready = false;
   let frames = 0;
   const frameMs: number[] = [];
+  let lastMoteAt = performance.now();
   let lastFrameAt = performance.now();
   let statsAt = performance.now();
   let lastStats = { calls: 0, triangles: 0, meanMs: 0 };
@@ -304,6 +350,9 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const loop = (): void => {
     if (preset) applyPreset(preset);
     else applyWalker();
+    updateLod(performance.now());
+    shop.motes.rotation.y += 0.00008 * Math.min(50, performance.now() - lastMoteAt);
+    lastMoteAt = performance.now();
     renderer.info.reset();
     ink.render(scene, camera);
     const now = performance.now();
