@@ -1,0 +1,210 @@
+/**
+ * Step 2, phase 1: the shop as a page of its own, `?shop=1`.
+ *
+ * This is the shop beside the old room, not instead of it. The game page still
+ * boots the old room and the old board; this page boots the new shell, the five
+ * cabinets and the props, and lets the reviewer stand in them and photograph
+ * them. Phase 2 moves the board onto the cabinets and retires the old room.
+ *
+ * It is deliberately thin: no ink pass yet (phase 3 replaces the rig and adds
+ * it), no board, no tapes. What it proves is that the geometry, the derivation
+ * and the walk colliders hold together on the real page at the real size.
+ */
+
+import * as THREE from 'three';
+import { CABINETS, SHOP_ENABLED, SHOP_ROOM, slotWorld } from './three/cabinets';
+import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
+import { createLightingRig } from './three/lighting';
+import { createWalker } from './three/player';
+import { PLAYER_FOV } from './three/layout';
+
+export interface ShopCamera {
+  name: string;
+  position: [number, number, number];
+  lookAt: [number, number, number];
+  fov: number;
+}
+
+/**
+ * The six cameras the plan proposes (section 14.2). He names them; these are the
+ * positions and the framing, and every one stands on the facing side of what it
+ * frames.
+ */
+export const SHOP_CAMERAS: readonly ShopCamera[] = [
+  { name: '01_entry', position: [0.8, 1.62, 4.3], lookAt: [-1.6, 1.4, -2.0], fov: 62 },
+  { name: '02_bank', position: [-1.0, 1.55, 0.6], lookAt: [-4.0, 1.45, 0.6], fov: 70 },
+  { name: '03_islands', position: [1.6, 1.55, 2.2], lookAt: [-1.8, 1.3, -0.2], fov: 68 },
+  { name: '04_trays', position: [-0.65, 1.4, -1.2], lookAt: [-1.55, 1.2, -1.2], fov: 46 },
+  { name: '05_bench', position: [1.1, 1.45, -3.6], lookAt: [1.1, 0.95, -5.2], fov: 62 },
+  { name: '06_overview', position: [3.6, 2.9, 4.6], lookAt: [-2.2, 1.1, -1.6], fov: 74 },
+];
+
+export interface ShopHandle {
+  ready(): boolean;
+  cameras(): readonly ShopCamera[];
+  setCamera(name: string): boolean;
+  /** Where the player stands on the first frame, and what they look at. */
+  spawn(): { x: number; z: number; yaw: number };
+  drawCalls(): number;
+  triangles(): number;
+  cabinets(): {
+    format: string;
+    facing: string;
+    cupboard: number;
+    columns: number;
+    shelves: number;
+    columnPitch: number;
+    shelfPitch: number;
+    rows: number;
+    slots: number;
+    active: boolean;
+  }[];
+  /** The first slot of each cabinet, so a test can check the world positions. */
+  firstSlots(): { format: string; x: number; y: number; z: number }[];
+  room(): { halfX: number; halfZ: number; height: number };
+}
+
+export function bootShop(container: HTMLElement): ShopHandle {
+  // The capture page renders in software in the test sandbox, so the pixel
+  // count and the antialias are kept cheap: one frame has to land in seconds,
+  // not minutes. The look gate's final frames are shot after phase 3's rig.
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.8;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#F2D5B1');
+  scene.fog = new THREE.FogExp2('#F2D5B1', 0.006);
+
+  const camera = new THREE.PerspectiveCamera(PLAYER_FOV, window.innerWidth / window.innerHeight, 0.02, 80);
+
+  const capture =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('capture') === '1';
+  const lighting = createLightingRig(scene);
+  // The shop's floor is 65% larger than the old room's, so the sun's shadow
+  // camera is widened to the plan's 7.0 m half-extent.
+  const sun = lighting.sun;
+  sun.position.set(9.0, 7.5, 2.0);
+  sun.target.position.set(0, 1.2, 0);
+  sun.shadow.camera.left = -7.0;
+  sun.shadow.camera.right = 7.0;
+  sun.shadow.camera.top = 7.0;
+  sun.shadow.camera.bottom = -7.0;
+  sun.shadow.camera.far = 40;
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(capture ? 512 : 1024, capture ? 512 : 1024);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+  scene.add(sun.target);
+
+  if (capture) {
+    // The sandbox renders in software and pays per light per fragment, so the
+    // capture page keeps the sun and the ambient and drops the rest of the rig
+    // and the shadow pass. It is a geometry and placement check, not a look
+    // check: the look gate's frames are shot after phase 3's rig replaces this.
+    for (const node of [lighting.sky, lighting.roomFill, lighting.cool, lighting.bounce, lighting.shelfFill, lighting.shelfFillRight, lighting.tableFill]) {
+      scene.remove(node);
+      if ('target' in node && node.target) scene.remove(node.target as THREE.Object3D);
+    }
+    renderer.shadowMap.enabled = false;
+    sun.castShadow = false;
+  }
+
+  const shop = buildShopScene({});
+  scene.add(shop.group);
+
+  const yaw = Math.atan2(-(SHOP_SPAWN.lookAt.x - SHOP_SPAWN.x), -(SHOP_SPAWN.lookAt.z - SHOP_SPAWN.z));
+  const walker = createWalker({
+    spawn: { x: SHOP_SPAWN.x, z: SHOP_SPAWN.z },
+    yaw,
+    pitch: -0.05,
+    colliders: shop.colliders,
+  });
+
+  let preset: ShopCamera | null = null;
+  let ready = false;
+  let frames = 0;
+
+  const applyPreset = (view: ShopCamera): void => {
+    camera.position.set(...view.position);
+    camera.lookAt(new THREE.Vector3(...view.lookAt));
+    camera.fov = view.fov;
+    camera.updateProjectionMatrix();
+  };
+
+  const applyWalker = (): void => {
+    const eye = walker.eye();
+    camera.position.set(eye.x, eye.y, eye.z);
+    walker.applyTo(camera, PLAYER_FOV);
+  };
+
+  applyWalker();
+
+  const onResize = (): void => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+  window.addEventListener('resize', onResize);
+
+  const loop = (): void => {
+    if (preset) applyPreset(preset);
+    else applyWalker();
+    renderer.render(scene, camera);
+    frames += 1;
+    if (frames >= 2) ready = true;
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  const handle: ShopHandle = {
+    ready: () => ready,
+    cameras: () => SHOP_CAMERAS,
+    setCamera: (name) => {
+      const found = SHOP_CAMERAS.find((view) => view.name === name);
+      if (!found) return false;
+      preset = found;
+      return true;
+    },
+    spawn: () => ({ x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw }),
+    drawCalls: () => renderer.info.render.calls,
+    triangles: () => renderer.info.render.triangles,
+    cabinets: () =>
+      CABINETS.map((cabinet) => ({
+        format: cabinet.format,
+        facing: cabinet.facing,
+        cupboard: cabinet.cupboard,
+        columns: cabinet.columns,
+        shelves: cabinet.shelves,
+        columnPitch: Number(cabinet.columnPitch.toFixed(4)),
+        shelfPitch: Number(cabinet.shelfPitch.toFixed(4)),
+        rows: cabinet.rows,
+        slots: cabinet.rows * cabinet.slotsPerRow,
+        active: cabinet.format === 'standard' || cabinet.format === 'transparent' || cabinet.format === 'double_wide',
+      })),
+    firstSlots: () =>
+      CABINETS.map((cabinet) => {
+        const point = slotWorld(cabinet, 0, 0);
+        return {
+          format: cabinet.format,
+          x: Number(point.x.toFixed(4)),
+          y: Number(point.y.toFixed(4)),
+          z: Number(point.z.toFixed(4)),
+        };
+      }),
+    room: () => ({ halfX: SHOP_ROOM.halfX, halfZ: SHOP_ROOM.halfZ, height: SHOP_ROOM.height }),
+  };
+
+  (window as unknown as { __SHOP__: ShopHandle }).__SHOP__ = handle;
+  (window as unknown as { __booted: boolean }).__booted = true;
+  return handle;
+}
+
+/** True when the page asked for the shop. Exported so `main.ts` stays one line. */
+export const shopRequested = (): boolean => SHOP_ENABLED;
