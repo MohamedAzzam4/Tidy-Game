@@ -21,7 +21,7 @@ import {
   shopWalls,
   type Cabinet,
 } from './cabinets';
-import { floorBoardTexture, plasterTexture, texturedToon, woodGrainTexture } from './room';
+import { floorBoardTexture, plasterTexture, sunsetTexture, texturedToon, woodGrainTexture } from './room';
 import type { Collider } from './player';
 import type { RoomBuild, RoomOptions } from './room';
 
@@ -125,6 +125,7 @@ function buildShell(
   ceilingMaterial: THREE.Material,
   glassMaterial: THREE.Material,
   trimMaterial: THREE.Material,
+  backdropMaterial: THREE.Material,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'shop-shell';
@@ -138,6 +139,9 @@ function buildShell(
   floor.receiveShadow = true;
   group.add(floor);
 
+  // The ceiling is a flat warm cream with no light response: a lit plane that
+  // large takes a hotspot from the pendants and smears it across a third of the
+  // frame.
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), ceilingMaterial);
   ceiling.name = 'shop-ceiling';
   ceiling.rotation.x = Math.PI / 2;
@@ -232,6 +236,14 @@ function buildShell(
   doorGlass.rotation.y = Math.PI;
   group.add(doorGlass);
 
+  // The golden hour outside: one unlit backdrop just beyond the window wall, so
+  // the panes have something to show rather than flat cream.
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(26, 14), backdropMaterial);
+  backdrop.name = 'shop-backdrop';
+  backdrop.position.set(hx + 4.5, 4.0, 0);
+  backdrop.rotation.y = -Math.PI / 2;
+  group.add(backdrop);
+
   return group;
 }
 
@@ -242,6 +254,7 @@ function buildCabinet(
   carcassMaterial: THREE.Material,
   shelfMaterial: THREE.Material,
   blindMaterial: THREE.Material,
+  counterMaterial: THREE.Material,
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = `cabinet-${cabinet.format}`;
@@ -276,7 +289,7 @@ function buildCabinet(
           at(lengthMin + 0.02, lengthMax - 0.02, 0.06, cabinet.cupboard, front - 0.02, front),
           at(lengthMin + 0.3, lengthMax - 0.3, cabinet.cupboard - 0.09, cabinet.cupboard - 0.07, pull - 0.01, pull + 0.01),
         ],
-        carcassMaterial,
+        counterMaterial,
         `cabinet-${cabinet.format}-cupboard`,
       ),
     );
@@ -430,11 +443,20 @@ function buildProps(
     pot.name = `shop-plant-pot-${index}`;
     pot.position.set(spot.x, 0.17, spot.z);
     pot.castShadow = true;
-    const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 0), plantMaterial);
+    // The canopy sits on the pot's rim with no gap, on a short stem, and reads
+    // as a bush rather than a lump floating over a bucket.
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.22, 8), plantMaterial);
+    stem.name = `shop-plant-stem-${index}`;
+    stem.position.set(spot.x, 0.42, spot.z);
+    const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 1), plantMaterial);
     canopy.name = `shop-plant-canopy-${index}`;
-    canopy.position.set(spot.x, 0.72, spot.z);
+    canopy.position.set(spot.x, 0.62, spot.z);
     canopy.castShadow = true;
-    group.add(pot, canopy);
+    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), plantMaterial);
+    leaf.name = `shop-plant-leaf-${index}`;
+    leaf.position.set(spot.x + 0.12, 0.5, spot.z + 0.06);
+    leaf.scale.set(1.5, 0.5, 1.0);
+    group.add(pot, stem, canopy, leaf);
     colliders.push({ name: `shop-plant-${index}`, min: { x: spot.x - 0.25, z: spot.z - 0.25 }, max: { x: spot.x + 0.25, z: spot.z + 0.25 } });
   }
 
@@ -468,15 +490,21 @@ function buildProps(
 
   // Three framed posters, on the two walls that have room for them.
   for (const [index, poster] of [
-    { x: -4.19, y: 2.95, z: -4.2, ry: Math.PI / 2 },
-    { x: -4.19, y: 2.95, z: 4.2, ry: Math.PI / 2 },
-    { x: -2.6, y: 1.9, z: 5.49, ry: 0 },
+    { x: -4.185, y: 2.95, z: -4.2, ry: Math.PI / 2 },
+    { x: -4.185, y: 2.95, z: 4.2, ry: Math.PI / 2 },
+    { x: -2.6, y: 1.9, z: 5.485, ry: 0 },
   ].entries()) {
-    const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.95), posterMaterial);
-    frame.name = `shop-poster-${index}`;
+    // A framed poster: a dark frame, a cream mount and a printed plate, so it
+    // reads as art on a wall rather than a pale rectangle with two dark dots.
+    const frame = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 1.03), new THREE.MeshToonMaterial({ color: '#4A3220' }));
+    frame.name = `shop-poster-frame-${index}`;
     frame.position.set(poster.x, poster.y, poster.z);
     frame.rotation.y = poster.ry;
-    group.add(frame);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.89), posterMaterial);
+    plate.name = `shop-poster-${index}`;
+    plate.position.set(poster.x + (poster.ry === 0 ? 0 : 0.004), poster.y, poster.z + (poster.ry === 0 ? 0.004 : 0));
+    plate.rotation.y = poster.ry;
+    group.add(frame, plate);
   }
 
   return { group, surfaces, colliders };
@@ -519,21 +547,35 @@ export function buildShopScene(
   const group = new THREE.Group();
   group.name = 'shop';
 
+  const honey =
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('wood') === 'honey';
   const floorMaterial = texturedToon(floorBoardTexture(colour('#C98E4B')), '#ffffff');
   const wallMaterial = texturedToon(plasterTexture(colour('#D9B47E')), '#ffffff');
-  const ceilingMaterial = texturedToon(plasterTexture(colour('#EFE4CC')), '#ffffff');
-  const carcassMaterial = texturedToon(woodGrainTexture(colour('#8A5A3B'), colour('#6E442B')), '#ffffff');
-  const shelfMaterial = texturedToon(woodGrainTexture(colour('#A9764C'), colour('#8A5A3B')), '#ffffff');
+  // Flat and unlit: no hotspot, no gradient across a third of the frame.
+  const ceilingMaterial = new THREE.MeshBasicMaterial({ color: '#F6EEDD' });
+  const backdropMaterial = new THREE.MeshBasicMaterial({ map: sunsetTexture() });
+
+  const carcassMaterial = honey
+    ? texturedToon(woodGrainTexture(colour('#965F2D'), colour('#5F3C1E')), '#ffffff')
+    : texturedToon(woodGrainTexture(colour('#8A5A3B'), colour('#6E442B')), '#ffffff');
+  const shelfMaterial = honey
+    ? texturedToon(woodGrainTexture(colour('#A9713A'), colour('#96602D')), '#ffffff')
+    : texturedToon(woodGrainTexture(colour('#A9764C'), colour('#8A5A3B')), '#ffffff');
   const trimMaterial = new THREE.MeshToonMaterial({ color: '#F4ECE0' });
-  const glassMaterial = new THREE.MeshToonMaterial({ color: '#FFE9C9', transparent: true, opacity: 0.18, depthWrite: false });
+  const glassMaterial = new THREE.MeshToonMaterial({ color: '#FFE9C9', transparent: true, opacity: 0.1, depthWrite: false });
   const blindMaterial = new THREE.MeshToonMaterial({ color: '#6E5A46' });
   const tableMaterial = texturedToon(woodGrainTexture(colour('#B07A4A'), colour('#8A5A3B')), '#ffffff');
+  // The cupboard front is a big flat plane, so it takes whatever the rig throws
+  // at it as a smear. Unlit wood reads as wood and leaves the light to the room.
+  const counterMaterial = new THREE.MeshBasicMaterial({
+    map: woodGrainTexture(colour(honey ? '#8C5626' : '#7E5233'), colour(honey ? '#5F3C1E' : '#5C3A22')),
+  });
   const benchMaterial = texturedToon(woodGrainTexture(colour('#8A5A3B'), colour('#6E442B')), '#ffffff');
   const plantMaterial = new THREE.MeshToonMaterial({ color: '#5F7A4A' });
   const posterMaterial = new THREE.MeshToonMaterial({ color: '#E0C9A0' });
 
   if (!bare) {
-    const shell = buildShell(floorMaterial, wallMaterial, ceilingMaterial, glassMaterial, trimMaterial);
+    const shell = buildShell(floorMaterial, wallMaterial, ceilingMaterial, glassMaterial, trimMaterial, backdropMaterial);
     group.add(shell);
   }
 
@@ -541,7 +583,7 @@ export function buildShopScene(
   cabinetGroup.name = 'shop-cabinets';
   for (const cabinet of CABINETS) {
     const active = DEFAULT_SHOP_FORMATS.includes(cabinet.format);
-    cabinetGroup.add(buildCabinet(cabinet, active, carcassMaterial, shelfMaterial, blindMaterial));
+    cabinetGroup.add(buildCabinet(cabinet, active, carcassMaterial, shelfMaterial, blindMaterial, counterMaterial));
   }
   group.add(cabinetGroup);
 
@@ -580,6 +622,8 @@ export function buildShopScene(
         floorMaterial,
         wallMaterial,
         ceilingMaterial,
+        backdropMaterial,
+        counterMaterial,
         carcassMaterial,
         shelfMaterial,
         trimMaterial,

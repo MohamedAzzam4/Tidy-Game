@@ -259,7 +259,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   // Placards: one per group per cabinet, above its bay, as one instanced mesh.
   const placardCount = active.length * 32;
   const placards = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.10, 0.045, 0.012),
+    new THREE.BoxGeometry(0.07, 0.022, 0.01),
     new THREE.MeshToonMaterial({ color: magenta ? '#FF00AA' : '#2C1B15' }),
     placardCount,
   );
