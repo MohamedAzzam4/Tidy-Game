@@ -55,6 +55,7 @@ export interface ShopHandle {
   /** Where the player stands on the first frame, and what they look at. */
   spawn(): { x: number; z: number; yaw: number };
   drawCalls(): number;
+  stats(): { calls: number; triangles: number; meanMs: number };
   board(): {
     tapes: number;
     slots: number;
@@ -101,6 +102,9 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const sunParam = Number(query?.get('sun'));
   renderer.toneMappingExposure = Number.isFinite(exposureParam) && exposureParam > 0 ? exposureParam : 0.8;
   renderer.shadowMap.enabled = true;
+  // The ink pass renders the scene several times; without this the counters are
+  // reset by the last composite and report a full-screen quad.
+  renderer.info.autoReset = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
 
@@ -250,6 +254,18 @@ export function bootShop(container: HTMLElement): ShopHandle {
   let preset: ShopCamera | null = null;
   let ready = false;
   let frames = 0;
+  const frameMs: number[] = [];
+  let lastFrameAt = performance.now();
+  let statsAt = performance.now();
+  let lastStats = { calls: 0, triangles: 0, meanMs: 0 };
+
+  const hud = document.createElement('div');
+  hud.id = 'shop-stats';
+  hud.style.cssText =
+    'position:fixed;left:12px;top:12px;z-index:10;font:12px/1.4 ui-monospace,monospace;' +
+    'color:#2C1B15;background:rgba(244,236,224,0.86);padding:8px 10px;border-radius:6px;' +
+    'pointer-events:none;white-space:pre';
+  document.body.appendChild(hud);
 
   const applyPreset = (view: ShopCamera): void => {
     camera.position.set(...view.position);
@@ -264,6 +280,17 @@ export function bootShop(container: HTMLElement): ShopHandle {
     walker.applyTo(camera, PLAYER_FOV);
   };
 
+  const wanted = params?.get('camera');
+  if (wanted) {
+    const found = SHOP_CAMERAS.find((view) => view.name === wanted || view.name.startsWith(wanted));
+    if (found) preset = found;
+  }
+  window.addEventListener('keydown', (event) => {
+    const index = Number(event.key) - 1;
+    if (Number.isInteger(index) && index >= 0 && index < SHOP_CAMERAS.length) preset = SHOP_CAMERAS[index];
+    if (event.key === '0') preset = null;
+  });
+
   applyWalker();
 
   const onResize = (): void => {
@@ -277,7 +304,29 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const loop = (): void => {
     if (preset) applyPreset(preset);
     else applyWalker();
+    renderer.info.reset();
     ink.render(scene, camera);
+    const now = performance.now();
+    frameMs.push(now - lastFrameAt);
+    lastFrameAt = now;
+    if (frameMs.length > 60) frameMs.shift();
+    if (now - statsAt > 1000) {
+      statsAt = now;
+      const mean = frameMs.reduce((a, b) => a + b, 0) / Math.max(1, frameMs.length);
+      lastStats = {
+        calls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        meanMs: Math.round(mean * 10) / 10,
+      };
+      hud.textContent =
+        `shop  formats=${active.join(',')}\n` +
+        `draw calls ${lastStats.calls}  triangles ${lastStats.triangles}\n` +
+        `frame ${lastStats.meanMs} ms  ${Math.round(1000 / Math.max(0.001, lastStats.meanMs))} fps`;
+      // One line for the console, so a run can be read out of the log.
+      console.log(
+        `[shop] formats=${active.join(',')} calls=${lastStats.calls} triangles=${lastStats.triangles} meanMs=${lastStats.meanMs}`,
+      );
+    }
     frames += 1;
     if (frames >= 2) ready = true;
     requestAnimationFrame(loop);
@@ -294,7 +343,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
       return true;
     },
     spawn: () => ({ x: SHOP_SPAWN.x, z: SHOP_SPAWN.z, yaw }),
-    drawCalls: () => renderer.info.render.calls,
+    drawCalls: () => lastStats.calls,
+    stats: () => ({ ...lastStats }),
     board: () => {
       const first = cabinetOf(active[0]);
       const at = slotWorld(first, 0, 0);

@@ -12,6 +12,10 @@ test('read the shop board numbers', async ({ page }, testInfo) => {
     (window as unknown as { __SHOP__: { board(): unknown } }).__SHOP__.board(),
   );
   console.log('BOARD ' + JSON.stringify(board));
+  const stats = await page.evaluate(() =>
+    (window as unknown as { __SHOP__: { stats(): unknown } }).__SHOP__.stats(),
+  );
+  console.log('STATS ' + JSON.stringify(stats));
   const perf = await page.evaluate(async () => {
     const handle = (window as unknown as {
       __SHOP__: { drawCalls(): number; triangles(): number };
