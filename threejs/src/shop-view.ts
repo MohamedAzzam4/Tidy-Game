@@ -117,11 +117,6 @@ export function bootShop(container: HTMLElement): ShopHandle {
     renderer.shadowMap.enabled = false;
     sun.castShadow = false;
     scene.fog = null;
-    if (bare) {
-      // The barest geometry check: one ambient light, no sun, nothing else.
-      scene.remove(sun);
-      scene.add(new THREE.AmbientLight('#ffffff', 2.4));
-    }
   }
 
   const shop = buildShopScene({ bare });

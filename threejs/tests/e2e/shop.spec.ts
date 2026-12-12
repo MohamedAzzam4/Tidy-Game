@@ -46,7 +46,7 @@ const read = <T,>(page: import('@playwright/test').Page, key: keyof ShopProbe): 
 test('the shop, phase 1: six frames and the derived table', async ({ page }, testInfo) => {
   // One project: this spec sets its own 1920 x 1080 viewport, so running it twice
   // would only photograph the same frames twice.
-  test.skip(testInfo.project.name !== '1280x800', 'one size only');
+  // Both projects run: 1280 x 720 and 1920 x 1080.
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(message.text());
@@ -54,8 +54,9 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   page.on('pageerror', (error) => errors.push(String(error)));
 
   fs.mkdirSync(OUT, { recursive: true });
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/?shop=1&capture=1&bare=1');
+  const wide = testInfo.project.name === '1920x1080';
+  await page.setViewportSize(wide ? { width: 1920, height: 1080 } : { width: 1280, height: 720 });
+  await page.goto('/?shop=1&capture=1');
   await page.waitForFunction(
     () => Boolean((window as unknown as { __SHOP__?: { ready(): boolean } }).__SHOP__?.ready()),
     undefined,
@@ -107,7 +108,7 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   for (const camera of cameras) {
     await page.evaluate((name) => (window as unknown as { __SHOP__: ShopProbe }).__SHOP__.setCamera(name), camera.name);
     await page.waitForTimeout(60);
-    await page.screenshot({ path: path.join(OUT, `1280x720-${camera.name}.png`) });
+    await page.screenshot({ path: path.join(OUT, `${wide ? '1920x1080' : '1280x720'}-${camera.name}.png`) });
   }
 
   const drawCalls = await read<number>(page, 'drawCalls');
