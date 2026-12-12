@@ -12,8 +12,8 @@
  */
 
 import * as THREE from 'three';
-import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slotWorld } from './three/cabinets';
-import { checkOneToOne, planSlots, tapesFromSlots, tapeIdOf } from './three/board';
+import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slotWorld, type Cabinet } from './three/cabinets';
+import { checkOneToOne, planSlots, tapesFromSlots } from './three/board';
 import { CassettePools } from './three/cassettes';
 import { formatOf } from './three/formats';
 import { shellColor } from './three/materials';
@@ -22,6 +22,16 @@ import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
 import { InkPass } from './three/ink';
 import { createWalker } from './three/player';
 import { PLAYER_FOV } from './three/layout';
+
+// Pull the tape bottoms onto the boards and expose the depth seams. These
+// display transforms do not change logical slot coordinates or tape ids.
+function shopTapePosition(cabinet: Cabinet, row: number, slot: number): THREE.Vector3 {
+  const at = slotWorld(cabinet, row, slot);
+  const format = formatOf(cabinet.format);
+  at.y = cabinet.cupboard + cabinet.shelfPitch * Math.floor(row / cabinet.columns)
+    + (row >= cabinet.columns ? 0.009 : 0) + format.widthM / 2;
+  return at;
+}
 
 export interface ShopCamera {
   name: string;
@@ -182,11 +192,11 @@ export function bootShop(container: HTMLElement): ShopHandle {
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('placard') === 'magenta';
   for (const slot of plan.slots) {
     const cabinet = cabinetOf(slot.format);
-    if (Number.isFinite(tapesParam) && tapesParam > 0 && slot.row >= tapesParam * cabinet.columns) continue;
-    const at = slotWorld(cabinet, slot.row, slot.slot);
+    if (Number.isFinite(tapesParam) && tapesParam > 0 && slot.group >= tapesParam * cabinet.columns) continue;
+    const at = shopTapePosition(cabinet, slot.group, slot.slot);
     const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
-    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
-    const id = tapeIdOf(slot.format, slot.row, slot.slot);
+    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 0.85));
+    const id = slot.index;
     pools.writeMatrix(id, matrix);
     // Without these two the decal's atlas cell is whatever the attribute was
     // born with, which draws stripes on the face instead of a label.
@@ -240,11 +250,11 @@ export function bootShop(container: HTMLElement): ShopHandle {
     const eye = camera.position;
     transparentSlots.forEach((slot, index) => {
       const cabinet = cabinetOf(slot.format);
-      const at = slotWorld(cabinet, slot.row, slot.slot);
+      const at = shopTapePosition(cabinet, slot.group, slot.slot);
       const near = at.distanceTo(eye) <= LOD_DISTANCE;
-      const id = tapeIdOf(slot.format, slot.row, slot.slot);
+      const id = slot.index;
       if (near) {
-        matrix.compose(at, proxyQuaternion, proxyScale);
+        matrix.compose(at, proxyQuaternion, new THREE.Vector3(1, 1, 0.85));
         pools.writeMatrix(id, matrix);
         proxy.setMatrixAt(index, hidden);
       } else {
@@ -351,7 +361,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     if (preset) applyPreset(preset);
     else applyWalker();
     updateLod(performance.now());
-    shop.motes.rotation.y += 0.00008 * Math.min(50, performance.now() - lastMoteAt);
+    if (!params?.has('woodCompare')) shop.motes.rotation.y += 0.00008 * Math.min(50, performance.now() - lastMoteAt);
     lastMoteAt = performance.now();
     renderer.info.reset();
     ink.render(scene, camera);
@@ -396,7 +406,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     stats: () => ({ ...lastStats }),
     board: () => {
       const first = cabinetOf(active[0]);
-      const at = slotWorld(first, 0, 0);
+      const at = shopTapePosition(first, 0, 0);
       const format3 = formatOf(active[0]);
       return {
         tapes: seated,
@@ -407,7 +417,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
           tapeY: at.y,
           tapeTop: at.y + format3.widthM / 2,
           placardY: at.y + format3.widthM / 2 + 0.03,
-          placardBottom: at.y + format3.widthM / 2 + 0.03 - 0.0225,
+          placardBottom: at.y + format3.widthM / 2 + 0.03 - 0.011,
           meshMinY: meshBox.min.y,
           meshMaxY: meshBox.max.y,
         },

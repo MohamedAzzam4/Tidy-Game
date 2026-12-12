@@ -21,6 +21,7 @@ import {
   shopWalls,
   type Cabinet,
 } from './cabinets';
+import { Rng } from '../game/rng';
 import { floorBoardTexture, plasterTexture, sunsetTexture, texturedToon, woodGrainTexture } from './room';
 import type { Collider } from './player';
 import type { RoomBuild, RoomOptions } from './room';
@@ -238,11 +239,27 @@ function buildShell(
 
   // The golden hour outside: one unlit backdrop just beyond the window wall, so
   // the panes have something to show rather than flat cream.
-  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(26, 14), backdropMaterial);
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(70, 14), backdropMaterial);
   backdrop.name = 'shop-backdrop';
   backdrop.position.set(hx + 4.5, 4.0, 0);
   backdrop.rotation.y = -Math.PI / 2;
   group.add(backdrop);
+  // A distant roofline gives the sunset a readable horizon even through a
+  // single oblique window, where a stretch of the sky gradient looks flat.
+  const roofline = new THREE.Shape();
+  roofline.moveTo(-35, -2);
+  for (let i = -7; i <= 7; i += 1) {
+    roofline.lineTo(i * 5 - 2, 1.05);
+    roofline.lineTo(i * 5, 1.05 + (i % 2 === 0 ? 0.88 : 0.48));
+    roofline.lineTo(i * 5 + 2, 1.05);
+  }
+  roofline.lineTo(37, -2);
+  roofline.closePath();
+  const silhouette = new THREE.Mesh(new THREE.ShapeGeometry(roofline), new THREE.MeshBasicMaterial({ color: '#553448' }));
+  silhouette.name = 'shop-sunset-roofline';
+  silhouette.rotation.y = -Math.PI / 2;
+  silhouette.position.set(hx + 1.8, 0, 0);
+  group.add(silhouette);
 
   return group;
 }
@@ -272,7 +289,7 @@ function buildCabinet(
 
   const parts: Interval[] = [];
   // Back panel, two sides, top rail and plinth.
-  parts.push(at(lengthMin, lengthMax, 0, max.y, depthMin, depthMin + 0.02));
+  group.add(merged([at(lengthMin, lengthMax, 0, max.y, depthMin, depthMin + 0.02)], counterMaterial, `cabinet-${cabinet.format}-back`));
   parts.push(at(lengthMin, lengthMin + 0.02, 0, max.y, depthMin, depthMax));
   parts.push(at(lengthMax - 0.02, lengthMax, 0, max.y, depthMin, depthMax));
   parts.push(at(lengthMin, lengthMax, max.y - 0.04, max.y, depthMin, depthMax));
@@ -318,7 +335,8 @@ function buildCabinet(
       const shelf = Math.floor(row / cabinet.columns);
       const centreLength = lengthMin + cabinet.columnPitch * (column + 0.5);
       const half = cabinet.rowLength / 2 + 0.012;
-      const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * (shelf + 0.5);
+      const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * shelf
+        + (shelf > 0 ? 0.009 : 0) + format.widthM / 2;
       const lip = y - format.widthM / 2 + acrylicLipTop(format.widthM);
       const from = centreLength - half;
       const to = centreLength + half;
@@ -353,7 +371,7 @@ function buildCabinet(
 
   // An inactive cabinet reads as stock not in yet: a drawn blind at its face.
   if (!active) {
-    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax - 0.03 : depthMin + 0.03;
+    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax + 0.001 : depthMin - 0.001;
     const blind = new THREE.Mesh(
       new THREE.PlaneGeometry(lengthMax - lengthMin - 0.06, max.y - 0.1),
       blindMaterial,
@@ -384,7 +402,7 @@ function buildProps(
   const colliders: Collider[] = [];
 
   const tables = [
-    { id: 'table-1', x: [-0.5, 1.1], z: [0.4, 1.2] },
+    { id: 'table-1', x: [0.6, 2.4], z: [1.1, 1.9] },
     { id: 'table-2', x: [0.6, 2.4], z: [-2.2, -1.4] },
   ] as const;
 
@@ -518,10 +536,11 @@ function buildProps(
 export function buildMotes(): THREE.Points {
   const count = 400;
   const positions = new Float32Array(count * 3);
+  const rng = new Rng(673);
   for (let i = 0; i < count; i += 1) {
-    positions[i * 3] = (Math.random() * 2 - 1) * (SHOP_ROOM.halfX - 0.2);
-    positions[i * 3 + 1] = 0.3 + Math.random() * 2.5;
-    positions[i * 3 + 2] = (Math.random() * 2 - 1) * (SHOP_ROOM.halfZ - 0.2);
+    positions[i * 3] = (rng.next() * 2 - 1) * (SHOP_ROOM.halfX - 0.2);
+    positions[i * 3 + 1] = 0.3 + rng.next() * 2.5;
+    positions[i * 3 + 2] = (rng.next() * 2 - 1) * (SHOP_ROOM.halfZ - 0.2);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -563,7 +582,7 @@ export function buildShopScene(
     : texturedToon(woodGrainTexture(colour('#A9764C'), colour('#8A5A3B')), '#ffffff');
   const trimMaterial = new THREE.MeshToonMaterial({ color: '#F4ECE0' });
   const glassMaterial = new THREE.MeshToonMaterial({ color: '#FFE9C9', transparent: true, opacity: 0.1, depthWrite: false });
-  const blindMaterial = new THREE.MeshToonMaterial({ color: '#6E5A46' });
+  const blindMaterial = new THREE.MeshBasicMaterial({ color: '#554331' });
   const tableMaterial = texturedToon(woodGrainTexture(colour('#B07A4A'), colour('#8A5A3B')), '#ffffff');
   // The cupboard front is a big flat plane, so it takes whatever the rig throws
   // at it as a smear. Unlit wood reads as wood and leaves the light to the room.
@@ -572,7 +591,7 @@ export function buildShopScene(
   });
   const benchMaterial = texturedToon(woodGrainTexture(colour('#8A5A3B'), colour('#6E442B')), '#ffffff');
   const plantMaterial = new THREE.MeshToonMaterial({ color: '#5F7A4A' });
-  const posterMaterial = new THREE.MeshToonMaterial({ color: '#E0C9A0' });
+  const posterMaterial = new THREE.MeshBasicMaterial({ map: sunsetTexture() });
 
   if (!bare) {
     const shell = buildShell(floorMaterial, wallMaterial, ceilingMaterial, glassMaterial, trimMaterial, backdropMaterial);
