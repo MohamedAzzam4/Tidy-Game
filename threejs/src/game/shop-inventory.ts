@@ -207,3 +207,31 @@ export function shopPrompt(
   if (exhausted && !rowsMatch) return { kind: 'check-labels', cabinetId };
   return { kind: 'none' };
 }
+
+// --- The loose-tape budget ------------------------------------------------
+//
+// P03b's rule, in the plan's words: count every loose or reserved loose origin
+// exactly once against 64, in flight or at rest, and at the limit block *only* a
+// drop or a throw that would add a 65th. Pickup, carrying, shelving and
+// restoring a reservation are always allowed - the player must never be trapped
+// holding something he cannot put down or file.
+
+export const LOOSE_LIMIT = 64;
+export const LOOSE_LIMIT_MESSAGE = 'File a loose tape to make space';
+
+/** Loose tapes at rest, counted once each. */
+export const looseCount = (inventory: Inventory): number => {
+  let count = 0;
+  for (const place of inventory.places.values()) if (place.kind === 'loose') count += 1;
+  return count;
+};
+
+/**
+ * Whether the player may put a tape down right now. A tape already in hand is
+ * not loose yet, so the question is asked of the floor, not of the inventory.
+ */
+export const canDrop = (inventory: Inventory): boolean => looseCount(inventory) < LOOSE_LIMIT;
+
+/** The refusal the view shows, or null when the drop is allowed. */
+export const dropRefusal = (inventory: Inventory): string | null =>
+  canDrop(inventory) ? null : LOOSE_LIMIT_MESSAGE;

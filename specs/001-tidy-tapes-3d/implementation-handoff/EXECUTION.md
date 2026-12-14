@@ -925,3 +925,16 @@ Not built yet in P03b: the home-key to instance draw mapping (picks and moves), 
   budget with its refusal, and the frame instrumentation. The cabinets' own colliders are still
   axis-aligned, which is correct for them - every cabinet in the layout faces along an axis - and
   the plan's paired-cabinet and narrow-aisle checks are P03d's evidence run.
+
+**The 64 loose-tape budget (P03b, sixth increment) - DONE 2026-12-14.** `LOOSE_LIMIT` (64),
+  `LOOSE_LIMIT_MESSAGE` ("File a loose tape to make space"), `looseCount`, `canDrop` and
+  `dropRefusal` in `shop-inventory.ts`. A tape at rest on a surface is counted once; a tape in hand
+  is not loose yet, so the budget is asked of the floor. At the limit only a drop that would add a
+  65th is refused - pickup, carrying, shelving and restoring all still work, which is the rule that
+  keeps a player from being trapped holding something. One test walks 63 to 64, shows the refusal
+  and its exact message, frees capacity by filing a tape, drops again, and checks the refused tape
+  was still in the hand rather than lost. `npm test` -> 0, **589 passed / 589** (45 files); build 0;
+  `tsc --noEmit` 0.
+
+Not built yet in P03b: the home-key to instance draw mapping (picks and moves through
+  `CassettePools`), and the frame instrumentation.

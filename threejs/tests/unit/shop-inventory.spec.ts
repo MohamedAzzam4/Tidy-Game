@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CARRY_SLOTS,
+  LOOSE_LIMIT,
   arrive,
+  canDrop,
+  dropRefusal,
+  looseCount,
   carry,
   drop,
   emptyInventory,
@@ -145,5 +149,29 @@ describe('the two prompts (P02b)', () => {
     expect(shopPrompt(inventory, 'c0', true, true)).toEqual({ kind: 'none' });
     // Another cabinet's stock never prompts for this one.
     expect(shopPrompt(inventory, 'c1', true, false)).toEqual({ kind: 'check-labels', cabinetId: 'c1' });
+  });
+});
+
+describe('the loose-tape budget (P03b)', () => {
+  it('allows the 64th and refuses the 65th, with the plan\'s message', () => {
+    const inventory = emptyInventory();
+    arrive(inventory, new Map(Array.from({ length: LOOSE_LIMIT + 1 }, (_, index) => [`c0/0/${index}`, index])));
+    for (let index = 0; index < LOOSE_LIMIT; index += 1) {
+      expect(pickUp(inventory, `c0/0/${index}`)).toBe(true);
+      expect(drop(inventory, `c0/0/${index}`, 'floor-1')).toBe(true);
+    }
+    expect(looseCount(inventory)).toBe(LOOSE_LIMIT);
+    expect(canDrop(inventory)).toBe(false);
+    expect(dropRefusal(inventory)).toBe('File a loose tape to make space');
+
+    // Pickup and shelving still work at the limit: only the drop is refused.
+    expect(pickUp(inventory, 'c0/0/0')).toBe(true);
+    expect(seat(inventory, 'c0/0/0', 'c0/0/0')).toBe(true);
+    expect(canDrop(inventory)).toBe(true);
+    expect(dropRefusal(inventory)).toBeNull();
+
+    expect(pickUp(inventory, `c0/0/${LOOSE_LIMIT}`)).toBe(true);
+    expect(drop(inventory, `c0/0/${LOOSE_LIMIT}`, 'floor-2')).toBe(true);
+    expect(looseCount(inventory)).toBe(LOOSE_LIMIT);
   });
 });
