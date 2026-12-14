@@ -1515,3 +1515,9 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   This is the one finding today I would call a real defect rather than a stale expectation, and it is
   on the legacy room, not the shop. Next check: find what seats the board at boot in `shell.ts`
   (a `file()` loop or a worldgen pass) and whether it is skipped on a fresh profile now.
+
+  Confirmed as a defect rather than a design choice, from two sources: the plan's §1 starts the room
+  with "an open sorting surface, a few short stacks", and `worldgen.ts` has an explicit loose budget
+  ("a seeded number of each group's 16 tapes starts loose", weight 1..3 per group, every group
+  keeping at least one filed). All 512 loose is neither. So the seating pass is not running on a
+  fresh profile, and the fix direction is "seat the board at boot", not "decide how the room starts".
