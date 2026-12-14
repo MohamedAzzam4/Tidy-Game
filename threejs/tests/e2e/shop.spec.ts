@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+/** The layout the page is built from, read from disk rather than imported. */
+const LAYOUT = JSON.parse(fs.readFileSync(path.join('src', 'three', 'shop-layout.json'), 'utf8')) as {
+  cabinets: { id?: string; format: string }[];
+};
+const layoutId = (cabinet: { id?: string; format: string }) => cabinet.id ?? cabinet.format;
 
 /**
  * Step 2 phase 1: the shop on the real page, at 1920 x 1080.
@@ -69,16 +74,26 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
 
   // The stocked tapes follow the capacity derived for each cabinet.
   const cabinets = await read<ShopProbe['cabinets'] extends () => infer R ? R : never>(page, 'cabinets');
-  expect(cabinets).toHaveLength(5);
+  // P01b: the count comes from the layout the page was built from, not a number
+  // frozen when the shop had five cabinets in it.
+  expect(cabinets).toHaveLength(LAYOUT.cabinets.length);
+  expect(new Set(cabinets.map((cabinet) => cabinet.id))).toEqual(
+    new Set(LAYOUT.cabinets.map((cabinet) => layoutId(cabinet))),
+  );
   for (const cabinet of cabinets) {
     expect(cabinet.rows).toBe(cabinet.columns * cabinet.shelves);
     expect(cabinet.slots).toBeGreaterThanOrEqual(cabinet.rows);
   }
-  expect(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.format)).toEqual(['standard']);
+  // `formats=standard` stocks every standard cabinet, and this layout has two.
+  const activeFormats = new Set(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.format));
+  expect([...activeFormats]).toEqual(['standard']);
+  expect(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.id).sort()).toEqual(
+    LAYOUT.cabinets.filter((cabinet) => cabinet.format === 'standard').map((cabinet) => layoutId(cabinet)).sort(),
+  );
 
   // Every cabinet's first slot is inside its own carcass and behind its face.
   const slots = await read<{ format: string; x: number; y: number; z: number }[]>(page, 'firstSlots');
-  expect(slots).toHaveLength(5);
+  expect(slots).toHaveLength(LAYOUT.cabinets.length);
   for (const slot of slots) {
     expect(Number.isFinite(slot.x) && Number.isFinite(slot.y) && Number.isFinite(slot.z)).toBe(true);
   }

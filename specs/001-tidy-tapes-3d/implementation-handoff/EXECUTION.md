@@ -15,12 +15,12 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 |---|---|
 | Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
-| Last passing task and proof | P01a — build 0, unit 472/476 (same 4 legacy failures), `save-regressions.spec` 4/4, `shell.spec` 5/5 |
-| Current task and exact allowed paths | P01b · `T/{shop-layout,cabinets}.ts`, `U/{acrylic,cabinets,shop-layout}.spec.ts`, `E/{shop,shop-lod,shop-editor}.spec.ts` |
-| Reproduction for next failure | `cd threejs && npm test` → 4 failures in `acrylic`, `cabinets` (×2), `shop-layout` |
+| Last passing task and proof | P01b — unit 476/476, `shop-editor` 1/1, `shop` 1/1, `shop-lod` 3/3, plus P01a's regressions and `shell.spec` |
+| Current task and exact allowed paths | P01c · `T/{shop-layout,shop-layout-rules,cabinets}.ts`, `src/editor.ts`, `editor.html`, `U/{shop-layout,cabinets}.spec.ts`, `E/shop-editor.spec.ts` |
+| Reproduction for next failure | none red: `cd threejs && npm test` → 476/476 |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
-| Next concrete action | P01b: rewrite the acrylic/tray, `slotWorld` and approach-strip assumptions as independent fixtures; update the shop E2E expectations |
+| Next concrete action | P01c: `space: 'support' | 'world'` + `yawDeg` on scatter zones, local-frame serialisation, resize scaling, atomic rejection, shared projection used by validation, SVG, handles and preview |
 
 ## Phase register
 
@@ -28,7 +28,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 |---|---|---|---|
 | P00 | Matching source and measured baseline | PASS | `evidence/P00/5da1257-patch14/` — see entry P00-1..P00-4 below |
 | P01a | Save loss and misfile regressions | TESTED | 472/476 unit (4 legacy failures unchanged), build clean, 4/4 new browser regressions, 5/5 `shell.spec` still green — see P01a-1 |
-| P01b | Cabinet and editor fixtures | TODO | — |
+| P01b | Cabinet and editor fixtures | PASS | unit 476/476; `shop-editor`, `shop`, `shop-lod` green at 1280x800 — see P01b-1 |
 | P01c | Oriented supports and editor persistence | TODO | — |
 | P02a | Catalogue and stable identity | TODO | — |
 | P02b | Deliveries and deterministic restarts | TODO | — |
@@ -238,3 +238,58 @@ New risk, unverified claim or deviation and disposition:
 Last good checkpoint, rollback and next executable check: commit for P01a on 227a2ba; rollback =
   `git revert` that commit (the save format is unchanged, so no data migration is involved);
   next check = P01b's independent fixtures for the four legacy failures
+
+---
+
+## P01b • Cabinet and editor fixtures
+
+```text
+Entry ID / date / role / phase: P01b-1 / 2026-12-14 / orchestrator / P01
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, a6d8182
+Plan revision and sections reread: edition 1.1 P01 item 2, P01 item 4 ("Prove"), G test-integrity
+Observed behavior and exact code anchors:
+  - `CABINETS` now carries **two** tray cabinets: `transparent` (cupboard 0.45, facing -z) and
+    `transparent-2` (0.35, +z). The fixture asserted one, and asserted it through `cabinetOf(format)`,
+    which answers with the first cabinet of a format.
+  - `slotWorld` (src/three/cabinets.ts:154) walks a row along **z for ±x cabinets and along x for ±z
+    cabinets**. The two failing fixtures assumed z for every cabinet, which was true only while every
+    cabinet faced the same way. The code is right; the fixtures encoded a stale single-axis world.
+  - `approach` (src/three/shop-layout-rules.ts:19) returns a strip 0.30 m thick *along the facing
+    axis* and as wide as the cabinet across it. The fixture read `.w` as the 0.30 m, true only for an
+    x-facing cabinet; cabinet[0] faces -z, so its strip is 0.30 deep and 2.10 wide.
+  - `shop.spec` asserted 5 cabinets and `firstSlots` 5; the layout has 8. `shop-lod.spec` asserted
+    3-cabinet and 5-cabinet builds; the preview now stocks 6 and 8.
+  - `shop-editor.spec` hard-coded "Facing +z" after one turn (the map's compass order is
+    +x → +z → -x → -z, so -z turns to +x), and asserted the preview note's cabinet count and planned
+    prop list as literals.
+Applicable decisions and tests: D05 (cabinet dimensions determine capacity); G functional/spatial rows
+Path allowlist, actual changed paths and user changes preserved: tests/unit/acrylic.spec.ts,
+  tests/unit/cabinets.spec.ts, tests/unit/shop-layout.spec.ts, tests/e2e/shop.spec.ts,
+  tests/e2e/shop-lod.spec.ts, tests/e2e/shop-editor.spec.ts. No source file changed: every one of
+  these was a stale expectation, not a code defect, and that is stated rather than assumed.
+Command, working directory, exit status (all in threejs/):
+  - `npm test` → 0, **476 passed / 476** (38 files). The four legacy failures are gone because their
+    fixtures now describe the layout that exists.
+  - `npx playwright test tests/e2e/shop-editor.spec.ts --project=1280x800 --workers=1` → 0, 1/1
+  - `npx playwright test tests/e2e/shop.spec.ts --project=1280x800 --workers=1` → 0, 1/1
+  - `npx playwright test tests/e2e/shop-lod.spec.ts --project=1280x800 --workers=1` → 0, 3/3
+Evidence paths: /tmp/unit3.log, /tmp/ed.log, /tmp/shop.log, /tmp/lod.log (session-local);
+  counts quoted above. Editor screenshot from the suite: /downloads/shop-editor/editor.png
+Negative case, expected failure before fix, observed result after fix: each fixture was run before
+  and after; the before state is the failure recorded in P00 (`expected +0 to be close to 0.52`,
+  `expected 2.1 to be 0.3`, `expected [ …(2) ] to have a length of 1`), the after state is green.
+Independent tester / independent visual reviewer / owner decision reference: none available; the
+  suites are the evidence and no reviewer is claimed.
+Check that prior passing behaviors still work: the same three specs were green for their other
+  assertions throughout; `shell.spec` and `save-regressions.spec` were re-run in P01a on this boot path.
+New risk, unverified claim or deviation and disposition:
+  - **A real environment finding, not a test bug:** writing `src/three/shop-layout.json` makes Vite
+    restart its dev server, so the editor's "Save and Open 3D Preview" navigation can land on a closed
+    port. The spec now reloads until the preview answers. On the owner's machine the same race exists
+    and is invisible when the save is a no-op; it is recorded for P02a, where the editor contract is
+    rewritten (validation at every size, 422 on a blocking issue).
+  - `cabinetOf(format)` still answers with the first cabinet of a format. The fixtures now select by
+    id where two cabinets share a format; the function itself is P02a's ("never select a cabinet by
+    format alone").
+Last good checkpoint, rollback and next executable check: commit for P01b; rollback = revert it (test
+  files only); next check = P01c's rotated-support fixtures

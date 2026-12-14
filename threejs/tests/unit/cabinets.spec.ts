@@ -3,6 +3,7 @@ import {
   CABINETS,
   CABINET_SHELF,
   cabinetColliders,
+  cabinetId,
   cabinetOf,
   deriveCabinet,
   minimumCabinetFootprint,
@@ -111,27 +112,55 @@ describe('slotWorld', () => {
     }
   });
 
-  it('walks rows along a shelf, then up', () => {
-    const cabinet = cabinetOf('standard');
-    const first = slotWorld(cabinet, 0, 0);
-    const second = slotWorld(cabinet, 1, 0);
-    const nextShelf = slotWorld(cabinet, cabinet.columns, 0);
-    // Same shelf: same Y, and the next column is one column pitch further along.
-    expect(second.y).toBeCloseTo(first.y, 6);
-    expect(Math.abs(second.z - first.z)).toBeCloseTo(cabinet.columnPitch, 6);
-    // Next shelf: same column, one shelf pitch higher.
-    expect(nextShelf.y - first.y).toBeCloseTo(cabinet.shelfPitch, 6);
-    expect(nextShelf.z).toBeCloseTo(first.z, 6);
+  /**
+   * P01b: the axis a cabinet's rows walk along is fixed by the face it opens
+   * from, not by the room. A cabinet opening on +x/-x runs its shelves along z;
+   * one opening on +z/-z runs them along x. The old fixtures assumed z for
+   * every cabinet, which passed while every cabinet faced the same way and
+   * broke the moment the layout turned one.
+   */
+  const alongAxis = (cabinet: Cabinet): 'x' | 'z' => (cabinet.facing.endsWith('x') ? 'z' : 'x');
+  const crossAxis = (cabinet: Cabinet): 'x' | 'z' => (alongAxis(cabinet) === 'x' ? 'z' : 'x');
+
+  it('walks rows along a shelf, then up, on every facing', () => {
+    for (const cabinet of CABINETS) {
+      const along = alongAxis(cabinet);
+      const cross = crossAxis(cabinet);
+      const first = slotWorld(cabinet, 0, 0);
+      const second = slotWorld(cabinet, 1, 0);
+      const nextShelf = slotWorld(cabinet, cabinet.columns, 0);
+      const label = `${cabinetId(cabinet)} facing ${cabinet.facing}`;
+
+      // Same shelf: same height, one column pitch along the shelf, and no
+      // movement across it.
+      expect(second.y, label).toBeCloseTo(first.y, 6);
+      expect(Math.abs(second[along] - first[along]), label).toBeCloseTo(cabinet.columnPitch, 6);
+      expect(second[cross], label).toBeCloseTo(first[cross], 6);
+
+      // Next shelf: the same column, one shelf pitch higher, no movement along.
+      expect(nextShelf.y - first.y, label).toBeCloseTo(cabinet.shelfPitch, 6);
+      expect(nextShelf[along], label).toBeCloseTo(first[along], 6);
+      expect(nextShelf[cross], label).toBeCloseTo(first[cross], 6);
+    }
   });
 
-  it('gives each row distinct slot positions, in order', () => {
-    const cabinet = cabinetOf('transparent');
-    const channel = rowChannels(cabinet)[0];
-    for (let slot = 1; slot < cabinet.slotsPerRow; slot += 1) {
-      const previous = slotWorld(cabinet, 0, slot - 1);
-      const current = slotWorld(cabinet, 0, slot);
-      expect(current.z - previous.z).toBeCloseTo(cabinet.slotPitch, 6);
-      expect(channel.containsPoint(current)).toBe(true);
+  it('gives each row distinct slot positions, in order, on every facing', () => {
+    for (const cabinet of CABINETS) {
+      const along = alongAxis(cabinet);
+      const cross = crossAxis(cabinet);
+      const channel = rowChannels(cabinet)[0];
+      const label = `${cabinetId(cabinet)} facing ${cabinet.facing}`;
+      for (let slot = 1; slot < cabinet.slotsPerRow; slot += 1) {
+        const previous = slotWorld(cabinet, 0, slot - 1);
+        const current = slotWorld(cabinet, 0, slot);
+        expect(current[along] - previous[along], label).toBeCloseTo(cabinet.slotPitch, 6);
+        expect(current[cross], label).toBeCloseTo(previous[cross], 6);
+        expect(current.y, label).toBeCloseTo(previous.y, 6);
+      }
+      // End-slot containment: the first and last slot centres are inside the
+      // row's own channel, so the row can be aimed at from either end.
+      expect(channel.containsPoint(slotWorld(cabinet, 0, 0)), label).toBe(true);
+      expect(channel.containsPoint(slotWorld(cabinet, 0, cabinet.slotsPerRow - 1)), label).toBe(true);
     }
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACRYLIC, acrylicLipTop, stripBottomM } from '../../src/three/shop-room';
-import { CABINETS, cabinetOf } from '../../src/three/cabinets';
+import { CABINETS, cabinetId, cabinetOf } from '../../src/three/cabinets';
 import { formatOf } from '../../src/three/formats';
 
 /**
@@ -29,10 +29,24 @@ describe('the acrylic trays', () => {
     }
   });
 
-  it('is the tray cabinet, and the tray cabinet only', () => {
+  it('is the two tray cabinets, on their own bases and facings', () => {
+    // P01b: the layout carries a second transparent cabinet now, and the fixture
+    // has to say which two rather than how many there used to be. Both are the
+    // tray kind, they stand on different bases, and they open from opposite
+    // faces - which is what makes the acrylic's back clearance test meaningful.
     const trays = CABINETS.filter((cabinet) => cabinet.kind === 'tray');
-    expect(trays).toHaveLength(1);
-    expect(trays[0].format).toBe('transparent');
-    expect(cabinetOf('transparent').cupboard).toBeCloseTo(0.45, 6);
+    expect(trays.map((cabinet) => cabinetId(cabinet)).sort()).toEqual(['transparent', 'transparent-2']);
+    for (const tray of trays) expect(tray.format).toBe('transparent');
+    // By id, not by format: `cabinetOf` answers with the first cabinet of a
+    // format, and there are two transparent ones.
+    const byId = (id: string) => {
+      const found = CABINETS.find((cabinet) => cabinetId(cabinet) === id);
+      if (!found) throw new Error(`no cabinet ${id}`);
+      return found;
+    };
+    expect(byId('transparent').cupboard).toBeCloseTo(0.45, 6);
+    expect(byId('transparent-2').cupboard).toBeCloseTo(0.35, 6);
+    expect(byId('transparent').facing).toBe('-z');
+    expect(byId('transparent-2').facing).toBe('+z');
   });
 });
