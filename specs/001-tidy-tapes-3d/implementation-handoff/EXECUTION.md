@@ -637,3 +637,24 @@ Not built yet: the zone choice (table-1, table-2, other tables, then floor zones
   cabinet labels" states, the worldgen extraction, and B01's sequence through the real model across
   two reloads (the inventory and the rules it needs are now both in place, so that test is the next
   executable step).
+
+**B01 through the real model, across a reload (P02c's last item) - DONE 2026-12-14.**
+  `tests/unit/shop-b01.spec.ts` drives the reviewer's case through `createModel`, the inventory and
+  the delivery rule rather than the rule alone: three 25-slot cabinets A, B, C on one group. A's
+  first batch of 24 is filed, the refill of `c0/0/24` arrives, and B opens with 24. Then A's first
+  tape is carried into B's empty 25th slot, so B is full and matching with its own queue still
+  holding a tape - the exact state that stranded stock. The shop issues `c1/0/24` rather than opening
+  C; that tape cannot seat until the borrowed one goes home, and while it is outstanding the shop
+  offers nothing; once the borrowed tape is back in A and the 25th takes the freed seat, C opens
+  exactly once. A model rebuilt from the same board and inventory mid-run reports the same progress
+  and no milestone twice (the save's ids are restored, so the reload is a restore and not a grant),
+  and after the second reload the next delivery is C's first batch. `npm test` → 0, **552 passed /
+  552** (42 files); build 0; `tsc --noEmit` 0.
+
+**P02c is complete** as far as its own outcomes go: the rules over what is seated, the milestone
+  ladder in evaluation order once each, One Trip's reservation, the eleven badges adapted to shop
+  rows, spool totals from paid keys, the format refusal, the inventory with one durable place per
+  tape, and B01 end to end. What is left in P02 overall is P02b's zone choice (table-1, table-2,
+  other tables, then floor zones in id order - it needs the layout's zones and support frames, which
+  is P03b's work), the "return outstanding tapes" and "check cabinet labels" states, and the
+  worldgen extraction.
