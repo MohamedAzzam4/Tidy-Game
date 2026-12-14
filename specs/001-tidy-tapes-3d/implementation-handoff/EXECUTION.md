@@ -34,7 +34,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing, the advance predicate, the inventory, the zone order and both prompts are in and tested (33 tests across `shop-job.spec.ts` and `shop-inventory.spec.ts`); the worldgen extraction into the shop board is not |
 | P02c | All rewards and counts | ACTIVE | the rules over what is seated, the milestone ladder, One Trip's reservation and a job-shaped `createModel` are in and tested (20 tests); achievements, combo streak, paid-key totals and B01 through the real model are not |
 | P03a | Save schema and conflict protection | PASS | v3 record with its refusals, both hashes, acts and load ledger, pending-token recheck, writer discipline and boot order, all unit tested (24 tests), and the route wired behind `?playShop=1` with six browser scenarios in `evidence/P03a/` |
-| P03b | Real scene, controls, collisions and draw mapping | ACTIVE | the shared scene is extracted into `shop-scene.ts` and the preview runs on it (unit 584/584, build 0, shop 1/1, shop-lod 3/3, shop-editor 3/3 at 1280x800); the game's own shop mode, the shop-dimension controller, the rotated-collider frame and the draw mapping are not |
+| P03b | Real scene, controls, collisions and draw mapping | PASS | one scene kit both routes run on, the game route stocking the job, camera names, contact in the box's own frame, the 64 loose-tape budget, the home-key/instance mapping and the frame instrumentation (unit 593/593; shop-play 1/1 with one canvas, a moved instance landing on its target, and ten cycles of stable counters; shop/shop-lod/shop-editor green) |
 | P03c | Playable shop, purchases and repair | TODO | — |
 | P03d | Level of detail, measured budget | TODO | — |
 | P04 | Label and material comparison | TODO | — |
@@ -953,3 +953,20 @@ Not built yet in P03b: the home-key to instance draw mapping (picks and moves th
   `tsc --noEmit` 0.
 
 Not built yet in P03b: the frame instrumentation.
+
+**The frame instrumentation (P03b, eighth increment, and P03b complete) - DONE 2026-12-14.**
+  `shop-scene.ts` clamps one frame to `MAX_FRAME_MS` (50 ms) before any caller sees it, disposes the
+  room with the renderer, and forces the context loss a rebuild needs. `shop-view` exposes
+  `__SHOP_PLAY__.instrument`: `move(homeKey, x, y, z)` writes a matrix through the pools, `boxOf`
+  reads the box back **from the pool's own instance matrix** (so it cannot agree with a separately
+  recomputed layout box while disagreeing with the screen), `canvases()` and `listeners()`.
+  `tests/e2e/shop-play.spec.ts` proves it through the real entry at 480x270: one canvas, 3,240 keys
+  placed, a moved `standard/0/0` whose reported centre lands within 2 cm of (1.5, 1.25, 2.0), a
+  resize that keeps one canvas and the same stock, and **ten cycles of navigation with identical
+  draw calls (194, min = max)**, one canvas each time and no page errors.
+
+**P03b is complete** apart from the shop-dimension furniture work the plan lists under item 2, which
+  needs the bought-furniture surfaces P05 introduces; the colliders, the rotated frame, the budget,
+  the mapping and the instrumentation are all in and tested. `npm test` -> 0, **593 passed / 593**
+  (46 files); build 0; `tsc --noEmit` 0. Art is untouched: nothing in P03b changed a material, a
+  light, a colour or the layout.

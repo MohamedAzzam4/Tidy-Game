@@ -18,6 +18,9 @@ import { PLAYER_FOV } from './layout';
  * Nothing here knows about the save, the model or the player: the caller passes
  * a per-frame callback and owns whatever moves.
  */
+/** The most one frame may advance, in milliseconds (P03b's clamp). */
+export const MAX_FRAME_MS = 50;
+
 export interface ShopSceneOptions {
   container: HTMLElement;
   /** `capture=1`: cheaper shadows and pixel count, for the evidence runs. */
@@ -146,7 +149,9 @@ export function createShopScene(options: ShopSceneOptions): ShopScene {
   const loop = (): void => {
     if (!running) return;
     const now = performance.now();
-    const deltaMs = now - lastFrameAt;
+    // P03b: one clamped loop. A tab that was asleep must not hand the frame a
+    // half-second step, and no caller may see a delta above 50 ms.
+    const deltaMs = Math.min(now - lastFrameAt, MAX_FRAME_MS);
     if (cameraCallback) cameraCallback();
     if (frameCallback) frameCallback(deltaMs, now);
     renderer.info.reset();
@@ -186,7 +191,9 @@ export function createShopScene(options: ShopSceneOptions): ShopScene {
       running = false;
       window.removeEventListener('resize', onResize);
       ink.dispose();
+      room.dispose();
       renderer.dispose();
+      renderer.forceContextLoss?.();
     },
     // Starting is separate so a caller can wire its camera before frame one.
     start: () => {

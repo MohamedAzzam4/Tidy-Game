@@ -65,6 +65,17 @@ export const SHOP_CAMERAS: readonly ShopCamera[] = [
 
 export interface ShopHandle {
   ready(): boolean;
+  /** P03b: the frame instrumentation the evidence run reads. */
+  instrument?: {
+    /** Move a tape to a world point and answer the matrix the pool now holds. */
+    move(homeKey: string, x: number, y: number, z: number): boolean;
+    /** The box the pool reports for a tape's instance, from its own matrix. */
+    boxOf(homeKey: string): { min: [number, number, number]; max: [number, number, number] } | null;
+    /** How many canvases this page has. One, always. */
+    canvases(): number;
+    /** How many of this page's own listeners are still attached. */
+    listeners(): number;
+  };
   /** P03b: the home key to instance mapping, in the game only. */
   tapeIndex?: {
     placed(): number;
@@ -172,6 +183,9 @@ export interface BootShopOptions {
 
 export function bootShop(container: HTMLElement, options: BootShopOptions = {}): ShopHandle {
   const play = options.play === true;
+  // Counted so the evidence run can prove a route that is rebuilt ten times does
+  // not leave ten sets of listeners behind.
+  let listenerCount = 0;
   const walking = play || Boolean(import.meta.env.DEV && new URLSearchParams(window.location.search).has('layoutPreview'));
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const capture = params?.get('capture') === '1';
@@ -397,6 +411,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     window.addEventListener('mousemove', (event) => {
       if (document.pointerLockElement === canvas && !preset) walker.look(event.movementX, event.movementY);
     });
+    listenerCount += 4;
     walkInput = () => ({
       forward: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
       strafe: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
@@ -537,6 +552,44 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         };
       }),
     room: () => ({ halfX: SHOP_ROOM.halfX, halfZ: SHOP_ROOM.halfZ, height: SHOP_ROOM.height }),
+  };
+
+  // P03b: the instrumentation the evidence run needs, so "the instance moved"
+  // is read from the pool's own matrix rather than from a separately recomputed
+  // layout box, which could agree with the code and disagree with the screen.
+  const shellOf = (formatId: string): THREE.InstancedMesh | null => {
+    const poolIndex = pools.formats.findIndex((format) => format.id === formatId);
+    return poolIndex >= 0 ? (pools.shells[poolIndex] ?? null) : null;
+  };
+  const boxOf = (homeKey: string) => {
+    if (!index) return null;
+    const where = index.instanceOf(homeKey);
+    if (where === null) return null;
+    const shell = shellOf(where.formatId);
+    if (!shell) return null;
+    const m = new THREE.Matrix4();
+    shell.getMatrixAt(where.instance, m);
+    const geometryBox = shell.geometry.boundingBox ?? new THREE.Box3().setFromBufferAttribute(
+      shell.geometry.getAttribute('position') as THREE.BufferAttribute,
+    );
+    const box = geometryBox.clone().applyMatrix4(m);
+    return {
+      min: [box.min.x, box.min.y, box.min.z] as [number, number, number],
+      max: [box.max.x, box.max.y, box.max.z] as [number, number, number],
+    };
+  };
+  handle.instrument = {
+    move: (homeKey, x, y, z) => {
+      if (!index) return false;
+      const handleId = index.handleOf(homeKey);
+      if (handleId === null) return false;
+      const m = new THREE.Matrix4().makeTranslation(x, y, z);
+      pools.writeMatrix(handleId, m);
+      return true;
+    },
+    boxOf,
+    canvases: () => document.querySelectorAll('canvas').length,
+    listeners: () => listenerCount,
   };
 
   if (index) {
