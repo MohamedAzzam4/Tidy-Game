@@ -757,9 +757,19 @@ What the tests pin: a round trip; oversize refused at encode and at decode; trun
   the current cabinet); otherwise it is dropped as stale, never replayed. Three tests. `npm test` →
   0, **576 passed / 576** (45 files).
 
-Not built yet: the writer's generation and dirty-flush discipline, the recovery view with its
-  Export original / Retry / confirmed fresh job, the boot order and size preflight, and the route
-  wiring - which is where `src/main.ts` enters the allowlist.
+**The writer discipline (P03a, third increment) - DONE 2026-12-14.** `markDirty`, `autosaveDue`,
+  `markWriting`, `acknowledge`, `freezeAutosave` and `flushNow` are a state machine with the clock
+  handed in, so the timing is tested without a browser and the caller keeps its own timers. One
+  serialized writer: a generation is written only while nothing is being written, only the newest
+  generation is acknowledged, and a write that comes back for a generation the record has moved past
+  freezes autosave rather than clobbering it. A flush happens after 250 ms of quiet or 1 s from the
+  first dirty edit, whichever is first - so a burst writes once and a player who never stops filing
+  still gets a save a second in. Four tests, including the never-quiet case and the stale writer.
+  `npm test` → 0, **580 passed / 580** (45 files).
+
+Not built yet: the recovery view with its Export original / Retry / confirmed fresh job, the boot
+  order and size preflight, the v1 explanation on first shop visit, and the route wiring - which is
+  where `src/main.ts` enters the allowlist.
 Last good checkpoint, rollback and next executable check: commit for P03a-1 on cdf7af9; rollback =
   delete the two new source files and the two specs (nothing imports them); next check = the acts
   and placement facts, then the pending-delivery recheck

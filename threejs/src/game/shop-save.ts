@@ -502,3 +502,112 @@ export function recheckPendingDelivery(
   if (pending.kind === 'advance' && record.run.openCount !== index + 1) return { kind: 'drop', reason: 'stale' };
   return { kind: 'apply', delivery: pending };
 }
+
+// --- When a write is allowed to happen -------------------------------------
+//
+// P03a's writer discipline, as a state machine with the clock handed in, so the
+// timing can be tested without a browser and the caller keeps its own timers.
+//
+//  - one serialized writer: a generation is only written while nothing is being
+//    written, and only the newest generation is acknowledged;
+//  - a flush comes after 250 ms of quiet or 1 s from the first dirty edit,
+//    whichever comes first - so a burst of filings writes once, and a player
+//    who keeps filing still gets a save every second;
+//  - a stale writer (one whose write came back after the record moved on)
+//    freezes autosave rather than overwriting, and the view offers reload or
+//    export.
+
+export interface AutosavePolicy {
+  quietMs: number;
+  maxDelayMs: number;
+}
+
+export const AUTOSAVE_POLICY: AutosavePolicy = { quietMs: 250, maxDelayMs: 1000 };
+
+export interface AutosaveState {
+  /** The newest generation that has not been written yet, or null. */
+  dirty: number | null;
+  firstDirtyAt: number | null;
+  lastDirtyAt: number | null;
+  /** The generation currently being written, or null. */
+  writing: number | null;
+  /** The newest generation confirmed on disk. */
+  acknowledged: number;
+  frozen: boolean;
+}
+
+export const emptyAutosave = (acknowledged = 0): AutosaveState => ({
+  dirty: null,
+  firstDirtyAt: null,
+  lastDirtyAt: null,
+  writing: null,
+  acknowledged,
+  frozen: false,
+});
+
+/** A model change and a generation bump, together, as the plan requires. */
+export function markDirty(state: AutosaveState, generation: number, now: number): AutosaveState {
+  if (state.frozen) return state;
+  return {
+    ...state,
+    dirty: state.dirty === null ? generation : Math.max(state.dirty, generation),
+    firstDirtyAt: state.firstDirtyAt ?? now,
+    lastDirtyAt: now,
+  };
+}
+
+export type AutosaveDecision =
+  | { kind: 'idle' }
+  | { kind: 'frozen' }
+  | { kind: 'busy'; generation: number }
+  | { kind: 'wait'; at: number; generation: number }
+  | { kind: 'flush'; generation: number };
+
+export function autosaveDue(
+  state: AutosaveState,
+  now: number,
+  policy: AutosavePolicy = AUTOSAVE_POLICY,
+): AutosaveDecision {
+  if (state.frozen) return { kind: 'frozen' };
+  if (state.dirty === null) return state.writing === null ? { kind: 'idle' } : { kind: 'busy', generation: state.writing };
+  if (state.writing !== null) return { kind: 'busy', generation: state.writing };
+  const quietAt = (state.lastDirtyAt ?? now) + policy.quietMs;
+  const capAt = (state.firstDirtyAt ?? now) + policy.maxDelayMs;
+  const at = Math.min(quietAt, capAt);
+  if (now >= at) return { kind: 'flush', generation: state.dirty };
+  return { kind: 'wait', at, generation: state.dirty };
+}
+
+export function markWriting(state: AutosaveState, generation: number): AutosaveState {
+  return { ...state, writing: generation };
+}
+
+/** A write came back. Only the newest generation is acknowledged. */
+export function acknowledge(state: AutosaveState, generation: number): AutosaveState {
+  const acknowledged = Math.max(state.acknowledged, generation);
+  const settled = state.dirty !== null && generation >= state.dirty;
+  return {
+    ...state,
+    writing: null,
+    acknowledged,
+    dirty: settled ? null : state.dirty,
+    firstDirtyAt: settled ? null : state.firstDirtyAt,
+    lastDirtyAt: settled ? null : state.lastDirtyAt,
+  };
+}
+
+/**
+ * A write came back for a generation the record has already moved past. The
+ * writer stops rather than clobbering it.
+ */
+export const freezeAutosave = (state: AutosaveState): AutosaveState => ({ ...state, writing: null, frozen: true });
+
+/** A hidden tab, a pagehide, a controlled navigation, a restart or an unlock. */
+export const flushNow = (state: AutosaveState): AutosaveDecision =>
+  state.frozen
+    ? { kind: 'frozen' }
+    : state.dirty === null
+      ? { kind: 'idle' }
+      : state.writing !== null
+        ? { kind: 'busy', generation: state.writing }
+        : { kind: 'flush', generation: state.dirty };

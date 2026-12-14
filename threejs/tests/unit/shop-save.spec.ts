@@ -9,6 +9,13 @@ import {
   jobHashOf,
   layoutHashOf,
   recheckPendingDelivery,
+  acknowledge,
+  autosaveDue,
+  emptyAutosave,
+  flushNow,
+  freezeAutosave,
+  markDirty,
+  markWriting,
   type ShopRecord,
 } from '../../src/game/shop-save';
 
@@ -243,5 +250,57 @@ describe('the acts, the loads and the pending token (P03a)', () => {
 
     record.run.pendingDelivery = null;
     expect(recheckPendingDelivery(record, built)).toEqual({ kind: 'drop', reason: 'none' });
+  });
+});
+
+describe('the writer discipline (P03a)', () => {
+  it('writes once after 250 ms of quiet, and at 1 s even without quiet', () => {
+    let state = emptyAutosave();
+    state = markDirty(state, 1, 0);
+    expect(autosaveDue(state, 100)).toMatchObject({ kind: 'wait' });
+    state = markDirty(state, 2, 200);
+    expect(autosaveDue(state, 400)).toMatchObject({ kind: 'wait' });
+    expect(autosaveDue(state, 450)).toEqual({ kind: 'flush', generation: 2 });
+
+    // A player who never stops filing still gets a save a second in.
+    let busy = emptyAutosave();
+    for (let tick = 0; tick < 1000; tick += 100) busy = markDirty(busy, tick / 100 + 1, tick);
+    expect(autosaveDue(busy, 1000)).toMatchObject({ kind: 'flush' });
+  });
+
+  it('keeps one writer and acknowledges only the newest generation', () => {
+    let state = emptyAutosave();
+    state = markDirty(state, 5, 0);
+    state = markWriting(state, 5);
+    expect(autosaveDue(state, 5000)).toMatchObject({ kind: 'busy', generation: 5 });
+
+    state = markDirty(state, 6, 10);
+    state = acknowledge(state, 5);
+    expect(state.acknowledged).toBe(5);
+    expect(state.dirty).toBe(6);
+    expect(autosaveDue(state, 5000)).toEqual({ kind: 'flush', generation: 6 });
+
+    state = markWriting(state, 6);
+    state = acknowledge(state, 6);
+    expect(state).toMatchObject({ dirty: null, writing: null, acknowledged: 6 });
+    expect(autosaveDue(state, 9000)).toEqual({ kind: 'idle' });
+  });
+
+  it('a stale writer freezes autosave instead of overwriting', () => {
+    let state = emptyAutosave();
+    state = markDirty(state, 3, 0);
+    state = freezeAutosave(state);
+    expect(autosaveDue(state, 10_000)).toEqual({ kind: 'frozen' });
+    expect(markDirty(state, 4, 10_000).dirty).toBe(3);
+    expect(flushNow(state)).toEqual({ kind: 'frozen' });
+  });
+
+  it('flushes immediately when asked, and does nothing when clean', () => {
+    let state = emptyAutosave();
+    expect(flushNow(state)).toEqual({ kind: 'idle' });
+    state = markDirty(state, 7, 0);
+    expect(flushNow(state)).toEqual({ kind: 'flush', generation: 7 });
+    state = markWriting(state, 7);
+    expect(flushNow(state)).toMatchObject({ kind: 'busy' });
   });
 });
