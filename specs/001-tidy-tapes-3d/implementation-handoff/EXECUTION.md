@@ -1393,3 +1393,26 @@ tsc --noEmit -> 0; build 0; unit 612/612.
 
   Not done: the 100% high-density fixture, and the ≤5 s interactive-readiness measurement, both of
   which the same plan paragraph asks for. The look is the owner's call and is not claimed here.
+
+**P01c, the browser matrix in progress (2026-12-14).** The suite is 132 tests across both projects
+  (66 each: 1280x800 and 1920x1080). Run so far, each spec on both projects:
+
+  | spec | result |
+  |---|---|
+  | shop.spec | passed (4 passed / 4 skipped together with shop-lod) |
+  | shop-lod.spec | passed |
+  | shop-notebook.spec | passed (5 passed / 3 skipped together with shop-editor) |
+  | shop-editor.spec | passed |
+  | shop-mini.spec | 3 passed, 3 skipped |
+  | shop-play.spec | 2 passed, 2 skipped |
+
+  One red, found and fixed: `shop-play.spec`'s bench test failed once at 1280x800 because it assumed
+  a damaged tape was in the first delivery, and a fresh profile seeds its own defects - the batch of
+  24 may hold none. It now delivers until one turns up (up to eight batches), which is what a player
+  would do, and passes on both projects.
+
+  Not yet run, and the next thing to do: bench, debug, drag, factory, hover, input, journey,
+  probe-shop, readingsurface, rowcomplete, save-regressions, shell, shop-tune, shop-wood, swap,
+  timing, tray, walk, webgl-capture. A first attempt at bench/debug/drag/factory reached 2 of 18
+  tests in the time available and is not a result - it needs a full run, spec by spec if need be,
+  because the whole matrix does not fit in one command's window.

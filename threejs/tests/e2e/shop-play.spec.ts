@@ -115,14 +115,19 @@ test('the bench refuses a mend from across the room and takes it at the bench', 
     // is the refusal this test is about.
     instrument.standAt(0.8, 4.3);
     const farBench = game.atBench!();
+    // A fresh profile seeds its own defects, so a batch of 24 may hold none.
+    // Deliver until one turns up, which is what a player would do.
     let farKey: string | null = null;
-    for (const candidate of pending) {
-      if (!game.pick(candidate)) continue;
-      const result = game.repair!(candidate);
-      game.release!();
-      if (result.reason === 'not-at-bench') {
-        farKey = candidate;
-        break;
+    for (let round = 0; round < 8 && farKey === null; round += 1) {
+      if (round > 0) game.deliver!();
+      for (const candidate of [...game.pending()]) {
+        if (!game.pick(candidate)) continue;
+        const result = game.repair!(candidate);
+        game.release!();
+        if (result.reason === 'not-at-bench') {
+          farKey = candidate;
+          break;
+        }
       }
     }
     const inHand = farKey !== null && game.pick(farKey);
