@@ -1,4 +1,4 @@
-import { deriveCabinet, type CabinetSpec } from './cabinets';
+import { cabinetId, deriveCabinet, minimumShelfSectionHeight, MIN_CABINET_BASE_HEIGHT, type CabinetSpec } from './cabinets';
 import { FORMAT_IDS } from './formats';
 import type { ShopLayout, ShopProp, View, Wall } from './shop-layout';
 
@@ -24,6 +24,13 @@ export function approach(c: CabinetSpec): Rect {
 const overlap = (a:Rect,b:Rect) => Math.abs(a.x-b.x)<(a.w+b.w)/2-1e-6 && Math.abs(a.z-b.z)<(a.d+b.d)/2-1e-6;
 const inside = (a:Rect,b:Rect) => Math.abs(a.x-b.x)+a.w/2<=b.w/2+1e-6 && Math.abs(a.z-b.z)+a.d/2<=b.d/2+1e-6;
 const clamp = (v:number,low:number,high:number)=>Math.max(low,Math.min(v,high));
+
+export function resizeCabinetShelfSection(cabinet: CabinetSpec, height: number, roomHeight: number) {
+  cabinet.box.min.y = 0;
+  const available = Math.max(0, roomHeight - cabinet.cupboard);
+  const minimum = Math.min(available, minimumShelfSectionHeight(cabinet));
+  cabinet.box.max.y = cabinet.cupboard + clamp(height, minimum, available);
+}
 
 /** In-wall offsets stay fixed; along-wall positions clamp to the new endpoints. */
 export function resizeRoom(layout: ShopLayout, width: number, depth: number, height: number) {
@@ -63,8 +70,11 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
     if (![r.width,r.depth,r.height].every((v)=>positive(v)&&v<=100) || !Array.isArray(r.windows)||r.windows.length!==3 || !vec(r.clerestory,2) || !n(r.sill)||!n(r.head)||!(0<r.sill&&r.sill<r.head&&r.head<r.clerestory[0]&&r.clerestory[0]<r.clerestory[1]&&r.clerestory[1]<r.height)) return invalid('Invalid room or window heights.');
     if (!r.door || ![r.door.width,r.door.height].every(positive) || !n(r.door.centre)) return invalid('Invalid door.');
     if (!r.windows.every((w)=>n(w.centre)&&positive(w.width))) return invalid('Invalid window bay.');
-    if (l.cabinets.length!==5 || !FORMAT_IDS.every((f)=>l.cabinets.filter(c=>c.format===f).length===1)) return invalid('One cabinet per format is required.');
-    for (const c of l.cabinets) if (!WALLS.includes(c.facing)||!['cubby','bay','tray','bin','pigeonhole'].includes(c.kind)||!n(c.cupboard)||c.cupboard<0||!(['x','y','z'] as const).every(a=>n(c.box.min[a])&&n(c.box.max[a])&&c.box.max[a]>c.box.min[a])) return invalid('Invalid cabinet box, facing, cupboard or kind.');
+    if (!l.cabinets.length || new Set(l.cabinets.map(cabinetId)).size!==l.cabinets.length) return invalid('Cabinets need unique IDs.');
+    for (const c of l.cabinets) if (!key(cabinetId(c))||!FORMAT_IDS.includes(c.format)||!WALLS.includes(c.facing)||!['cubby','bay','tray','bin','pigeonhole'].includes(c.kind)||!n(c.cupboard)||c.cupboard<0||
+      (c.compartments!==undefined&&(!Number.isInteger(c.compartments)||c.compartments<1))||
+      (c.shelfHeight!==undefined&&!positive(c.shelfHeight))||
+      !(['x','y','z'] as const).every(a=>n(c.box.min[a])&&n(c.box.max[a])&&c.box.max[a]>c.box.min[a])) return invalid('Invalid cabinet dimensions or format.');
     if (!l.props.every(p=>key(p.id)&&PROP_KINDS.includes(p.kind)&&vec(p.position,3)&&vec(p.size,3)&&p.size.every(positive)&&n(p.rotation)&&(!p.wall||WALLS.includes(p.wall))&&(p.planned===undefined||typeof p.planned==='boolean')) || new Set(l.props.map(p=>p.id)).size!==l.props.length) return invalid('Invalid or duplicate prop.');
     if (!l.props.some(p=>p.id===r.clock&&p.kind==='clock')) return invalid('The room clock must reference a clock prop.');
     if (!l.scatterSurfaces.every(s=>key(s.id)&&vec(s.position,3)&&vec(s.size,2)&&s.size.every(positive)&&key(s.support)) || new Set(l.scatterSurfaces.map(s=>s.id)).size!==l.scatterSurfaces.length) return invalid('Invalid or duplicate scatter surface.');
@@ -72,7 +82,7 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
     const issues: Issue[]=[];
     const room={x:0,z:0,w:r.width,d:r.depth};
     const solid=l.props.filter(p=>!p.wall&&!p.planned).map(p=>({id:p.id,...propFootprint(p)}));
-    const cabs=l.cabinets.map(c=>({id:c.format,...cabinetRect(c)}));
+    const cabs=l.cabinets.map(c=>({id:cabinetId(c),...cabinetRect(c)}));
     const objects=[...solid,...cabs];
     const fail=(ids:string[],text:string,warning=false)=>issues.push({ids,text,warning});
     if(Math.abs(r.door.centre)+r.door.width/2>=r.width/2 || r.door.height>=r.height) fail(['door'],'Door crosses the room boundary.');
@@ -85,20 +95,22 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
     }
     for(const [i,a] of objects.entries()) for(const b of objects.slice(i+1)) if(overlap(a,b)) fail([a.id,b.id],`${a.id} overlaps ${b.id}.`);
     for(const c of l.cabinets){
-      if(!inside(cabinetRect(c),room)|| c.box.min.y<0 || c.box.max.y>r.height) fail([c.format],`${c.format} cabinet is out of bounds.`);
-      if ((c.facing.endsWith('x') ? c.box.max.x-c.box.min.x : c.box.max.z-c.box.min.z)<(c.kind==='tray'?.16:.12)) fail([c.format],`${c.format} cabinet is too shallow.`);
-      try { deriveCabinet(c); } catch { fail([c.format],`${c.format}: 32 rows do not fit.`); }
+      const id=cabinetId(c);
+      if(!inside(cabinetRect(c),room)|| c.box.max.y>r.height) fail([id],`${id} cabinet is out of bounds.`);
+      if(c.box.min.y!==0) fail([id],`${id} cabinet must sit on the floor.`);
+      if(c.cupboard<MIN_CABINET_BASE_HEIGHT) fail([id],`${id} closed base needs at least ${MIN_CABINET_BASE_HEIGHT} m.`);
+      try { deriveCabinet(c); } catch (error) { fail([id],`${id}: ${(error as Error).message}`); }
       const corridor=approach(c);
-      const blocker=objects.find(b=>b.id!==c.format&&overlap(corridor,b));
-      if(blocker||!inside(corridor,room)) fail([`approach:${c.format}`,c.format],`${c.format}: approach blocked${blocker?` by ${blocker.id}`:''}.`);
+      const blocker=objects.find(b=>b.id!==id&&overlap(corridor,b));
+      if(blocker||!inside(corridor,room)) fail([`approach:${id}`,id],`${id}: approach blocked${blocker?` by ${blocker.id}`:''}.`);
       const a=cabinetRect(c), x=c.facing.endsWith('x'), sign=c.facing[0]==='+'?1:-1;
       const span=x?a.d:a.w, tangent=x?a.z:a.x, inner=x?a.w:a.d, centre=x?a.x:a.z;
       let clearance=(x?r.width:r.depth)/2-sign*centre-inner/2;
-      for(const b of objects)if(b.id!==c.format && Math.abs((x?b.z:b.x)-tangent)<(span+(x?b.d:b.w))/2-1e-6){
+      for(const b of objects)if(b.id!==id && Math.abs((x?b.z:b.x)-tangent)<(span+(x?b.d:b.w))/2-1e-6){
         const gap=sign*((x?b.x:b.z)-centre)-(inner+(x?b.w:b.d))/2;
-        if(gap>=-1e-6){clearance=Math.min(clearance,gap);if(cabs.some(cab=>cab.id===b.id)&&gap<1.50-1e-6)fail([c.format,b.id],`${c.format}: cabinet aisle ${gap.toFixed(2)} m (target 1.50 m).`,true);}
+        if(gap>=-1e-6){clearance=Math.min(clearance,gap);if(cabs.some(cab=>cab.id===b.id)&&gap<1.50-1e-6)fail([id,b.id],`${id}: cabinet aisle ${gap.toFixed(2)} m (target 1.50 m).`,true);}
       }
-      if(clearance-.50<.70-1e-6)fail([c.format],`${c.format}: less than 0.70 m walkable after player clearance.`,true);
+      if(clearance-.50<.70-1e-6)fail([id],`${id}: less than 0.70 m walkable after player clearance.`,true);
     }
     for(const s of l.scatterSurfaces){
       const zone={x:s.position[0],z:s.position[2],w:s.size[0],d:s.size[1]};

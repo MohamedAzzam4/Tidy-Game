@@ -154,10 +154,8 @@ export const FORMAT_IDS: readonly FormatId[] = FORMAT_SPECS.map((spec) => spec.i
 /**
  * The board's shape, approved 2026-12-12: **one row per group per format**.
  *
- * Every active cabinet holds all 32 colour-symbol groups, one row of eight
- * each, so a format always shows the full 8 x 4 matrix the reference chart
- * draws. One cabinet is 32 rows and 256 slots; the game's length is the set of
- * active cabinets, exactly as the user's modular rule asks.
+ * The fixed-size board and format reference use eight slots per group.
+ * Shop cabinets use their actual dimensions to determine capacity instead.
  */
 export const ROWS_PER_GROUP_PER_FORMAT = 1;
 export const GROUPS_PER_FORMAT = GROUP_COUNT;

@@ -1,66 +1,69 @@
 import { describe, expect, it } from 'vitest';
 import {
   CABINETS,
+  CABINET_SHELF,
   cabinetColliders,
   cabinetOf,
+  deriveCabinet,
+  minimumCabinetFootprint,
+  minimumShelfSectionHeight,
   rowChannels,
   slotWorld,
   type Cabinet,
 } from '../../src/three/cabinets';
+import { checkOneToOne, planCabinetSlots, tapesFromSlots } from '../../src/three/board';
 import { formatOf, FORMAT_IDS } from '../../src/three/formats';
+import { approach } from '../../src/three/shop-layout-rules';
 
-/**
- * Step 2 phase 1: the cabinet table is derived, and every cabinet closes at 32
- * rows and 256 slots. The numbers here are the ones the plan's section 4 table
- * prints; if the derivation changes, this test and the document disagree out
- * loud rather than silently.
- */
-describe('the five cabinets', () => {
-  it('declares one cabinet per format', () => {
-    expect([...CABINETS.map((cabinet) => cabinet.format)].sort()).toEqual([...FORMAT_IDS].sort());
-  });
-
-  it('holds 32 rows and 256 slots in every cabinet', () => {
-    for (const cabinet of CABINETS) {
-      expect(cabinet.rows).toBe(32);
-      expect(cabinet.slotsPerRow).toBe(8);
-      expect(cabinet.columns * cabinet.shelves).toBe(32);
-      expect(cabinet.rows * cabinet.slotsPerRow).toBe(256);
-    }
-  });
-
-  it('derives the counts and pitches the plan prints', () => {
-    const table = Object.fromEntries(
-      CABINETS.map((cabinet) => [
-        cabinet.format,
-        {
-          columns: cabinet.columns,
-          shelves: cabinet.shelves,
-          columnPitch: Number(cabinet.columnPitch.toFixed(4)),
-          shelfPitch: Number(cabinet.shelfPitch.toFixed(4)),
-        },
-      ]),
-    );
-    expect(table).toEqual({
-      standard: { columns: 4, shelves: 8, columnPitch: 0.8, shelfPitch: 0.2225 },
-      double_wide: { columns: 4, shelves: 8, columnPitch: 0.775, shelfPitch: 0.2225 },
-      transparent: { columns: 4, shelves: 8, columnPitch: 0.725, shelfPitch: 0.2188 },
-      slipcase: { columns: 8, shelves: 4, columnPitch: 0.3375, shelfPitch: 0.25 },
-      micro: { columns: 4, shelves: 8, columnPitch: 0.6, shelfPitch: 0.21 },
-    });
-  });
-
-  it('keeps every shelf band above the tape it holds', () => {
+describe('cabinet capacity', () => {
+  it('packs tapes into each compartment without sharing space with its dividers', () => {
     for (const cabinet of CABINETS) {
       const format = formatOf(cabinet.format);
-      expect(cabinet.shelfPitch).toBeGreaterThanOrEqual(format.widthM + 0.0749);
+      expect(cabinet.rows).toBe(cabinet.columns * cabinet.shelves);
+      expect(cabinet.slotsPerRow).toBeGreaterThan(0);
+      expect(cabinet.rowLength).toBeLessThan(cabinet.bayWidth);
+      expect(cabinet.rowLength + cabinet.slotPitch).toBeGreaterThan(cabinet.bayWidth - .008 - 1e-9);
+      expect(cabinet.shelfPitch - CABINET_SHELF).toBeGreaterThan(format.widthM);
     }
   });
 
-  it('keeps every column wide enough for its row', () => {
-    for (const cabinet of CABINETS) {
-      expect(cabinet.columnPitch).toBeGreaterThanOrEqual(cabinet.rowLength - 1e-9);
+  it('fits a tape at the format minimums and rejects a shallower or narrower cabinet', () => {
+    for (const format of FORMAT_IDS) {
+      const base = cabinetOf(format);
+      const spec = { ...base, facing: '+z' as const, compartments: 1, shelfHeight: undefined };
+      const { width, depth } = minimumCabinetFootprint(spec);
+      spec.box = {
+        min: { x: 0, y: 0, z: 0 },
+        max: { x: width, y: spec.cupboard + minimumShelfSectionHeight(spec), z: depth },
+      };
+      const cabinet = deriveCabinet(spec);
+      expect(cabinet.rows).toBe(1);
+      expect(cabinet.slotsPerRow).toBe(1);
+      spec.box.max.z -= .001;
+      expect(() => deriveCabinet(spec)).toThrow('footprint');
+      spec.box.max.z = depth;
+      spec.box.max.x -= .001;
+      expect(() => deriveCabinet(spec)).toThrow('footprint');
     }
+  });
+
+  it('adds width and height capacity, including for a second cabinet of the same format', () => {
+    const first = cabinetOf('standard');
+    const spec = { ...first, compartments: first.columns, shelfHeight: first.shelfPitch - CABINET_SHELF };
+    const axis = spec.facing.endsWith('x') ? 'z' : 'x';
+    const second = deriveCabinet({
+      ...spec, id: 'another-standard',
+      box: { min: spec.box.min, max: {
+        ...spec.box.max,
+        [axis]: spec.box.max[axis] + first.columns * first.slotPitch * 2,
+        y: spec.box.max.y + first.shelfPitch,
+      } },
+    });
+    expect(second.slotsPerRow).toBe(first.slotsPerRow + 2);
+    expect(second.shelves).toBe(first.shelves + 1);
+    const plan = planCabinetSlots([first, second]);
+    expect(plan.slots.length).toBe(first.rows * first.slotsPerRow + second.rows * second.slotsPerRow);
+    expect(checkOneToOne(plan, tapesFromSlots(plan))).toEqual([]);
   });
 });
 
@@ -69,17 +72,20 @@ describe('slotWorld', () => {
   const insideCarcass = (cabinet: Cabinet, point: { x: number; y: number; z: number }): boolean => {
     const format = formatOf(cabinet.format);
     const { min, max } = cabinet.box;
+    const faceIsX = cabinet.facing.endsWith('x');
+    const halfX = (faceIsX ? format.depthM : format.thicknessM) / 2;
+    const halfZ = (faceIsX ? format.thicknessM : format.depthM) / 2;
     return (
-      point.x > min.x + format.depthM / 2 - 1e-9 &&
-      point.x < max.x - format.depthM / 2 + 1e-9 &&
+      point.x > min.x + halfX - 1e-9 &&
+      point.x < max.x - halfX + 1e-9 &&
       point.y > min.y + format.widthM / 2 - 1e-9 &&
       point.y < max.y - format.widthM / 2 + 1e-9 &&
-      point.z > min.z - 1e-9 &&
-      point.z < max.z + 1e-9
+      point.z > min.z + halfZ - 1e-9 &&
+      point.z < max.z - halfZ + 1e-9
     );
   };
 
-  it('places all 256 slots of every cabinet inside its carcass', () => {
+  it('places every slot inside its carcass', () => {
     for (const cabinet of CABINETS) {
       for (let row = 0; row < cabinet.rows; row += 1) {
         for (let slot = 0; slot < cabinet.slotsPerRow; slot += 1) {
@@ -118,7 +124,7 @@ describe('slotWorld', () => {
     expect(nextShelf.z).toBeCloseTo(first.z, 6);
   });
 
-  it('gives each row eight distinct slot positions, in order', () => {
+  it('gives each row distinct slot positions, in order', () => {
     const cabinet = cabinetOf('transparent');
     const channel = rowChannels(cabinet)[0];
     for (let slot = 1; slot < cabinet.slotsPerRow; slot += 1) {
@@ -143,34 +149,24 @@ describe('the room the cabinets stand in', () => {
     }
   });
 
-  it('keeps the service aisle between the -X bank and the islands at 1.50 m or more', () => {
-    const bankFace = Math.max(cabinetOf('standard').box.max.x, cabinetOf('double_wide').box.max.x);
-    const islandBack = Math.min(cabinetOf('transparent').box.min.x, cabinetOf('slipcase').box.min.x);
-    expect(islandBack - bankFace).toBeGreaterThanOrEqual(1.5 - 1e-9);
-  });
-
   it('keeps every cabinet face reachable', () => {
     for (const cabinet of CABINETS) {
-      const reach = 0.3;
-      const corridor =
-        cabinet.facing === '+x'
-          ? { minX: cabinet.box.max.x, maxX: cabinet.box.max.x + reach, minZ: cabinet.box.min.z, maxZ: cabinet.box.max.z }
-          : { minX: cabinet.box.min.x, maxX: cabinet.box.max.x, minZ: cabinet.box.max.z, maxZ: cabinet.box.max.z + reach };
+      const corridor = approach(cabinet);
       for (const other of CABINETS) {
-        if (other.format === cabinet.format) continue;
+        if (other === cabinet) continue;
         const overlaps =
-          corridor.minX < other.box.max.x &&
-          corridor.maxX > other.box.min.x &&
-          corridor.minZ < other.box.max.z &&
-          corridor.maxZ > other.box.min.z;
+          corridor.x - corridor.w / 2 < other.box.max.x - 1e-6 &&
+          corridor.x + corridor.w / 2 > other.box.min.x + 1e-6 &&
+          corridor.z - corridor.d / 2 < other.box.max.z - 1e-6 &&
+          corridor.z + corridor.d / 2 > other.box.min.z + 1e-6;
         expect(overlaps, `${cabinet.format}'s corridor runs into ${other.format}`).toBe(false);
       }
     }
   });
 
-  it('collides the five carcasses', () => {
+  it('adds a walk collider for each carcass', () => {
     const colliders = cabinetColliders();
-    expect(colliders).toHaveLength(5);
+    expect(colliders).toHaveLength(CABINETS.length);
     for (const collider of colliders) {
       expect(collider.max.x).toBeGreaterThan(collider.min.x);
       expect(collider.max.z).toBeGreaterThan(collider.min.z);

@@ -13,27 +13,17 @@ import { SHOP_LAYOUT } from './three/shop-layout';
  */
 
 import * as THREE from 'three';
-import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slotWorld, type Cabinet } from './three/cabinets';
-import { checkOneToOne, planSlots, tapesFromSlots } from './three/board';
+import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetId, slotWorld } from './three/cabinets';
+import { checkOneToOne, planCabinetSlots, tapesFromSlots } from './three/board';
 import { CassettePools } from './three/cassettes';
-import { FORMAT_IDS, formatOf } from './three/formats';
-import { shellColor } from './three/materials';
+import { formatOf } from './three/formats';
+import { buildAtlas, labelCellOffset, labelMaterial, shellColor } from './three/materials';
 import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
 import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
 import { InkPass } from './three/ink';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
-
-// Pull the tape bottoms onto the boards and expose the depth seams. These
-// display transforms do not change logical slot coordinates or tape ids.
-function shopTapePosition(cabinet: Cabinet, row: number, slot: number): THREE.Vector3 {
-  const at = slotWorld(cabinet, row, slot);
-  const format = formatOf(cabinet.format);
-  at.y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * Math.floor(row / cabinet.columns)
-    + (row >= cabinet.columns ? 0.009 : 0) + format.widthM / 2;
-  return at;
-}
 
 function meshTriangles(mesh: THREE.Mesh): number {
   return (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3;
@@ -86,6 +76,7 @@ export interface ShopHandle {
   triangles(): number;
   lod(): { near: number; far: number; detailedTrianglesPerTape: number; proxyTrianglesPerTape: number };
   cabinets(): {
+    id: string;
     format: string;
     facing: string;
     cupboard: number;
@@ -173,12 +164,13 @@ export function bootShop(container: HTMLElement): ShopHandle {
   // every active cabinet, at the position `slotWorld` derives, and one placard
   // per group above its bay.
   const formatsParam = params?.get('formats');
-  const active = formatsParam === 'all' ? [...FORMAT_IDS] : formatsParam
-    ? FORMAT_IDS.filter((format) => formatsParam.split(',').includes(format))
-    : [...DEFAULT_SHOP_FORMATS];
-  if (active.length === 0) active.push(...DEFAULT_SHOP_FORMATS);
-  const plan = planSlots(active);
-  const shop = buildShopScene({ bare, activeFormats: active });
+  const requested = formatsParam?.split(',');
+  const stocked = CABINETS.filter(c => formatsParam === 'all' ||
+    (requested ? requested.includes(c.format) : Boolean(c.id) || DEFAULT_SHOP_FORMATS.includes(c.format)));
+  const activeCabinets = stocked.length ? stocked : CABINETS;
+  const plan = planCabinetSlots(activeCabinets);
+  const active = plan.active;
+  const shop = buildShopScene({ bare });
   const pools = new CassettePools({
     capacity: plan.slots.length,
     decals: true,
@@ -188,7 +180,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
   scene.add(pools.group);
   const matrix = new THREE.Matrix4();
   let seated = 0;
-  const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number; id: number }[] = [];
+  const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number }[] = [];
+  const transparentPoolIds = plan.slots.filter(slot => slot.format === 'transparent').map(slot => slot.index);
   const facingYaw: Record<string, number> = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
   // Diagnostics: `tapes=N` keeps only the bottom N shelves populated, and
   // `placard=magenta` paints the placards so they cannot be mistaken for a tape
@@ -197,18 +190,20 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const magenta =
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('placard') === 'magenta';
   for (const slot of plan.slots) {
-    const cabinet = cabinetOf(slot.format);
-    if (Number.isFinite(tapesParam) && tapesParam > 0 && slot.group >= tapesParam * cabinet.columns) continue;
-    const at = shopTapePosition(cabinet, slot.group, slot.slot);
-    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
-    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 0.85));
+    const home = plan.rows[slot.row].cabinet!;
+    const cabinet = activeCabinets[home.index];
+    if (Number.isFinite(tapesParam) && tapesParam > 0 && home.row >= tapesParam * cabinet.columns) continue;
+    const at = slotWorld(cabinet, home.row, slot.slot);
+    // Tape depth is local X; placards face local Z.
+    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing] - Math.PI / 2, 0));
+    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
     const id = slot.index;
     pools.writeMatrix(id, matrix);
     // Without these two the decal's atlas cell is whatever the attribute was
     // born with, which draws stripes on the face instead of a label.
     pools.writeColor(id, shellColor(slot.group));
     pools.writeLabelIndex(id, slot.group);
-    if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group, id });
+    if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group });
     seated += 1;
   }
 
@@ -272,7 +267,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     lodAt = now;
     const { near, far } = partitionShopLod(transparentTapes, camera.position);
     near.forEach((tape, i) => {
-      const id = transparentTapes[i].id; // dense render slot, not a persistent tape id
+      const id = transparentPoolIds[i]; // dense render slot, not a persistent tape id
       pools.writeMatrix(id, tape.matrix);
       pools.writeColor(id, shellColor(tape.group));
       pools.writeLabelIndex(id, tape.group);
@@ -288,33 +283,34 @@ export function bootShop(container: HTMLElement): ShopHandle {
   };
 
   // Placards: one per group per cabinet, above its bay, as one instanced mesh.
-  const placardCount = active.length * 32;
+  const placardCount = plan.rows.length;
   const placards = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.07, 0.022, 0.01),
-    new THREE.MeshToonMaterial({ color: magenta ? '#FF00AA' : '#2C1B15' }),
+    new THREE.PlaneGeometry(0.048, 0.024),
+    magenta ? new THREE.MeshToonMaterial({ color: '#FF00AA' }) : labelMaterial(buildAtlas(true), true),
     placardCount,
   );
   placards.name = 'shop-placards';
+  const offsets = new Float32Array(placardCount * 2);
   let placard = 0;
-  for (const format of active) {
-    const cabinet = cabinetOf(format);
-    for (let row = 0; row < cabinet.rows; row += 1) {
-      if (Number.isFinite(tapesParam) && tapesParam > 0 && row >= tapesParam * cabinet.columns) continue;
-      const bay = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
-      const format3 = formatOf(format);
-      const lift = format3.widthM / 2 + 0.03;
-      const at =
-        cabinet.facing.endsWith('x')
-          ? new THREE.Vector3((cabinet.facing==='+x'?cabinet.box.max.x-.03:cabinet.box.min.x+.03), bay.y + lift, bay.z)
-          : new THREE.Vector3(bay.x, bay.y + lift, (cabinet.facing==='+z'?cabinet.box.max.z-.03:cabinet.box.min.z+.03));
-      const quaternion = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(0, facingYaw[cabinet.facing], 0),
-      );
-      matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
-      placards.setMatrixAt(placard, matrix);
-      placard += 1;
-    }
+  for (const row of plan.rows) {
+    const home = row.cabinet!;
+    const cabinet = activeCabinets[home.index];
+    if (Number.isFinite(tapesParam) && tapesParam > 0 && home.row >= tapesParam * cabinet.columns) continue;
+    const at = slotWorld(cabinet, home.row, (cabinet.slotsPerRow - 1) / 2);
+    at.y += formatOf(row.format).widthM / 2 + 0.015;
+    if (cabinet.facing === '+x') at.x = cabinet.box.max.x - 0.03;
+    if (cabinet.facing === '-x') at.x = cabinet.box.min.x + 0.03;
+    if (cabinet.facing === '+z') at.z = cabinet.box.max.z - 0.03;
+    if (cabinet.facing === '-z') at.z = cabinet.box.min.z + 0.03;
+    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
+    const scale = Math.min(1, (cabinet.bayWidth - 0.004) / 0.048);
+    matrix.compose(at, quaternion, new THREE.Vector3(scale, 1, 1));
+    placards.setMatrixAt(placard, matrix);
+    offsets.set(labelCellOffset(row.group), placard * 2);
+    placard += 1;
   }
+  placards.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(offsets, 2));
+  placards.count = placard;
   placards.instanceMatrix.needsUpdate = true;
   scene.add(placards);
   scene.add(shop.group);
@@ -347,7 +343,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     const note = document.createElement('div');
     note.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:10;background:#fff4db;color:#32251b;padding:8px 12px;pointer-events:none';
     const planned = SHOP_LAYOUT.props.filter(item=>item.planned).map(item=>item.id);
-    note.textContent = `Shop layout preview · ${active.length} active cabinets${planned.length ? ` · Planned, not rendered: ${planned.join(', ')}` : ''}\nClick to look · WASD walks · 1-${Object.keys(SHOP_LAYOUT.stations).length} stations · 0 walks again`;
+    note.textContent = `Shop layout preview · ${activeCabinets.length} active cabinets · ${plan.slots.length} tape slots${planned.length ? ` · Planned, not rendered: ${planned.join(', ')}` : ''}\nClick to look · WASD walks · 1-${Object.keys(SHOP_LAYOUT.stations).length} stations · 0 walks again`;
     note.style.whiteSpace = 'pre';
     document.body.append(note);
 
@@ -465,8 +461,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
     drawCalls: () => lastStats.calls,
     stats: () => ({ ...lastStats }),
     board: () => {
-      const first = cabinetOf(active[0]);
-      const at = shopTapePosition(first, 0, 0);
+      const first = activeCabinets[0];
+      const at = slotWorld(first, 0, 0);
       const format3 = formatOf(active[0]);
       return {
         tapes: seated,
@@ -476,8 +472,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
         sample: {
           tapeY: at.y,
           tapeTop: at.y + format3.widthM / 2,
-          placardY: at.y + format3.widthM / 2 + 0.03,
-          placardBottom: at.y + format3.widthM / 2 + 0.03 - 0.011,
+          placardY: at.y + format3.widthM / 2 + 0.015,
+          placardBottom: at.y + format3.widthM / 2 + 0.003,
           meshMinY: meshBox.min.y,
           meshMaxY: meshBox.max.y,
         },
@@ -492,6 +488,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     }),
     cabinets: () =>
       CABINETS.map((cabinet) => ({
+        id: cabinetId(cabinet),
         format: cabinet.format,
         facing: cabinet.facing,
         cupboard: cabinet.cupboard,
@@ -501,7 +498,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
         shelfPitch: Number(cabinet.shelfPitch.toFixed(4)),
         rows: cabinet.rows,
         slots: cabinet.rows * cabinet.slotsPerRow,
-        active: active.includes(cabinet.format),
+        active: activeCabinets.includes(cabinet),
       })),
     firstSlots: () =>
       CABINETS.map((cabinet) => {

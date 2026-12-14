@@ -1,37 +1,26 @@
 import { SHOP_LAYOUT } from './shop-layout';
 /**
- * Step 2, phase 1: the five cabinets as data.
- *
- * One table declares the furniture; the rows, slots and pitches are derived from
- * it and from `formats.ts`, never typed. The rule the plan settled (revision 4,
- * section 4) is:
- *
- *   usableHeight   = carcass height - base cupboard
- *   shelfPitchMin  = the format's own height (widthM) + SHELF_CLEARANCE
- *   shelves        = the largest divisor of 32 that fits the usable height
- *   columns        = 32 / shelves
- *   columnPitch    = carcass length / columns
- *   shelfPitch     = usableHeight / shelves
- *
- * Shelves are maximised before columns because air above a shelf is what makes a
- * cabinet read half empty; the surplus goes horizontally, between groups, where
- * it reads as display spacing and gives each group's placard its own place.
- *
- * The user settled the last three constants on 2026-12-12: SHELF_CLEARANCE
- * 0.075 m (decision 9), cabinet 3's cupboard at 0.45 m rather than 0.60 m so it
- * takes eight shelves like the others, and tape ids numeric.
+ * The editor and 3D shop share the cabinet dimensions and slot packing.
  */
 
 import * as THREE from 'three';
 import { formatOf, type FormatId } from './formats';
-import { SLOTS_PER_ROW } from './layout';
 import type { Collider } from './player';
 
 /** Air above a seated tape, inside its own shelf band. */
 export const SHELF_CLEARANCE = 0.075;
 
+/** The shortest closed base used in the shop. */
+export const MIN_CABINET_BASE_HEIGHT = 0.35;
+
 /** How far a tape's face sits behind the carcass face, so it reads as shelved. */
 export const TAPE_RECESS = 0.02;
+export const CABINET_PANEL = 0.02;
+export const CABINET_TOP = 0.04;
+export const CABINET_SHELF = 0.018;
+const BAY_CLEARANCE = 0.008;
+export const CABINET_TRAY_PANEL = 0.003;
+const SHELF_HEADROOM = 0.03;
 
 /** The shop, 8.40 x 11.00 x 3.50 m. Phase 1 builds it beside the old room. */
 export const SHOP_ROOM = { halfX: SHOP_LAYOUT.room.width / 2, halfZ: SHOP_LAYOUT.room.depth / 2, height: SHOP_LAYOUT.room.height };
@@ -45,6 +34,8 @@ export type CabinetKind = 'cubby' | 'bay' | 'tray' | 'bin' | 'pigeonhole';
 export type Facing = '+x' | '-x' | '+z' | '-z';
 
 export interface CabinetSpec {
+  /** Existing plans use the format as their cabinet ID. */
+  id?: string;
   format: FormatId;
   /** Carcass AABB, world metres. */
   box: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
@@ -53,6 +44,9 @@ export interface CabinetSpec {
   /** Height of the closed cupboard at the base. */
   cupboard: number;
   kind: CabinetKind;
+  compartments?: number;
+  /** Clear height from the top of a shelf to the board above it. */
+  shelfHeight?: number;
 }
 
 export interface Cabinet extends CabinetSpec {
@@ -62,10 +56,11 @@ export interface Cabinet extends CabinetSpec {
   columns: number;
   shelves: number;
   columnPitch: number;
+  bayWidth: number;
   shelfPitch: number;
   rowLength: number;
   slotPitch: number;
-  /** 32 rows, 8 slots each. */
+  /** One row of tape slots per compartment and shelf level. */
   rows: number;
   slotsPerRow: number;
 }
@@ -74,25 +69,49 @@ export const CABINET_SPECS: readonly CabinetSpec[] = SHOP_LAYOUT.cabinets;
 
 const DIVISORS = [32, 16, 8, 4, 2, 1] as const;
 
+const cabinetLength = (spec: CabinetSpec): number => spec.facing.endsWith('x')
+  ? spec.box.max.z - spec.box.min.z
+  : spec.box.max.x - spec.box.min.x;
+
+export const cabinetId = (spec: CabinetSpec): string => spec.id ?? spec.format;
+
+export function minimumShelfSectionHeight(spec: CabinetSpec): number {
+  return Math.max(spec.shelfHeight ?? 0, formatOf(spec.format).widthM + SHELF_HEADROOM) + CABINET_TOP;
+}
+
+export function minimumCabinetFootprint(spec: CabinetSpec) {
+  const format = formatOf(spec.format);
+  const compartments = Math.max(1, spec.compartments ?? 1);
+  const width = CABINET_PANEL * (compartments + 1) + compartments * (format.thicknessM + BAY_CLEARANCE);
+  const backClearance = spec.kind === 'tray' ? CABINET_TRAY_PANEL + 0.001 : 0;
+  const depth = format.depthM + TAPE_RECESS + CABINET_PANEL + backClearance;
+  return { width, depth };
+}
+
+export function maximumCompartments(spec: CabinetSpec): number {
+  const pitch = formatOf(spec.format).thicknessM + BAY_CLEARANCE + CABINET_PANEL;
+  return Math.floor((cabinetLength(spec) - CABINET_PANEL + 1e-9) / pitch);
+}
+
 export function deriveCabinet(spec: CabinetSpec): Cabinet {
   const format = formatOf(spec.format);
-  const usableHeight = spec.box.max.y - spec.box.min.y - spec.cupboard;
-  const shelfPitchMin = format.widthM + SHELF_CLEARANCE;
-  const length =
-    spec.facing === '+x' || spec.facing === '-x'
-      ? spec.box.max.z - spec.box.min.z
-      : spec.box.max.x - spec.box.min.x;
-
-  const shelves = DIVISORS.find((count) => count * shelfPitchMin <= usableHeight + 1e-9);
-  if (!shelves) {
-    throw new Error(`${spec.format}: a ${usableHeight.toFixed(3)} m carcass cannot hold one shelf`);
-  }
-  const columns = 32 / shelves;
-  if (columns * format.rowLength > length + 1e-9) {
-    throw new Error(
-      `${spec.format}: ${columns} columns of ${format.rowLength.toFixed(3)} m do not fit ${length.toFixed(3)} m`,
-    );
-  }
+  const usableHeight = spec.box.max.y - spec.box.min.y - spec.cupboard - CABINET_TOP;
+  const minimum = minimumCabinetFootprint(spec);
+  const length = cabinetLength(spec);
+  const depth = spec.facing.endsWith('x') ? spec.box.max.x - spec.box.min.x : spec.box.max.z - spec.box.min.z;
+  if (length + 1e-9 < minimum.width || depth + 1e-9 < minimum.depth) throw new Error('Tape does not fit the cabinet footprint.');
+  const minimumClear = format.widthM + SHELF_HEADROOM;
+  const clear = Math.max(minimumClear, spec.shelfHeight ?? minimumClear);
+  const legacyShelves = DIVISORS.find(count =>
+    count * (format.widthM + SHELF_CLEARANCE) <= usableHeight + CABINET_TOP + 1e-9) ?? 1;
+  const levelsThatFit = Math.floor((usableHeight + CABINET_SHELF + 1e-9) / (clear + CABINET_SHELF));
+  const shelves = spec.shelfHeight === undefined ? Math.min(legacyShelves, levelsThatFit) : levelsThatFit;
+  if (shelves < 1) throw new Error('Tape does not fit the shelf height.');
+  const maxColumns = maximumCompartments(spec);
+  const columns = spec.compartments ?? Math.min(32 / legacyShelves, maxColumns);
+  const bayWidth = (length - CABINET_PANEL * (columns + 1)) / columns;
+  const slotsPerRow = Math.floor((bayWidth - BAY_CLEARANCE + format.slotPitch - format.thicknessM + 1e-9) / format.slotPitch);
+  const shelfPitch = spec.shelfHeight === undefined ? (usableHeight + CABINET_SHELF) / shelves : clear + CABINET_SHELF;
 
   return {
     ...spec,
@@ -100,25 +119,30 @@ export function deriveCabinet(spec: CabinetSpec): Cabinet {
     usableHeight,
     columns,
     shelves,
-    columnPitch: length / columns,
-    shelfPitch: usableHeight / shelves,
-    rowLength: format.rowLength,
+    columnPitch: bayWidth + CABINET_PANEL,
+    bayWidth,
+    shelfPitch,
+    rowLength: format.thicknessM + (slotsPerRow - 1) * format.slotPitch,
     slotPitch: format.slotPitch,
-    rows: 32,
-    slotsPerRow: SLOTS_PER_ROW,
+    rows: shelves * columns,
+    slotsPerRow,
   };
 }
 
-/** The five cabinets, derived. Every one holds 32 rows and 256 slots. */
+/** All cabinets in the saved plan. */
 export const CABINETS: readonly Cabinet[] = CABINET_SPECS.map(deriveCabinet);
 
-const BY_FORMAT = new Map<FormatId, Cabinet>(CABINETS.map((cabinet) => [cabinet.format, cabinet]));
-
 export function cabinetOf(format: FormatId): Cabinet {
-  const cabinet = BY_FORMAT.get(format);
+  const cabinet = CABINETS.find(cabinet => cabinet.format === format);
   if (!cabinet) throw new Error(`no cabinet for ${format}`);
   return cabinet;
 }
+
+export const shelfSurfaceY = (cabinet: Cabinet, level: number): number =>
+  cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * level;
+
+export const bayCentre = (cabinet: Cabinet, column: number): number =>
+  CABINET_PANEL + cabinet.bayWidth / 2 + column * cabinet.columnPitch;
 
 /** The default set the user chose: standard, transparent, double_wide. */
 export const DEFAULT_SHOP_FORMATS: readonly FormatId[] = ['standard', 'transparent', 'double_wide'];
@@ -131,9 +155,9 @@ export function slotWorld(cabinet: Cabinet, row: number, slot: number): THREE.Ve
   const format = formatOf(cabinet.format);
   const column = row % cabinet.columns;
   const shelf = Math.floor(row / cabinet.columns);
-  const along = cabinet.columnPitch * (column + 0.5);
+  const along = bayCentre(cabinet, column);
   const slotOffset = (slot - (cabinet.slotsPerRow - 1) / 2) * cabinet.slotPitch;
-  const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * (shelf + 0.5);
+  const y = shelfSurfaceY(cabinet, shelf) + format.widthM / 2;
   const inset = format.depthM / 2 + TAPE_RECESS;
 
   if (cabinet.facing === '+x') {
@@ -148,7 +172,7 @@ export function slotWorld(cabinet: Cabinet, row: number, slot: number): THREE.Ve
   return new THREE.Vector3(cabinet.box.min.x + along + slotOffset, y, cabinet.box.min.z + inset);
 }
 
-/** One row's grab volume: the box around its eight slots. */
+/** One bay's grab volume: the box around its tape slots. */
 export function rowChannel(cabinet: Cabinet, row: number): THREE.Box3 {
   const format = formatOf(cabinet.format);
   const centre = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
@@ -174,7 +198,7 @@ export function rowChannels(cabinet: Cabinet): THREE.Box3[] {
 /** The carcass footprints, as walk colliders. The cupboard is part of the box. */
 export function cabinetColliders(): Collider[] {
   return CABINETS.map((cabinet) => ({
-    name: `cabinet-${cabinet.format}`,
+    name: `cabinet-${cabinetId(cabinet)}`,
     min: { x: cabinet.box.min.x, z: cabinet.box.min.z },
     max: { x: cabinet.box.max.x, z: cabinet.box.max.z },
   }));

@@ -28,6 +28,7 @@ import {
 } from './formats';
 import { SLOTS_PER_ROW } from './layout';
 import { Rng } from '../game/rng';
+import type { Cabinet } from './cabinets';
 
 export interface PlannedRow {
   index: number;
@@ -37,6 +38,7 @@ export interface PlannedRow {
   symbolId: number;
   /** First slot index of this row in `BoardPlan.slots`. */
   slotStart: number;
+  cabinet?: { index: number; row: number };
 }
 
 export interface PlannedSlot {
@@ -93,6 +95,26 @@ export function planSlots(active: readonly FormatId[] = DEFAULT_ACTIVE_FORMATS):
   return { active: [...active], rows, slots, perFormat };
 }
 
+/** Build the shop board from the actual bays, including repeated formats. */
+export function planCabinetSlots(cabinets: readonly Cabinet[]): BoardPlan {
+  const rows: PlannedRow[] = [], slots: PlannedSlot[] = [];
+  const perFormat: Record<string, number> = {};
+  cabinets.forEach((cabinet, index) => {
+    const { format, slotsPerRow } = cabinet;
+    for (let bay = 0; bay < cabinet.rows; bay += 1) {
+      const group = bay % GROUPS_PER_FORMAT;
+      const row = rows.length;
+      rows.push({ index: row, format, group, colorId: Math.floor(group / SYMBOL_COUNT), symbolId: group % SYMBOL_COUNT,
+        slotStart: slots.length, cabinet: { index, row: bay } });
+      for (let slot = 0; slot < slotsPerRow; slot += 1) {
+        slots.push({ index: slots.length, row, slot, format, group });
+      }
+    }
+    perFormat[format] = (perFormat[format] ?? 0) + cabinet.rows * slotsPerRow;
+  });
+  return { active: [...new Set(cabinets.map(c => c.format))], rows, slots, perFormat };
+}
+
 export interface PlannedTape {
   id: number;
   format: FormatId;
@@ -119,7 +141,7 @@ export function tapeIdOf(format: FormatId, row: number, slot: number): number {
 
 export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
   return plan.slots.map((slot) => ({
-    id: tapeIdOf(slot.format, slot.row, slot.slot),
+    id: plannedTapeId(plan, slot),
     format: slot.format,
     group: slot.group,
     colorId: Math.floor(slot.group / SYMBOL_COUNT),
@@ -129,6 +151,9 @@ export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
   }));
 }
 
+const plannedTapeId = (plan: BoardPlan, slot: PlannedSlot): number =>
+  plan.rows[slot.row].cabinet ? slot.index : tapeIdOf(slot.format, slot.row, slot.slot);
+
 /**
  * Which tapes start loose, seeded. Loose tapes keep their home slot in the
  * plan; the model fills it when the player files them. Returns ids in a stable
@@ -137,7 +162,7 @@ export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
 export function chooseLoose(plan: BoardPlan, seed: number, rate: number): number[] {
   const count = Math.min(plan.slots.length, Math.max(0, Math.round(plan.slots.length * rate)));
   const rng = new Rng(seed).fork('loose');
-  const ids = plan.slots.map((slot) => tapeIdOf(slot.format, slot.row, slot.slot));
+  const ids = plan.slots.map((slot) => plannedTapeId(plan, slot));
   for (let i = ids.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng.next() * (i + 1));
     [ids[i], ids[j]] = [ids[j], ids[i]];

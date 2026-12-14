@@ -67,15 +67,12 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   const room = await read<{ halfX: number; halfZ: number; height: number }>(page, 'room');
   expect(room).toEqual({ halfX: 4.2, halfZ: 5.5, height: 3.5 });
 
-  // The derived table: every cabinet closes at 32 rows and 256 slots, and the
-  // three cabinets the user chose are the active ones.
+  // The stocked tapes follow the capacity derived for each cabinet.
   const cabinets = await read<ShopProbe['cabinets'] extends () => infer R ? R : never>(page, 'cabinets');
   expect(cabinets).toHaveLength(5);
   for (const cabinet of cabinets) {
-    expect(cabinet.rows).toBe(32);
-    expect(cabinet.slots).toBe(256);
-    expect(cabinet.columns * cabinet.shelves).toBe(32);
-    expect(cabinet.shelfPitch).toBeGreaterThan(0.15);
+    expect(cabinet.rows).toBe(cabinet.columns * cabinet.shelves);
+    expect(cabinet.slots).toBeGreaterThanOrEqual(cabinet.rows);
   }
   expect(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.format)).toEqual(['standard']);
 
@@ -115,9 +112,10 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
   });
   testInfo.annotations.push({ type: 'board', description: JSON.stringify(board) });
   expect(board.problems).toEqual([]);
-  expect(board.tapes).toBe(256);
-  expect(board.slots).toBe(256);
-  expect(board.placards).toBe(32);
+  const stocked = cabinets.filter(cabinet => cabinet.active);
+  expect(board.tapes).toBe(stocked.reduce((n, c) => n + c.slots, 0));
+  expect(board.slots).toBe(board.tapes);
+  expect(board.placards).toBe(stocked.reduce((n, c) => n + c.rows, 0));
 
   const drawCalls = await read<number>(page, 'drawCalls');
   const triangles = await read<number>(page, 'triangles');

@@ -13,12 +13,19 @@ import { SHOP_LAYOUT } from './shop-layout';
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { formatOf, type FormatId } from './formats';
+import { formatOf } from './formats';
 import {
   CABINETS,
-  DEFAULT_SHOP_FORMATS,
+  CABINET_PANEL,
+  CABINET_SHELF,
+  CABINET_TRAY_PANEL,
+  CABINET_TOP,
+  TAPE_RECESS,
   SHOP_ROOM,
+  bayCentre,
   cabinetColliders,
+  cabinetId,
+  shelfSurfaceY,
   shopWalls,
   type Cabinet,
 } from './cabinets';
@@ -261,17 +268,16 @@ function buildShell(
   return group;
 }
 
-/** One cabinet: carcass, base cupboard, shelves, and a blind if it is not active. */
+/** One cabinet: carcass, base cupboard, and open shelves. */
 function buildCabinet(
   cabinet: Cabinet,
-  active: boolean,
   carcassMaterial: THREE.Material,
   shelfMaterial: THREE.Material,
-  blindMaterial: THREE.Material,
   counterMaterial: THREE.Material,
 ): THREE.Group {
   const group = new THREE.Group();
-  group.name = `cabinet-${cabinet.format}`;
+  const name = `cabinet-${cabinetId(cabinet)}`;
+  group.name = name;
   const { min, max } = cabinet.box;
   const alongX = cabinet.facing === '+x' || cabinet.facing === '-x';
   const lengthMin = alongX ? min.z : min.x;
@@ -289,28 +295,37 @@ function buildCabinet(
     positive ? [depthMax-far,depthMax-near] : [depthMin+near,depthMin+far];
   const cabinetDepth = depthMax-depthMin;
   const parts: Interval[] = [];
-  group.add(merged([at(lengthMin,lengthMax,min.y,max.y,...depthInterval(cabinetDepth-.02,cabinetDepth))],counterMaterial,`cabinet-${cabinet.format}-back`));
-  parts.push(at(lengthMin,lengthMin+.02,min.y,max.y,depthMin,depthMax));
-  parts.push(at(lengthMax-.02,lengthMax,min.y,max.y,depthMin,depthMax));
-  parts.push(at(lengthMin,lengthMax,max.y-.04,max.y,depthMin,depthMax));
+  group.add(merged([at(lengthMin,lengthMax,min.y,max.y,...depthInterval(cabinetDepth-CABINET_PANEL,cabinetDepth))],counterMaterial,`${name}-back`));
+  parts.push(at(lengthMin,lengthMin+CABINET_PANEL,min.y,max.y,depthMin,depthMax));
+  parts.push(at(lengthMax-CABINET_PANEL,lengthMax,min.y,max.y,depthMin,depthMax));
+  parts.push(at(lengthMin,lengthMax,max.y-CABINET_TOP,max.y,depthMin,depthMax));
   parts.push(at(lengthMin,lengthMax,min.y,min.y+.06,depthMin,depthMax));
-  group.add(merged(parts,carcassMaterial,`cabinet-${cabinet.format}-carcass`));
+  group.add(merged(parts,carcassMaterial,`${name}-carcass`));
 
-  if (cabinet.cupboard > .06) {
-    const top=min.y+cabinet.cupboard;
-    const panels=[at(lengthMin+.02,lengthMax-.02,min.y+.06,top,...depthInterval(0,.02))];
-    if (cabinet.length>.60 && cabinet.cupboard>.15) panels.push(at(lengthMin+.3,lengthMax-.3,top-.09,top-.07,...depthInterval(.01,.03)));
-    group.add(merged(panels,counterMaterial,`cabinet-${cabinet.format}-cupboard`));
-  }
+  const base = min.y + cabinet.cupboard;
+  const panels = [at(lengthMin + .02, lengthMax - .02, min.y + .06, base, ...depthInterval(0, .02))];
+  if (cabinet.length > .60) panels.push(at(lengthMin + .3, lengthMax - .3, base - .09, base - .07, ...depthInterval(.01, .03)));
+  group.add(merged(panels, counterMaterial, `${name}-cupboard`));
 
-  // Shelves: one board at every level boundary, from the cupboard up.
+  // The deck caps the closed base and supports tapes on the first shelf level.
+  const deck = at(lengthMin + .02, lengthMax - .02, base - .02, base, depthMin + .02, depthMax - .02);
+  group.add(merged([deck], shelfMaterial, `${name}-base-deck`));
   const shelves: Interval[] = [];
-  const base = min.y+cabinet.cupboard;
-  for (let level = 1; level <= cabinet.shelves; level += 1) {
-    const y = Math.min(max.y - 0.05, base + cabinet.shelfPitch * level);
-    shelves.push(at(lengthMin + 0.02, lengthMax - 0.02, y - 0.009, y + 0.009, depthMin + 0.02, depthMax - 0.02));
+  for (let level = 1; level < cabinet.shelves; level += 1) {
+    const y = shelfSurfaceY(cabinet, level);
+    shelves.push(at(lengthMin + CABINET_PANEL, lengthMax - CABINET_PANEL, y - CABINET_SHELF, y, depthMin + .005, depthMax - .005));
   }
-  group.add(merged(shelves, shelfMaterial, `cabinet-${cabinet.format}-shelves`));
+  if (shelves.length) group.add(merged(shelves, shelfMaterial, `${name}-shelves`));
+
+  const dividers: Interval[] = [];
+  for (let column = 1; column < cabinet.columns; column += 1) {
+    const start = lengthMin + column * cabinet.columnPitch;
+    for (let level = 0; level < cabinet.shelves; level += 1) {
+      const top = level === cabinet.shelves - 1 ? max.y - CABINET_TOP : shelfSurfaceY(cabinet, level + 1) - CABINET_SHELF;
+      dividers.push(at(start, start + CABINET_PANEL, shelfSurfaceY(cabinet, level), top, ...depthInterval(.005, cabinetDepth - CABINET_PANEL)));
+    }
+  }
+  if (dividers.length) group.add(merged(dividers, carcassMaterial, `${name}-dividers`));
 
   // The tray cabinet's acrylic: one panel mesh and one rim mesh per shelf,
   // which is what the user settled (section 7): a merged shelf cannot sort per
@@ -323,17 +338,17 @@ function buildCabinet(
     for (let row = 0; row < cabinet.rows; row += 1) {
       const column = row % cabinet.columns;
       const shelf = Math.floor(row / cabinet.columns);
-      const centreLength = lengthMin + cabinet.columnPitch * (column + 0.5);
-      const half = cabinet.rowLength / 2 + 0.012;
-      const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * shelf
-        + (shelf > 0 ? 0.009 : 0) + format.widthM / 2;
+      const centreLength = lengthMin + bayCentre(cabinet, column);
+      const half = Math.min(cabinet.bayWidth / 2 - .001, cabinet.rowLength / 2 + .012);
+      const y = shelfSurfaceY(cabinet, shelf) + format.widthM / 2;
       const lip = y - format.widthM / 2 + acrylicLipTop(format.widthM);
       const from = centreLength - half;
       const to = centreLength + half;
       // Back, two sides, and the front lip: one box each, merged per shelf.
-      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.137,.14)));
-      panels.push(at(from, from + 0.003, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,.14)));
-      panels.push(at(to - 0.003, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,.14)));
+      const rear = Math.min(cabinetDepth - CABINET_PANEL, format.depthM + TAPE_RECESS + .005);
+      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(rear - CABINET_TRAY_PANEL, rear)));
+      panels.push(at(from, from + CABINET_TRAY_PANEL, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,rear)));
+      panels.push(at(to - CABINET_TRAY_PANEL, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,rear)));
       panels.push(at(from, to, y - format.widthM / 2, lip, ...depthInterval(.003,.006)));
       rims.push(at(from, to, lip, lip + 0.0025, ...depthInterval(.003,.0075)));
     }
@@ -350,30 +365,13 @@ function buildCabinet(
       opacity: ACRYLIC.rimOpacity,
       depthWrite: false,
     });
-    const panelMesh = merged(panels, acrylic, `cabinet-${cabinet.format}-acrylic`);
+    const panelMesh = merged(panels, acrylic, `${name}-acrylic`);
     panelMesh.renderOrder = 0;
     panelMesh.castShadow = false;
-    const rimMesh = merged(rims, rimMaterial, `cabinet-${cabinet.format}-rim`);
+    const rimMesh = merged(rims, rimMaterial, `${name}-rim`);
     rimMesh.renderOrder = 0;
     rimMesh.castShadow = false;
     group.add(panelMesh, rimMesh);
-  }
-
-  // An inactive cabinet reads as stock not in yet: a drawn blind at its face.
-  if (!active) {
-    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax + 0.001 : depthMin - 0.001;
-    const blind = new THREE.Mesh(
-      new THREE.PlaneGeometry(lengthMax - lengthMin - 0.06, max.y - min.y - 0.1),
-      blindMaterial,
-    );
-    blind.name = `cabinet-${cabinet.format}-blind`;
-    blind.position.set(
-      alongX ? front : (lengthMin + lengthMax) / 2,
-      min.y + 0.05 + (max.y - min.y - 0.1) / 2,
-      alongX ? (lengthMin + lengthMax) / 2 : front,
-    );
-    blind.rotation.y = cabinet.facing === '+x' ? Math.PI / 2 : cabinet.facing === '-x' ? -Math.PI / 2 : cabinet.facing === '+z' ? 0 : Math.PI;
-    group.add(blind);
   }
 
   return group;
@@ -481,7 +479,7 @@ function buildProps(
 
 /** The shop, in the shape `game/shell.ts` already knows how to consume. */
 export function buildShopScene(
-  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean; activeFormats?: readonly FormatId[] } = {},
+  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean } = {},
 ): ShopBuild {
   const bare = options.bare === true;
   const group = new THREE.Group();
@@ -503,20 +501,6 @@ export function buildShopScene(
     : texturedToon(woodGrainTexture(colour('#A9764C'), colour('#8A5A3B')), '#ffffff');
   const trimMaterial = new THREE.MeshToonMaterial({ color: '#F4ECE0' });
   const glassMaterial = new THREE.MeshToonMaterial({ color: '#FFE9C9', transparent: true, opacity: 0.1, depthWrite: false });
-  // Alternating warp/weft and broad folds, so a closed cabinet reads as linen.
-  const weave = new Uint8Array(64 * 32 * 4);
-  for (let y = 0; y < 32; y += 1) {
-    for (let x = 0; x < 64; x += 1) {
-      const i = 4 * (y * 64 + x);
-      const fold = Math.round(12 * Math.cos(x * Math.PI / 8)) + ((x + y) % 2 ? 6 : -6);
-      weave.set([166 + fold, 128 + fold, 89 + fold, 255], i);
-    }
-  }
-  const fabric = new THREE.DataTexture(weave, 64, 32);
-  fabric.colorSpace = THREE.SRGBColorSpace;
-  fabric.magFilter = THREE.LinearFilter;
-  fabric.needsUpdate = true;
-  const blindMaterial = new THREE.MeshBasicMaterial({ map: fabric });
   const tableMaterial = texturedToon(woodGrainTexture(colour('#B07A4A'), colour('#8A5A3B')), '#ffffff');
   // The cupboard front is a big flat plane, so it takes whatever the rig throws
   // at it as a smear. Unlit wood reads as wood and leaves the light to the room.
@@ -535,8 +519,7 @@ export function buildShopScene(
   const cabinetGroup = new THREE.Group();
   cabinetGroup.name = 'shop-cabinets';
   for (const cabinet of CABINETS) {
-    const active = (options.activeFormats ?? DEFAULT_SHOP_FORMATS).includes(cabinet.format);
-    cabinetGroup.add(buildCabinet(cabinet, active, carcassMaterial, shelfMaterial, blindMaterial, counterMaterial));
+    cabinetGroup.add(buildCabinet(cabinet, carcassMaterial, shelfMaterial, counterMaterial));
   }
   group.add(cabinetGroup);
 
@@ -577,7 +560,6 @@ export function buildShopScene(
         shelfMaterial,
         trimMaterial,
         glassMaterial,
-        blindMaterial,
         tableMaterial,
         benchMaterial,
         plantMaterial,

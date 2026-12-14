@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { SHOP_LAYOUT } from '../../src/three/shop-layout';
-import { approach, inspectLayout, resizeRoom } from '../../src/three/shop-layout-rules';
+import { approach, inspectLayout, resizeCabinetShelfSection, resizeRoom } from '../../src/three/shop-layout-rules';
+import { deriveCabinet, minimumShelfSectionHeight } from '../../src/three/cabinets';
 
 describe('shop layout editor rules', () => {
+  it('keeps the cabinet on the floor and its closed base fixed when resizing shelves', () => {
+    const layout = structuredClone(SHOP_LAYOUT);
+    const cabinet = layout.cabinets[0];
+    const base = cabinet.cupboard;
+    cabinet.box.min.y = .2;
+    resizeCabinetShelfSection(cabinet, -.5, layout.room.height);
+    expect(cabinet.box.min.y).toBe(0);
+    expect(cabinet.cupboard).toBe(base);
+    expect(cabinet.box.max.y - base).toBeCloseTo(minimumShelfSectionHeight(cabinet));
+    const short = deriveCabinet(cabinet);
+
+    resizeCabinetShelfSection(cabinet, 100, layout.room.height);
+    expect(cabinet.box.max.y).toBe(layout.room.height);
+    expect(cabinet.cupboard).toBe(base);
+    expect(deriveCabinet(cabinet).shelves).toBeGreaterThan(short.shelves);
+  });
   it('migrates the current layout without blocking a save',()=>{
     expect(inspectLayout(SHOP_LAYOUT).issues.filter(i=>!i.warning)).toEqual([]);
   });
