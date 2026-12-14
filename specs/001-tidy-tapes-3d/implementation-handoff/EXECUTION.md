@@ -1340,3 +1340,13 @@ tsc --noEmit -> 0; e2e shop-mini 3/3; unit 612/612.
   cart answering `short` at 0 available, and after a reload the same rows, spend and owned list.
 
 tsc --noEmit -> 0; build 0; unit 612/612.
+
+  Correction to the purchase frame, same day: the first capture closed the book before the
+  screenshot, so it was a room shot with a caption about the notebook. Re-shot with the page open -
+  Unlocks / Collected / This run, "0 spools to spend, 6 earned, 6 spent", Second tray marked Owned,
+  Rolling cart "16 more", Bench lamp "30 more" - and read before sending. The lesson is in the same
+  family as the empty compartments: a frame is evidence only once its pixels have been read, and a
+  caption written from the state log is a guess about the picture.
+
+  After the culling fix: unit 612/612 (47 files), `shop.spec` 1/1, `shop-lod` 3/3 at 1280x800,
+  `tsc --noEmit` 0, build 0.
