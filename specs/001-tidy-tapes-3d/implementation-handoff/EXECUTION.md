@@ -1434,3 +1434,14 @@ tsc --noEmit -> 0; build 0; unit 612/612.
 
   Still to run: bench, debug, drag, factory, input, journey, probe-shop, readingsurface, rowcomplete,
   save-regressions, shell, shop-tune, shop-wood, timing, tray, walk, webgl-capture.
+
+  `timing.spec` passed (1 passed, 1 skipped by project). `rowcomplete.spec` did not finish inside the
+  window and is not a result either way.
+
+  Hover, the next check and what it already told me: the probe I wrote to read `lastScale` and the box
+  in the same turn failed to find the tape's box at all (`boxes()` returned no entry for the id the
+  sweep found), which is itself a clue - the debug box list and the hover's own id space may not be
+  the same list. The spec's own helper reads boxes by id and its earlier assertions pass, so the
+  difference is in how the probe looked, not yet a finding about the game. Next run: use the spec's
+  `readBox` helper verbatim in a probe, print `lastScale` beside the height, and settle whether the
+  height grows by 5% at all.
