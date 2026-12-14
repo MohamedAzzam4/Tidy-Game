@@ -587,3 +587,27 @@ Not built yet (the rest of P02c): the remaining achievement adaptations (One Sta
   Floor's floor-rooted condition, By Hand at the full row, Clean Finish disqualification), the
   combo streak, the cart/tray/ceiling totals from paid keys, and B01's sequence through the real
   model across two reloads.
+
+**The eleven badges, asked of a shop (P02c item 4, second half) - DONE 2026-12-14.**
+  `src/game/shop-achievements.ts` evaluates the same eleven ids against a shop's facts, with the
+  plan's adaptations: By Hand wants the row at its own length; One Trip wants five matching tapes
+  from one uninterrupted carry load, or the row's whole length when it is shorter than five; One
+  Stack wants four from one original stack, or the whole row when it is shorter than four; Two Walls
+  becomes **Two Cabinets** (two distinct cabinet ids); Top and Bottom wants both ends of *one*
+  cabinet; Clear Floor wants the last delivery issued, at least one real removal and nothing
+  floor-rooted left; Clean Finish is still denied by any misfile. The file imports the room's
+  catalogue instead of restating it, and the first test pins the two id lists to the same order, so
+  a badge can never drift out of the save. Seven tests. Persisting these facts is P03a's schema
+  work; nothing here touches a save.
+
+**Spools: one per distinct row, spent once (P02c item 5) - DONE 2026-12-14.** `shopLedger(paidKeys,
+  ownedPrices, ceiling)` reads totals from the keys rather than a running counter: `rows` is the
+  size of the distinct paid set (so emptying and refilling a row pays nothing more), the ceiling is
+  the job's own row count, and `available` is rows minus owned prices and never negative.
+  `canBuy(ledger, item, owned)` refuses a repeat purchase, a zero-price item and one the balance
+  cannot cover. Three tests, including paying twice for the same key and a purchase the balance
+  cannot cover. `npm test` → 0, **543 passed / 543** (40 files); build 0; `tsc --noEmit` 0.
+
+Not built yet (the rest of P02c): B01's sequence through the real model across two reloads (the
+  delivery-rule half is done; the model half needs the inventory state below), and the combo
+  counters on the notebook page, which read from the ladder once P03c wires it.

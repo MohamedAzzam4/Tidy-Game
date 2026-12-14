@@ -633,3 +633,52 @@ export function withFiveSlotQueue(job: ShopJob, reservation: FiveSlotReservation
   });
   return { ...job, cabinets };
 }
+
+// --- The spools the shop pays, and what they buy ---------------------------
+//
+// One lifetime spool per *distinct* completed row key: the plan's rule, and the
+// reason a row emptied and refilled cannot be farmed. The ceiling is the
+// catalogue's own row count, not a fixed number, so a job with more cabinets
+// has more to earn and a smaller one has less.
+//
+// Totals are read from the keys, never from a running counter: `rows` is the
+// size of the paid set and `spent` is the sum of what has been bought, so a
+// purchase can only ever be paid for once and a reload that replays a purchase
+// cannot spend the same balance twice.
+
+export interface ShopLedger {
+  /** Distinct row keys that have paid, ever. */
+  rows: number;
+  /** The job's own row count: the most this shop can ever pay. */
+  ceiling: number;
+  /** Spools already spent on things owned. */
+  spent: number;
+  /** What is left to spend. Never negative. */
+  available: number;
+}
+
+export function shopLedger(
+  paidRowKeys: Iterable<string>,
+  ownedPrices: Iterable<number>,
+  ceiling: number,
+): ShopLedger {
+  const rows = new Set(paidRowKeys).size;
+  let spent = 0;
+  for (const price of ownedPrices) if (Number.isFinite(price) && price > 0) spent += price;
+  return { rows, ceiling: Math.max(0, Math.floor(ceiling)), spent, available: Math.max(0, rows - spent) };
+}
+
+/**
+ * Whether a purchase is allowed: not owned already, priced above zero, and
+ * inside what is left. Buying something owned again is refused rather than
+ * charged twice.
+ */
+export function canBuy(
+  ledger: ShopLedger,
+  item: { id: string; price: number },
+  owned: ReadonlySet<string>,
+): boolean {
+  if (owned.has(item.id)) return false;
+  if (!Number.isFinite(item.price) || item.price <= 0) return false;
+  return item.price <= ledger.available;
+}

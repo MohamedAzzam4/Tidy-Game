@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createModel } from '../../src/game/model';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, cabinetProgress, chooseFiveSlot, comboComplete, emptyMilestones, withFiveSlotQueue, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, cabinetProgress, canBuy, chooseFiveSlot, shopLedger, comboComplete, emptyMilestones, withFiveSlotQueue, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
 import type { DeliveryState, ShopJob } from '../../src/game/shop-job';
 
 /**
@@ -702,5 +702,35 @@ describe('a model whose shape comes from the job (P02c)', () => {
     for (let slot = 0; slot < 24; slot += 1) model.file(slot, 0, slot);
     for (let slot = 0; slot < 50; slot += 1) model.file(100 + slot, 1, slot);
     expect(model.milestones().combos).toBe(0);
+  });
+});
+
+describe('spools: one per distinct row, spent once (P02c)', () => {
+  it('pays once per distinct row key, whatever the order or repetition', () => {
+    const built = job();
+    const keys = built.rows.map((row) => row.rowKey);
+    const once = shopLedger(keys, [], built.rows.length);
+    expect(once.rows).toBe(built.rows.length);
+    expect(once.ceiling).toBe(built.rows.length);
+    expect(once.available).toBe(built.rows.length);
+
+    const twice = shopLedger([...keys, ...keys], [], built.rows.length);
+    expect(twice.rows).toBe(built.rows.length);
+  });
+
+  it('totals are paid keys minus owned prices, and cannot go negative', () => {
+    const ledger = shopLedger(['a', 'b', 'c'], [6, 16], 40);
+    expect(ledger).toMatchObject({ rows: 3, ceiling: 40, spent: 22, available: 0 });
+    expect(shopLedger(['a', 'b', 'c', 'd', 'e'], [6, 16], 40)).toMatchObject({ spent: 22, available: 0 });
+    expect(shopLedger(['a'], [6], 40)).toMatchObject({ rows: 1, available: 0 });
+  });
+
+  it('refuses a repeat purchase, a free item and one it cannot afford', () => {
+    const ledger = shopLedger(['a', 'b', 'c', 'd', 'e', 'f', 'g'], [6], 40);
+    expect(ledger.available).toBe(1);
+    expect(canBuy(ledger, { id: 'cart', price: 16 }, new Set())).toBe(false);
+    expect(canBuy(ledger, { id: 'lamp', price: 1 }, new Set())).toBe(true);
+    expect(canBuy(ledger, { id: 'lamp', price: 1 }, new Set(['lamp']))).toBe(false);
+    expect(canBuy(ledger, { id: 'odd', price: 0 }, new Set())).toBe(false);
   });
 });
