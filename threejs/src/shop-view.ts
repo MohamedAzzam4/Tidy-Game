@@ -92,7 +92,21 @@ export interface ShopHandle {
   room(): { halfX: number; halfZ: number; height: number };
 }
 
-export function bootShop(container: HTMLElement): ShopHandle {
+export interface BootShopOptions {
+  /**
+   * P03b: the game's route rather than the preview. Walking is on, the preview's
+   * stocking controls and layout note are not, and the handle is published as
+   * `__SHOP_PLAY__` so the evidence harness can read the same numbers without
+   * being able to grant progress through `__SHOP__`.
+   */
+  play?: boolean;
+  /** One line shown in the HUD, from the storage boundary. */
+  note?: string;
+}
+
+export function bootShop(container: HTMLElement, options: BootShopOptions = {}): ShopHandle {
+  const play = options.play === true;
+  const walking = play || Boolean(import.meta.env.DEV && new URLSearchParams(window.location.search).has('layoutPreview'));
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const capture = params?.get('capture') === '1';
   // `rig=1` keeps every light and the shadow pass: the look check, not the
@@ -291,14 +305,16 @@ export function bootShop(container: HTMLElement): ShopHandle {
     'color:#2C1B15;background:rgba(244,236,224,0.86);padding:8px 10px;border-radius:6px;' +
     'pointer-events:none;white-space:pre';
   document.body.appendChild(hud);
-  if (import.meta.env.DEV && params?.has('layoutPreview')) {
+  if (import.meta.env.DEV && !play && params?.has('layoutPreview')) {
     const note = document.createElement('div');
     note.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:10;background:#fff4db;color:#32251b;padding:8px 12px;pointer-events:none';
     const planned = SHOP_LAYOUT.props.filter(item=>item.planned).map(item=>item.id);
     note.textContent = `Shop layout preview · ${activeCabinets.length} active cabinets · ${plan.slots.length} tape slots${planned.length ? ` · Planned, not rendered: ${planned.join(', ')}` : ''}\nClick to look · WASD walks · 1-${Object.keys(SHOP_LAYOUT.stations).length} stations · 0 walks again`;
     note.style.whiteSpace = 'pre';
     document.body.append(note);
+  }
 
+  if (walking) {
     // Walk the saved layout with the room's own controller: no new movement or
     // collision code, only the input wiring the shell already has.
     const keys = new Set<string>();
@@ -328,7 +344,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     walker.applyTo(camera, PLAYER_FOV);
   };
 
-  if (import.meta.env.DEV && params?.has('layoutPreview')) {
+  if (import.meta.env.DEV && !play && params?.has('layoutPreview')) {
     const station = params.get('station');
     if (station === 'repair') preset = { name: 'repair', ...SHOP_LAYOUT.repairView };
     else if (station && Object.hasOwn(SHOP_LAYOUT.stations, station)) preset = { name: station, ...SHOP_LAYOUT.stations[station] };
@@ -338,7 +354,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
     const found = SHOP_CAMERAS.find((view) => view.name === wanted || view.name.startsWith(wanted));
     if (found) preset = found;
   }
-  const stations = import.meta.env.DEV && params?.has('layoutPreview') ? Object.entries(SHOP_LAYOUT.stations) : [];
+  const stations = import.meta.env.DEV && !play && params?.has('layoutPreview') ? Object.entries(SHOP_LAYOUT.stations) : [];
   window.addEventListener('keydown', (event) => {
     if (event.target instanceof HTMLElement && event.target.matches('input,select,textarea')) return;
     if (stations.length) {
@@ -451,7 +467,20 @@ export function bootShop(container: HTMLElement): ShopHandle {
     room: () => ({ halfX: SHOP_ROOM.halfX, halfZ: SHOP_ROOM.halfZ, height: SHOP_ROOM.height }),
   };
 
-  (window as unknown as { __SHOP__: ShopHandle }).__SHOP__ = handle;
+  if (play) {
+    if (options.note) {
+      const line = document.createElement('div');
+      line.dataset.shopPlayNote = '';
+      line.style.cssText =
+        'position:fixed;left:12px;bottom:12px;z-index:10;font:12px/1.4 ui-monospace,monospace;' +
+        'color:#2C1B15;background:rgba(244,236,224,0.86);padding:6px 9px;border-radius:6px;pointer-events:none';
+      line.textContent = options.note;
+      document.body.append(line);
+    }
+    (window as unknown as { __SHOP_PLAY__: ShopHandle }).__SHOP_PLAY__ = handle;
+  } else {
+    (window as unknown as { __SHOP__: ShopHandle }).__SHOP__ = handle;
+  }
   (window as unknown as { __booted: boolean }).__booted = true;
   return handle;
 }

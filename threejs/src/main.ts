@@ -463,56 +463,17 @@ const bootPlayShop = (): void => {
     return;
   }
 
-  showShopBoundary(plan);
-};
-
-/** The shop boundary's own screen: what was found, and the way back to the room. */
-const showShopBoundary = (plan: Exclude<BootPlan, { kind: 'recovery' }>): void => {
-  clearRecovery();
-  const panel = document.createElement('section');
-  panel.dataset.shopBoundary = '';
-  panel.style.cssText = [
-    'position:fixed', 'inset:0', 'z-index:9999', 'display:flex', 'flex-direction:column',
-    'gap:.75rem', 'padding:2.5rem', 'background:#f6ecd8', 'color:#2c1b15',
-    'font:16px/1.5 system-ui, sans-serif', 'overflow:auto',
-  ].join(';');
-
-  const heading = document.createElement('h1');
-  heading.textContent = plan.kind === 'resume' ? 'The shop found your run' : 'The shop is ready for a new run';
-  heading.style.cssText = 'margin:0;font-size:1.5rem';
-  panel.append(heading);
-
-  const lines: string[] = [];
-  if (plan.kind === 'resume') {
-    lines.push(`Read revision ${plan.record.revision} at ${plan.sizePercent}%.`);
-    lines.push(`${plan.record.lifetime.paidRowKeys.length} row spools paid, ${plan.record.run.seated.length} tapes seated.`);
-  } else {
-    lines.push(`A new profile at ${plan.sizePercent}%${plan.source === 'requested' ? ', from the address' : ''}.`);
-    if (plan.v1Present) {
-      lines.push(
-        "The original room keeps its own save under its own key. This profile is separate, starts empty, and leaves that file exactly as it is.",
-      );
-    }
-  }
-  lines.push("The shop's own screen arrives in P03c. Nothing on this page writes.");
-
-  const list = document.createElement('ul');
-  list.dataset.shopBoundaryLines = '';
-  list.style.cssText = 'margin:0;padding-left:1.25rem;max-width:60ch';
-  for (const line of lines) {
-    const item = document.createElement('li');
-    item.textContent = line;
-    list.append(item);
-  }
-  panel.append(list);
-
-  const room = document.createElement('button');
-  room.textContent = 'Open the original room';
-  room.style.cssText = 'align-self:flex-start;padding:.6rem 1rem;font:inherit;cursor:pointer';
-  room.addEventListener('click', () => window.location.assign(roomUrl()));
-  panel.append(room);
-
-  document.body.append(panel);
+  // P03b: the boundary held, so hand the route to the shop itself. The note
+  // says which profile this is; the shop's own gameplay is P03c.
+  const separate =
+    plan.kind === 'fresh' && plan.v1Present
+      ? ' · the original room keeps its own save under its own key'
+      : '';
+  const note =
+    plan.kind === 'resume'
+      ? `shop profile · revision ${plan.record.revision} at ${plan.sizePercent}%${separate} · walk with WASD, click to look`
+      : `shop profile · new at ${plan.sizePercent}%${separate} · walk with WASD, click to look`;
+  bootShop(document.body, { play: true, note });
 };
 
 const roomUrl = (): string => {

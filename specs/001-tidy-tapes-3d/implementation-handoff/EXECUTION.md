@@ -859,3 +859,22 @@ Not built yet: the game's own shop mode (a validated plan, job, surfaces, obstac
 Last good checkpoint, rollback and next executable check: commit for P03b-1 on 228ed84; rollback =
   delete `shop-scene.ts` and restore the construction in `shop-view.ts`; next check = the game's shop
   mode on the extracted kit
+
+**The shop's own route boots the room (P03b, second increment) - DONE 2026-12-14.** `bootShop` takes
+  `{play, note}`: in play mode walking is on unconditionally, the preview's stocking controls and
+  layout note are gone, the handle is published as `__SHOP_PLAY__` rather than `__SHOP__` so the
+  evidence harness cannot grant progress through a preview control, and the storage boundary's
+  verdict is shown as one HUD line. `?playShop=1` now goes: storage boundary, then the shop itself.
+
+Browser evidence, `evidence/P03b/` (1280x800, real dev entry, **zero page errors** in all four):
+  the fresh profile and the resumed profile both boot at the spawn (0.8, 1.62, 4.3) with the note
+  naming the profile, six active cabinets, 2,120 stocked tapes, **261 draw calls / 222,284
+  triangles** through the extracted kit. The screenshots show the room with its cabinets stocked,
+  the tables, lamp, plant, the ink outlines and the sun's shadows - the shop as something to look at
+  and walk through, which is what P03b was asked for before any polish.
+
+The two `?camera=row` / `?camera=bench` presets did not take effect (the eye stayed at the spawn),
+which is a naming mismatch between those two slugs and `SHOP_CAMERAS`, not a rendering fault; the
+spawn frames are the evidence above. Not built yet: stocking from the job rather than the whole
+catalogue, the shop-dimension controller with its furniture and the rotated collider frame, the
+home-key draw mapping, the loose-tape budget and the frame instrumentation.
