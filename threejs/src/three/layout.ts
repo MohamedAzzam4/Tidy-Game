@@ -41,14 +41,23 @@ export const TAPE_SIZE = {
     ? Math.min(tapeSizeMax, Math.max(tapeSizeMin, Math.round(requestedTapeSize)))
     : defaultTapeSize,
 };
+/**
+ * The design sizes, before the player's tape-size setting. P02a: the format
+ * catalogue is built from these, so a percent always means the same millimetres
+ * whatever the page's URL says.
+ */
+export const TAPE_W_BASE = 0.092;
+export const TAPE_H_BASE = 0.01575;
+export const TAPE_D_BASE = 0.06;
+export const SLOT_PITCH_BASE = 0.0175;
 export const TAPE_SCALE = TAPE_SIZE.percent / 100;
-export const TAPE_W = 0.092 * TAPE_SCALE;
-export const TAPE_H = 0.01575 * TAPE_SCALE;
-export const TAPE_D = 0.06 * TAPE_SCALE;
+export const TAPE_W = TAPE_W_BASE * TAPE_SCALE;
+export const TAPE_H = TAPE_H_BASE * TAPE_SCALE;
+export const TAPE_D = TAPE_D_BASE * TAPE_SCALE;
 
 export const SLOTS_PER_ROW = 8;
 /** Thickness plus 1.75 mm: the approved 0.0135 pitch was smaller than the tape. */
-export const SLOT_PITCH = 0.0175 * TAPE_SCALE;
+export const SLOT_PITCH = SLOT_PITCH_BASE * TAPE_SCALE;
 export const ROW_LEN = SLOTS_PER_ROW * SLOT_PITCH;
 
 export const COLOR_COUNT = 8;

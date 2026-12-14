@@ -31,7 +31,7 @@
  *    case reads as a double album without going bulky on the shelf.
  */
 
-import { GROUP_COUNT, SLOTS_PER_ROW, SLOT_PITCH, TAPE_D, TAPE_H, TAPE_W } from './layout';
+import { GROUP_COUNT, SLOTS_PER_ROW, SLOT_PITCH_BASE, TAPE_D_BASE, TAPE_H_BASE, TAPE_SCALE, TAPE_SIZE, TAPE_W_BASE } from './layout';
 
 export type FormatId = 'standard' | 'double_wide' | 'micro' | 'transparent' | 'slipcase';
 
@@ -120,22 +120,53 @@ export interface Format extends FormatSpec {
   rowLength: number;
 }
 
-/** The gap the approved board keeps between two seated tapes. Derived, never copied. */
-export const SLOT_GAP = SLOT_PITCH - TAPE_H;
+/** The gap the approved board keeps between two seated tapes, at the page's size. */
+export const SLOT_GAP = (SLOT_PITCH_BASE - TAPE_H_BASE) * (TAPE_SIZE.percent / 100);
 
-export function buildFormats(relativeScale = 1): readonly Format[] {
+/** The one formula. Every catalogue in the build is this, at some scale. */
+function catalogueAt(scale: number): readonly Format[] {
+  const baseW = TAPE_W_BASE * scale;
+  const baseH = TAPE_H_BASE * scale;
+  const baseD = TAPE_D_BASE * scale;
+  const gap = (SLOT_PITCH_BASE - TAPE_H_BASE) * scale;
   return FORMAT_SPECS.map((spec) => {
-    const thicknessM = TAPE_H * relativeScale * spec.thickness;
-    const slotPitch = thicknessM + SLOT_GAP * relativeScale;
+    const thicknessM = baseH * spec.thickness;
+    const slotPitch = thicknessM + gap;
     return {
       ...spec,
-      widthM: TAPE_W * relativeScale * spec.width,
-      depthM: TAPE_D * relativeScale * spec.depth,
+      widthM: baseW * spec.width,
+      depthM: baseD * spec.depth,
       thicknessM,
       slotPitch,
       rowLength: slotPitch * SLOTS_PER_ROW,
     };
   });
+}
+
+/** A percent this build can draw, clamped the way the URL is clamped. */
+export const clampTapePercent = (percent: number): number =>
+  Number.isFinite(percent)
+    ? Math.min(TAPE_SIZE.max, Math.max(TAPE_SIZE.min, Math.round(percent)))
+    : TAPE_SIZE.defaultPercent;
+
+/**
+ * P02a — the five formats at one explicit tape size.
+ *
+ * The shop's catalogue, the editor's preview and the board all ask this for the
+ * percentage they were given, instead of reading a module-level constant that
+ * was resolved from the URL at import time. Same numbers at the same percent,
+ * so nothing moves today; the difference is that the percent is an argument.
+ */
+export const createFormatCatalogue = (percent: number): readonly Format[] =>
+  catalogueAt(clampTapePercent(percent) / 100);
+
+/**
+ * The catalogue relative to the page's own size: `buildFormats()` is the page's
+ * formats, `buildFormats(0.5)` is a half-size probe board. Kept because the
+ * factory route and several specs call it; it is the same formula.
+ */
+export function buildFormats(relativeScale = 1): readonly Format[] {
+  return catalogueAt(TAPE_SCALE * relativeScale);
 }
 
 /** The five formats at the current tape size. */

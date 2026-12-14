@@ -7,9 +7,12 @@ import {
   SLOT_GAP,
   SLOTS_PER_FORMAT,
   buildFormats,
+  clampTapePercent,
+  createFormatCatalogue,
   formatOf,
   slotsFor,
 } from '../../src/three/formats';
+import { SLOT_PITCH_BASE, TAPE_D_BASE, TAPE_H_BASE, TAPE_SIZE, TAPE_W_BASE } from '../../src/three/layout';
 import { SLOTS_PER_ROW, SLOT_PITCH, TAPE_D, TAPE_H, TAPE_W } from '../../src/three/layout';
 import { GROUPS_PER_FORMAT } from '../../src/three/formats';
 
@@ -100,5 +103,46 @@ describe('T-FORMAT: the five formats', () => {
 
   it('refuses a format id it does not have', () => {
     expect(() => formatOf('betamax' as never)).toThrow(/no format/);
+  });
+});
+
+describe('the format catalogue at an explicit size (P02a)', () => {
+  it('is exactly the page catalogue at the page percent', () => {
+    expect(createFormatCatalogue(TAPE_SIZE.percent)).toEqual(FORMATS);
+    expect(buildFormats()).toEqual(FORMATS);
+  });
+
+  it('measures from the design sizes, so a percent means the same millimetres anywhere', () => {
+    const standard = createFormatCatalogue(100).find((format) => format.id === 'standard')!;
+    expect(standard.widthM).toBeCloseTo(TAPE_W_BASE, 12);
+    expect(standard.depthM).toBeCloseTo(TAPE_D_BASE, 12);
+    expect(standard.thicknessM).toBeCloseTo(TAPE_H_BASE, 12);
+    expect(standard.slotPitch).toBeCloseTo(SLOT_PITCH_BASE, 12);
+
+    const double = createFormatCatalogue(150).find((format) => format.id === 'double_wide')!;
+    expect(double.thicknessM).toBeCloseTo(TAPE_H_BASE * 1.5 * 2, 12);
+    expect(double.slotPitch - double.thicknessM).toBeCloseTo((SLOT_PITCH_BASE - TAPE_H_BASE) * 1.5, 12);
+  });
+
+  it('grows with the percent, in every dimension, for every format', () => {
+    const small = createFormatCatalogue(100);
+    const large = createFormatCatalogue(150);
+    for (const id of FORMAT_IDS) {
+      const one = small.find((format) => format.id === id)!;
+      const two = large.find((format) => format.id === id)!;
+      expect(two.widthM).toBeGreaterThan(one.widthM);
+      expect(two.depthM).toBeGreaterThan(one.depthM);
+      expect(two.thicknessM).toBeGreaterThan(one.thicknessM);
+      expect(two.slotPitch).toBeGreaterThan(one.slotPitch);
+      expect(two.rowLength).toBeCloseTo(two.slotPitch * 8, 12);
+    }
+  });
+
+  it('clamps a percent the way the URL is clamped', () => {
+    expect(clampTapePercent(400)).toBe(TAPE_SIZE.max);
+    expect(clampTapePercent(10)).toBe(TAPE_SIZE.min);
+    expect(clampTapePercent(Number.NaN)).toBe(TAPE_SIZE.defaultPercent);
+    expect(clampTapePercent(124.6)).toBe(125);
+    expect(createFormatCatalogue(400)).toEqual(createFormatCatalogue(TAPE_SIZE.max));
   });
 });

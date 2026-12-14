@@ -16,7 +16,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
 | Last passing task and proof | P01c — build 0, unit 483/483, `shop-editor` 3/3, `shop` 1/1, `shop-lod` 3/3, `save-regressions` 4/4, `shell` 5/5 |
-| Current task and exact allowed paths | P02a · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
+| Current task and exact allowed paths | P02a (item 1 of the checklist closed; item 2 next) · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
 | Reproduction for next failure | none red: `cd threejs && npm test` → 476/476 |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
@@ -364,11 +364,18 @@ Converted from PLAN.md P02a and the governing decisions. Each item records its o
 outcome and where the evidence is; nothing here is closed until that is filled in. Files are
 relative to `threejs/`; `G/` = `src/game/`, `T/` = `src/three/`, `U/` = `tests/unit/`.
 
-1. **Size-explicit catalogue.** `T/formats.ts` gains `createFormatCatalogue(percent)`, built from
-   the *unscaled* base constants (`TAPE_W`/`TAPE_D`/`TAPE_H` before the page's size is applied), so
-   the same percent always gives the same numbers whatever the URL says. `FORMATS` stays as the
-   page-size convenience and must equal `createFormatCatalogue(TAPE_SIZE.percent)`.
-   Test: `U/formats.spec.ts` — equality at 75/100/125/150, and monotonic pitch.
+1. **Size-explicit catalogue. — DONE (2026-12-14).** `T/formats.ts` gains
+   `createFormatCatalogue(percent)` and `clampTapePercent`, built from the new unscaled constants
+   `TAPE_W_BASE`/`TAPE_H_BASE`/`TAPE_D_BASE`/`SLOT_PITCH_BASE` in `T/layout.ts`. `buildFormats` and
+   `FORMATS` are the same formula at the page's scale, so today's numbers do not move.
+   Test: `U/formats.spec.ts` (4 new): the catalogue at the page percent deep-equals `FORMATS`; at
+   100% the standard tape is exactly the design sizes; every dimension grows with the percent; the
+   clamp matches the URL's (400 → 150, 10 → 75, NaN → default, 124.6 → 125).
+   Result: **unit 487/487, 38 files, build clean.** A mistake worth recording: the first attempt
+   wrote `tests/unit/formats.spec.ts` with `>` and overwrote eight existing tests; caught by the
+   suite count dropping from 483 to 479, restored from git, then appended. The lesson is the one
+   already in `LESSONS_LEARNED.md` #25: a run that completes with a plausible number is the one
+   nobody rechecks - here the file count stayed at 38 while a file's contents changed.
 2. **Thread it.** `deriveCabinet`, `minimumCabinetFootprint`, `minimumShelfSectionHeight`,
    `inspectLayout`, the editor's preview and the shop view take the catalogue (defaulting to the
    page's) instead of reading the module-level `FORMATS`. No caller changes behaviour at the
