@@ -441,7 +441,7 @@ Path allowlist, actual changed paths and user changes preserved: +src/game/shop-
   +tests/unit/shop-job.spec.ts. No existing file changed; nothing wired into the live game yet.
 Command, working directory, exit status (all in threejs/):
   - `npm run build` → 0
-  - `npm test` → 0, **504 passed / 504** (39 files; 10 new)
+  - `npm test` → 0, **510 passed / 510** (39 files; 16 new)
   - `npx vitest run tests/unit/shop-job.spec.ts` → 0, 10/10
 Evidence paths: /tmp/b6.log, /tmp/u7.log
 What is built:
@@ -458,12 +458,19 @@ What the tests pin: same seed = same job (order, defects, keys); a different see
   group 0 spans eight rows and group 16 five rows at 150% with all eight cabinets (the plan's own
   example); the defect count and all three kinds; batches of 24, a partial tail, and an intake
   limit smaller than a batch.
+**Intake packing (P02b item 4, the geometry half) - DONE 2026-12-14.** `intakeCells(zoneSize,
+format)`, `intakeCapacity` and `packIntake(zoneSize, format, keys)` pack cells of the footprint plus
+10 mm each side from the zone's minimum corner, order them by local z then x, fill every cell once
+before any second layer, stack at most four, and hand back an `overflow` list rather than dropping
+the remainder. Tested on a 1.6 x 0.6 table: 50 cells / 200 tapes for a standard tape, a 24-tape
+batch spread over 24 cells on the bottom layer, four layers at one thickness each, and a 210-key
+list returning 10 keys. Not yet: choosing *which* zone (table-1, table-2, other tables, then floor
+zones in ordinal id order), which needs the layout's zones and the support frames - P03b.
+
 Not built yet (the rest of P02b): the model-side delivery state (pending, loose, seated, held,
-  carried, bench, with exactly one durable location per tape), the intake packing on
-  `scatterSurfaces` (table-1, table-2, other tables, then floor, cells sorted by local z then x,
-  stacks of up to four), the reveal-and-advance predicate with its rechecks, the "return outstanding
-  tapes" and "check cabinet labels" states, and the worldgen extraction. Those need `model.ts`
-  changes and are the next step.
+  carried, bench, with exactly one durable location per tape), the zone choice above, the
+  reveal-and-advance predicate with its rechecks, the "return outstanding tapes" and "check cabinet
+  labels" states, and the worldgen extraction. Those need `model.ts` changes and are the next step.
 Last good checkpoint, rollback and next executable check: commit for P02b-1 on a72d168; rollback =
   delete the two new files (nothing imports them); next check = the model's delivery state, then
   the early-fill regression from B01

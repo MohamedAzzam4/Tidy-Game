@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, createShopJob, nextDelivery, remaining } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, createShopJob, intakeCapacity, intakeCells, nextDelivery, packIntake, remaining } from '../../src/game/shop-job';
 
 /**
  * P02b — the job is fixed when it starts, and the same seed always builds the
@@ -129,5 +129,64 @@ describe('the job a seed builds (P02b)', () => {
     // Everything else follows, in ordinal id order, and nothing is dropped.
     expect(new Set(built.cabinets.map((cabinet) => cabinet.id))).toEqual(new Set(ids));
     expect(built.cabinets).toHaveLength(ids.length);
+  });
+});
+
+describe('the intake a delivery lands on (P02b item 4)', () => {
+  const standard = { widthM: 0.138, depthM: 0.09, thicknessM: 0.0236 };
+  const table = [1.6, 0.6] as const;
+
+  it('packs cells of the footprint plus 10 mm each side, from the minimum corner', () => {
+    const cells = intakeCells(table, standard);
+    expect(cells).toHaveLength(50);
+    expect(intakeCapacity(table, standard)).toBe(200);
+    const minX = Math.min(...cells.map((cell) => cell.x));
+    const minZ = Math.min(...cells.map((cell) => cell.z));
+    expect(cells[0].x).toBeCloseTo(minX, 9);
+    expect(cells[0].z).toBeCloseTo(minZ, 9);
+    for (const cell of cells) {
+      expect(Math.abs(cell.x) + standard.widthM / 2).toBeLessThanOrEqual(table[0] / 2 + 1e-9);
+      expect(Math.abs(cell.z) + standard.depthM / 2).toBeLessThanOrEqual(table[1] / 2 + 1e-9);
+    }
+  });
+
+  it('orders cells by local z, then x', () => {
+    const cells = intakeCells(table, standard);
+    const sorted = [...cells].sort((a, b) => (a.z !== b.z ? a.z - b.z : a.x - b.x));
+    expect(cells.map((cell) => `${cell.row},${cell.column}`)).toEqual(sorted.map((cell) => `${cell.row},${cell.column}`));
+  });
+
+  it('spreads a batch before it stacks it', () => {
+    const keys = Array.from({ length: 24 }, (_, index) => `k${index}`);
+    const { placements, overflow } = packIntake(table, standard, keys);
+    expect(overflow).toEqual([]);
+    expect(placements).toHaveLength(24);
+    expect(placements.every((placement) => placement.layer === 0)).toBe(true);
+    expect(new Set(placements.map((placement) => `${placement.cell.row},${placement.cell.column}`)).size).toBe(24);
+    expect(placements.map((placement) => placement.key)).toEqual(keys);
+    expect(placements[0].y).toBeCloseTo(standard.thicknessM / 2, 9);
+  });
+
+  it('stacks up to four, then hands the rest back instead of losing it', () => {
+    const keys = Array.from({ length: 210 }, (_, index) => `k${index}`);
+    const { placements, overflow } = packIntake(table, standard, keys);
+    expect(placements).toHaveLength(200);
+    expect(overflow).toHaveLength(10);
+    expect(overflow[0]).toBe('k200');
+    const layers = new Set(placements.map((placement) => placement.layer));
+    expect([...layers].sort()).toEqual([0, 1, 2, 3]);
+    const top = placements.find((placement) => placement.layer === 3)!;
+    expect(top.y).toBeCloseTo(standard.thicknessM / 2 + standard.thicknessM * 3, 9);
+  });
+
+  it('has no cell for a zone too small for one tape', () => {
+    expect(intakeCells([0.1, 0.1], standard)).toEqual([]);
+    expect(packIntake([0.1, 0.1], standard, ['a']).placements).toEqual([]);
+    expect(packIntake([0.1, 0.1], standard, ['a']).overflow).toEqual(['a']);
+  });
+
+  it('fits fewer tapes of a bigger format on the same table', () => {
+    const double = { widthM: 0.145, depthM: 0.097, thicknessM: 0.047 };
+    expect(intakeCells(table, double).length).toBeLessThan(intakeCells(table, standard).length);
   });
 });
