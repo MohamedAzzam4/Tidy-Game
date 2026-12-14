@@ -1022,3 +1022,25 @@ Browser probe on the real route (480x270, capture mode, zero page errors): a fre
 Not built yet: real input (raycast pick against the front planes with the 1.05 m reach, B to file
   from carry slots, Q throw, Esc release), the repair loop, the notebook and unlocks, the shop-mini
   fixture and the journey evidence.
+
+**Real input, wired but not yet verified (P03c, third increment - PARTIAL, 2026-12-14).**
+  Wired in the play route, all through real events: pointermove keeps the pointer's NDC position,
+  pointerdown (left button) either picks the tape under the pointer or files the held tape into the
+  aimed slot, KeyB files the carry slots into the aimed bay, KeyQ puts the held tape down and Escape
+  returns it to the slot it came from. Aim is resolved against the same slotWorld positions the
+  renderer writes, with the plan's 1.05 m shelf reach and the nearest slot to the ray winning; a
+  pick raycasts the pools' own instanced meshes and resolves shell, decal, hull or flash to a format
+  and an instance, then through the tape index to a home key. Every stocked key is now in the index
+  whether or not it has arrived, so a tape on the intake table can be picked like any other.
+
+What is not proved: the evidence probe looks the diagnostic camera at a pending tape, projects it,
+moves the real pointer there and clicks - and underPointer() still comes back null, so the click does
+  nothing and the tape stays pending. Two causes were ruled out (a non-recursive raycast, and
+  resolving a hit through shells.indexOf which misses decals); the projection also returns the same
+  screen point for two different tapes, which points at the instance matrix screenPointOf reads
+  rather than at the raycast. Until that is fixed the input path is wired but unverified, and no
+  journey evidence will be claimed from it. Next step: print the matrix and instance for a pending
+  tape and compare it with what syncIntake wrote.
+
+npm run build -> 0; tsc --noEmit -> 0; the delivery probe still passes (0/3240 -> pick a pending
+  tape -> 1/3240) through the handle, which is why the wiring itself is believed to be sound.

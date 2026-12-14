@@ -23,7 +23,7 @@ import { SHOP_SPAWN } from './three/shop-room';
 import { createShopScene, createTapeIndex } from './three/shop-scene';
 import { createModel } from './game/model';
 import { shopBoard, shopModelOptions } from './game/shop-worldgen';
-import { arrive, emptyInventory, locationOf, pickUp, seat as seatTape, seatsOf, unseat } from './game/shop-inventory';
+import { arrive, drop as dropTape, emptyInventory, locationOf, pickUp, seat as seatTape, seatsOf, unseat } from './game/shop-inventory';
 import { commitDelivery, initialDeliveryState, jobProgress, planDelivery, rowComplete, type DeliveryState } from './game/shop-job';
 import { outstandingIn, seatedIn } from './game/shop-inventory';
 import { createWalker } from './three/player';
@@ -86,6 +86,14 @@ export interface ShopHandle {
     delivery(): { openCount: number; issued: number[] };
     /** The tapes waiting on the intake table, in delivery order. */
     pending(): string[];
+    /** Put the held tape down on the floor at the player's feet. */
+    drop?(homeKey: string): boolean;
+    /** Put the held tape back where it came from. */
+    release?(): boolean;
+    /** Where the pointer is aiming, for the evidence run. */
+    aim?(): string | null;
+    /** The tape the pointer is over, for the evidence run. */
+    underPointer?(): string | null;
   };
   /** P03b: the frame instrumentation the evidence run reads. */
   instrument?: {
@@ -97,6 +105,16 @@ export interface ShopHandle {
     canvases(): number;
     /** How many of this page's own listeners are still attached. */
     listeners(): number;
+    /** Where a tape appears on screen, so an evidence run can click it. */
+    screenPointOf(homeKey: string): { x: number; y: number } | null;
+    /** Where a tape is in the room. */
+    worldPointOf(homeKey: string): { x: number; y: number; z: number } | null;
+    /**
+     * Point the diagnostic camera at a tape, the same way a preset does. It is a
+     * camera move for evidence, not an input bypass: the click that follows is a
+     * real pointer event through the real raycast.
+     */
+    lookAtPoint(x: number, y: number, z: number): void;
   };
   /** P03b: the home key to instance mapping, in the game only. */
   tapeIndex?: {
@@ -264,6 +282,8 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   // The room starts empty. The first batch arrives from the first cabinet's
   // queue and everything else stays queued until the player has filed it, which
   // is the delivery flow the plan asks for rather than a room stocked up front.
+  /** Where a lifted tape came from, so Esc can put it back exactly. */
+  const origins = new Map<string, string>();
   const game = (() => {
     if (!options.job) return null;
     const built = shopBoard(options.job);
@@ -312,6 +332,9 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing] - Math.PI / 2, 0));
     matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
     const id = slot.index;
+    // Every stocked key is in the index whether or not it has arrived, so a pick
+    // can find a tape sitting on the intake table as well as one in a row.
+    if (index && slot.homeKey) index.place(slot.homeKey, id);
     const seatedNow = game && slot.homeKey ? locationOf(game.inventory, slot.homeKey)?.kind === 'seated' : true;
     if (!seatedNow) {
       // Not in the room yet: the instance keeps its identity and loses its size,
@@ -326,7 +349,6 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     pools.writeColor(id, shellColor(slot.group));
     pools.writeLabelIndex(id, slot.group);
     if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group });
-    if (index && slot.homeKey) index.place(slot.homeKey, id);
     seated += 1;
   }
 
@@ -514,15 +536,121 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     window.addEventListener('keydown', (event) => keys.add(event.code));
     window.addEventListener('keyup', (event) => keys.delete(event.code));
     canvas.addEventListener('click', () => { if (!preset) void canvas.requestPointerLock(); });
+    canvas.addEventListener('pointermove', (event) => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    });
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || preset) return;
+      event.preventDefault();
+      act();
+    });
+    window.addEventListener('keydown', (event) => {
+      if (event.target instanceof HTMLElement && event.target.matches('input,select,textarea')) return;
+      if (event.code === 'KeyB') fileFromCarry();
+      if (event.code === 'KeyQ') {
+        const held = [...game!.inventory.places.entries()].find(([, place]) => place.kind === 'held')?.[0];
+        if (held !== undefined) handle.game?.drop?.(held);
+      }
+      if (event.code === 'Escape') handle.game?.release?.();
+    });
     window.addEventListener('mousemove', (event) => {
       if (document.pointerLockElement === canvas && !preset) walker.look(event.movementX, event.movementY);
     });
-    listenerCount += 4;
+    listenerCount += 8;
     walkInput = () => ({
       forward: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0),
       strafe: (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0),
     });
   }
+
+  // --- P03c: the player's hands, driven by real pointer and key events --------
+  //
+  // A tape is picked by raycasting the pools' own instances, so what the pointer
+  // touches is what the pool drew; a slot is chosen from the same positions the
+  // renderer wrote, so aim and picture cannot disagree. Reach is 1.05 m for a
+  // shelf, and the nearest slot to the ray wins, ties by the nearer one.
+  const SHELF_REACH_M = 1.05;
+  const AIM_TOLERANCE_M = 0.075;
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+
+  // Every mesh a tape is drawn with - shell, decal, hull, flash - knows its
+  // format, so a hit on any of them resolves to the tape rather than the mesh.
+  const formatOfMesh = new Map<THREE.Object3D, string>();
+  pools.formats.forEach((format, formatIndex) => {
+    for (const list of [pools.shells, pools.decals, pools.hulls, pools.flashes]) {
+      const mesh = list[formatIndex];
+      if (mesh) formatOfMesh.set(mesh, format.id);
+    }
+  });
+
+  const tapeUnderPointer = (): string | null => {
+    if (!index) return null;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(pools.group.children, true);
+    for (const hit of hits) {
+      const mesh = hit.object as THREE.InstancedMesh;
+      if (!mesh.isInstancedMesh || hit.instanceId === undefined) continue;
+      const formatId = formatOfMesh.get(mesh);
+      if (!formatId) continue;
+      const homeKey = index.tapeAt(formatId, hit.instanceId);
+      if (homeKey) return homeKey;
+    }
+    return null;
+  };
+
+  const aimedSlot = (): string | null => {
+    raycaster.setFromCamera(pointer, camera);
+    const origin = raycaster.ray.origin;
+    let best: { homeKey: string; offRay: number; along: number } | null = null;
+    for (const cabinet of activeCabinets) {
+      for (let row = 0; row < cabinet.rows; row += 1) {
+        for (let slot = 0; slot < cabinet.slotsPerRow; slot += 1) {
+          const at = slotWorld(cabinet, row, slot);
+          if (at.distanceTo(origin) > SHELF_REACH_M) continue;
+          const toPoint = at.clone().sub(origin);
+          const along = toPoint.dot(raycaster.ray.direction);
+          if (along <= 0) continue;
+          const offRay = toPoint.clone().sub(raycaster.ray.direction.clone().multiplyScalar(along)).length();
+          if (offRay > AIM_TOLERANCE_M) continue;
+          if (!best || offRay < best.offRay || (offRay === best.offRay && along < best.along)) {
+            best = { homeKey: `${cabinetId(cabinet)}/${row}/${slot}`, offRay, along };
+          }
+        }
+      }
+    }
+    return best?.homeKey ?? null;
+  };
+
+  const act = (): void => {
+    if (!game || !handle.game) return;
+    const held = [...game.inventory.places.entries()].find(([, place]) => place.kind === 'held')?.[0];
+    if (held === undefined) {
+      const target = tapeUnderPointer();
+      if (target) handle.game.pick(target);
+      return;
+    }
+    const slot = aimedSlot();
+    if (slot && handle.game.place(held, slot)) {
+      syncSeated(slot);
+      return;
+    }
+    handle.game.drop?.(held);
+  };
+
+  const fileFromCarry = (): void => {
+    if (!game || !handle.game) return;
+    const slot = aimedSlot();
+    if (!slot) return;
+    const carried = [...game.inventory.places.entries()]
+      .filter(([, place]) => place.kind === 'carried')
+      .sort((a, b) => (a[1] as { slot: number }).slot - (b[1] as { slot: number }).slot)
+      .map(([key]) => key);
+    for (const key of carried) {
+      if (handle.game.place(key, slot)) syncSeated(slot);
+    }
+  };
 
   const applyPreset = (view: ShopCamera): void => {
     camera.position.set(...view.position);
@@ -695,6 +823,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       milestones: () => game.model.milestones(),
       pick: (homeKey) => {
         const before = game.inventory.places.get(homeKey);
+        if (before && before.kind === 'seated') origins.set(homeKey, homeKey);
         if (!before) return false;
         if (before.kind === 'seated') {
           if (!unseat(game.inventory, homeKey)) return false;
@@ -736,6 +865,48 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     };
   }
 
+  // P03c: the render follows a placement. One helper, called after the model has
+  // accepted a filing, so the picture cannot move before the rules did.
+  const syncSeated = (homeKey: string): void => {
+    if (!index || !game) return;
+    const id = game.built.idOfKey.get(homeKey);
+    if (id === undefined) return;
+    const row = options.job!.rows.find((candidate) => homeKey.startsWith(`${candidate.rowKey}/`));
+    if (!row) return;
+    const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
+    if (!cabinet) return;
+    const slot = Number(homeKey.split('/').pop());
+    const at = slotWorld(cabinet, row.bayIndex, slot);
+    const quaternion = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0, facingYaw[cabinet.facing] - Math.PI / 2, 0),
+    );
+    pools.writeMatrix(id, new THREE.Matrix4().compose(at, quaternion, new THREE.Vector3(1, 1, 1)));
+    pools.writeColor(id, shellColor(row.group));
+    pools.writeLabelIndex(id, row.group);
+    index.place(homeKey, id);
+  };
+
+  if (game) {
+    handle.game!.drop = (homeKey) => {
+      const place = game.inventory.places.get(homeKey);
+      if (!place || place.kind !== 'held') return false;
+      return dropTape(game.inventory, homeKey, 'floor');
+    };
+    handle.game!.release = () => {
+      const held = [...game.inventory.places.entries()].find(([, place]) => place.kind === 'held')?.[0];
+      if (held === undefined) return false;
+      const origin = origins.get(held);
+      if (origin !== undefined) {
+        if (!seatTape(game.inventory, held, origin)) return false;
+        syncSeated(origin);
+        return true;
+      }
+      return dropTape(game.inventory, held, 'floor');
+    };
+    handle.game!.aim = () => aimedSlot();
+    handle.game!.underPointer = () => tapeUnderPointer();
+  }
+
   handle.instrument = {
     move: (homeKey, x, y, z) => {
       if (!index) return false;
@@ -748,6 +919,40 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     boxOf,
     canvases: () => document.querySelectorAll('canvas').length,
     listeners: () => listenerCount,
+    worldPointOf: (homeKey) => {
+      if (!index) return null;
+      const where = index.instanceOf(homeKey);
+      if (where === null) return null;
+      const shell = shellOf(where.formatId);
+      if (!shell) return null;
+      const m = new THREE.Matrix4();
+      shell.getMatrixAt(where.instance, m);
+      const point = new THREE.Vector3().setFromMatrixPosition(m);
+      return { x: point.x, y: point.y, z: point.z };
+    },
+    lookAtPoint: (x, y, z) => {
+      preset = {
+        name: 'diagnostic',
+        position: [camera.position.x, camera.position.y, camera.position.z],
+        lookAt: [x, y, z],
+        fov: PLAYER_FOV,
+      };
+    },
+    screenPointOf: (homeKey) => {
+      if (!index || !game) return null;
+      const id = game.built.idOfKey.get(homeKey);
+      const where = index.instanceOf(homeKey);
+      if (id === undefined || where === null) return null;
+      const shell = shellOf(where.formatId);
+      if (!shell) return null;
+      const m = new THREE.Matrix4();
+      shell.getMatrixAt(where.instance, m);
+      const point = new THREE.Vector3().setFromMatrixPosition(m).project(camera);
+      return {
+        x: ((point.x + 1) / 2) * renderer.domElement.clientWidth,
+        y: ((1 - point.y) / 2) * renderer.domElement.clientHeight,
+      };
+    },
   };
 
   if (index) {
