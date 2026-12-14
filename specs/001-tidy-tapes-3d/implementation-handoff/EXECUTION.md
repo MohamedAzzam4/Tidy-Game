@@ -376,6 +376,9 @@ relative to `threejs/`; `G/` = `src/game/`, `T/` = `src/three/`, `U/` = `tests/u
    suite count dropping from 483 to 479, restored from git, then appended. The lesson is the one
    already in `LESSONS_LEARNED.md` #25: a run that completes with a plausible number is the one
    nobody rechecks - here the file count stayed at 38 while a file's contents changed.
+   **Behaviour-neutral check:** `/?shop=1&formats=all&tapeSize=150` re-captured at 04face0 gives
+   exactly the P00 numbers - 269 draw calls, 296,652 triangles, 3,240 tapes, 200 placards, and the
+   same per-cabinet slot counts. Evidence: `/downloads/evidence/P02a/04face0/`.
 2. **Thread it.** `deriveCabinet`, `minimumCabinetFootprint`, `minimumShelfSectionHeight`,
    `inspectLayout`, the editor's preview and the shop view take the catalogue (defaulting to the
    page's) instead of reading the module-level `FORMATS`. No caller changes behaviour at the
