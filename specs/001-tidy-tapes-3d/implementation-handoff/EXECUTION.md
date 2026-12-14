@@ -1350,3 +1350,14 @@ tsc --noEmit -> 0; build 0; unit 612/612.
 
   After the culling fix: unit 612/612 (47 files), `shop.spec` 1/1, `shop-lod` 3/3 at 1280x800,
   `tsc --noEmit` 0, build 0.
+
+**The held tape, drawn (P03c stopgap) - 2026-12-14.** A held tape had no world position, so nothing
+  was drawn: the player could not see what he was carrying, and the bench could not be photographed.
+  The route now anchors the held tape's own instance to the camera, down and to the right, with a
+  quarter turn about the view axis so the label reads upright. It is marked STOPGAP in the source and
+  is not a hand: no pose, no fingers, no occlusion against the room. It disappears the moment the tape
+  is put down - a loose tape is hidden rather than left floating, because loose tapes have no drawn
+  position yet either (P05's furniture pass). P06's hands replace it.
+
+  Evidence: `1280x800-03-bench.png` in the journey now shows the mended tape in hand at the bench, and
+  `/downloads/evidence/P03c/held-stopgap.png` shows it upright with its own label, read before sending.

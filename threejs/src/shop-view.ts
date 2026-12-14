@@ -840,6 +840,9 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   });
   sceneKit.onFrame((deltaMs, now) => {
     if (!preset && walkInput) walker.step(walkInput(), deltaMs);
+    // The held tape is anchored to the camera, so it is written after the
+    // camera has been applied and before the frame is composited.
+    syncHeld();
     updateLod(now);
     frameMs.push(deltaMs);
     if (frameMs.length > 60) frameMs.shift();
@@ -1042,12 +1045,57 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     index.place(destinationKey, id);
   };
 
+  /**
+   * STOPGAP until P06's hands: draw the tape he is holding in front of the
+   * camera.
+   *
+   * A held tape has no world position - `pickUp` takes it out of the inventory's
+   * seats and puts it in his hand - so nothing was drawn and the player could not
+   * see what he was carrying, nor could the bench be photographed. This anchors
+   * the held tape's own instance to the camera, down and to the right. It is not
+   * a hand: no pose, no fingers, no occlusion against the room, and it disappears
+   * the moment the tape is put down, filed or dropped.
+   */
+  const HELD_OFFSET = new THREE.Vector3(0.19, -0.17, -0.52);
+  // The cassette's own long axis is vertical, which is right in a row and wrong
+  // in a hand: a quarter turn about the view axis puts the label upright.
+  const HELD_TWIST = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2));
+  const heldQuaternion = new THREE.Quaternion();
+  const heldMatrix = new THREE.Matrix4();
+  const heldPoint = new THREE.Vector3();
+  const hideTape = (homeKey: string): void => {
+    if (!index || !game) return;
+    const id = game.built.idOfKey.get(homeKey);
+    if (id === undefined) return;
+    pools.writeMatrix(id, new THREE.Matrix4().makeScale(0, 0, 0));
+  };
+  const syncHeld = (): void => {
+    if (!game) return;
+    const held = [...game.inventory.places.entries()].find(([, place]) => place.kind === 'held')?.[0];
+    if (held === undefined) return;
+    const id = game.built.idOfKey.get(held);
+    if (id === undefined) return;
+    heldPoint.copy(HELD_OFFSET);
+    camera.localToWorld(heldPoint);
+    heldQuaternion.copy(camera.quaternion).multiply(HELD_TWIST);
+    heldMatrix.compose(heldPoint, heldQuaternion, new THREE.Vector3(1, 1, 1));
+    pools.writeMatrix(id, heldMatrix);
+    const row = rowOfKey(held);
+    if (row) {
+      pools.writeColor(id, shellColor(row.group));
+      pools.writeLabelIndex(id, row.group);
+    }
+  };
+
   if (game) {
     handle.game!.drop = (homeKey) => {
       const place = game.inventory.places.get(homeKey);
       if (!place || place.kind !== 'held') return false;
       const dropped = dropTape(game.inventory, homeKey, 'floor');
-      if (dropped) settle();
+      if (dropped) {
+        hideTape(homeKey);
+        settle();
+      }
       return dropped;
     };
     handle.game!.release = () => {
