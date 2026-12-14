@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, nextDelivery, packIntake, planDelivery, remaining } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, cabinetProgress, comboComplete, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
+import type { DeliveryState, ShopJob } from '../../src/game/shop-job';
 
 /**
  * P02b — the job is fixed when it starts, and the same seed always builds the
@@ -318,5 +319,179 @@ describe('what the player is owed next (P02b items 2 and 3)', () => {
     driven.set(first.id, 0, 0, false);
     const state = { openCount: 1, issued: [48, ...job.cabinets.slice(1).map(() => 0)], pending: { kind: 'refill' as const, cabinetIndex: 0, expectedIssued: 24 } };
     expect(planDelivery(job, state, driven.view).kind).toBe('none');
+  });
+});
+
+describe('B01: the early fill, through the delivery rule', () => {
+  /**
+   * B01's fixture: A and B are one row of 25 each, same format and label, with C
+   * after B. The sequence below is the reviewer's own trace of the case that
+   * stranded stock in the previous plan: a tape moved from A into B fills B's row
+   * before B has issued its last tape, so the cabinet is "full and matching" with
+   * a queue that has not run out.
+   *
+   * This is the delivery rule on a hand-built job. The same sequence through the
+   * real model, with its two reloads, is P02c's job - the model has no shop rows
+   * yet.
+   */
+  const job = (() => {
+    const cabinet = (index: number) => ({
+      id: `c${index}`,
+      format: 'standard',
+      order: index,
+      rows: [],
+      homeKeys: [],
+      issueOrder: Array.from({ length: 25 }, (_, slot) => `c${index}/0/${slot}`),
+      defects: new Map(),
+    });
+    return {
+      seed: 1,
+      cabinets: [cabinet(0), cabinet(1), cabinet(2)],
+      rowsByGroup: new Map(),
+      rows: [],
+      homeKeys: [],
+      maps: { handleOf: new Map(), keyOf: [], order: [] },
+      plan: { active: [], rows: [], slots: [], perFormat: {} },
+    } as unknown as ShopJob;
+  })();
+
+  const world = () => {
+    const state = { outstanding: new Map<string, number>(), seated: new Map<string, number>(), rows: new Map<string, boolean>(), settled: true };
+    return {
+      view: {
+        seated: (id: string) => state.seated.get(id) ?? 0,
+        outstanding: (id: string) => state.outstanding.get(id) ?? 0,
+        rowsMatch: (id: string) => state.rows.get(id) ?? false,
+        settled: () => state.settled,
+      },
+      set: (id: string, outstanding: number, seated: number, rows: boolean) => {
+        state.outstanding.set(id, outstanding);
+        state.seated.set(id, seated);
+        state.rows.set(id, rows);
+      },
+    };
+  };
+
+  it('opens B once, then refills B\'s last tape before it opens C', () => {
+    const driven = world();
+    const first: DeliveryState = initialDeliveryState(job);
+    let state: DeliveryState = { ...first, issued: [25, 0, 0] };
+    driven.set('c0', 0, 25, true);
+
+    const openB = planDelivery(job, state, driven.view);
+    expect(openB.kind).toBe('advance');
+    if (openB.kind === 'none') return;
+    expect(openB.cabinetIndex).toBe(1);
+    expect(openB.keys).toHaveLength(24);
+    state = commitDelivery(job, state, openB);
+    expect(state.openCount).toBe(2);
+
+    driven.set('c1', 1, 23, false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+
+    driven.set('c1', 0, 25, true);
+    const lastOfB = planDelivery(job, state, driven.view);
+    expect(lastOfB.kind).toBe('refill');
+    if (lastOfB.kind === 'none') return;
+    expect(lastOfB.keys).toEqual(['c1/0/24']);
+    state = commitDelivery(job, state, lastOfB);
+    expect(state.issued[1]).toBe(25);
+    expect(state.openCount).toBe(2);
+
+    driven.set('c1', 0, 25, true);
+    const openC = planDelivery(job, state, driven.view);
+    expect(openC.kind).toBe('advance');
+    if (openC.kind === 'none') return;
+    expect(openC.cabinetIndex).toBe(2);
+    state = commitDelivery(job, state, openC);
+    expect(state.openCount).toBe(3);
+    driven.set('c2', openC.keys.length, 0, false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+  });
+});
+
+describe('the rules over what is seated (P02c)', () => {
+  const seatsOf = (entries: [string, number][] = []) => {
+    const map = new Map(entries);
+    return { get: (key: string) => map.get(key), map };
+  };
+
+  /** Fill every slot of every row with its own group. */
+  const allCorrect = (built: ShopJob) => {
+    const pairs: [string, number][] = [];
+    for (const row of built.rows) for (const key of row.homeKeys) pairs.push([key, row.group]);
+    return seatsOf(pairs);
+  };
+
+  it('counts a row as complete only when every one of its slots is right', () => {
+    const built = job();
+    const row = built.rows[0];
+    const seats = seatsOf(row.homeKeys.map((key) => [key, row.group] as [string, number]));
+    expect(rowComplete(row, seats)).toBe(true);
+
+    seats.map.set(row.homeKeys[row.homeKeys.length - 1], row.group + 1);
+    expect(rowComplete(row, seats)).toBe(false);
+
+    const progress = jobProgress(built, seats);
+    expect(progress.correct).toBe(row.slotCount - 1);
+    expect(progress.filed).toBe(row.slotCount);
+    expect(progress.misfiles).toBe(1);
+  });
+
+  it('a misfile is filed but never correct, and the total is the whole job', () => {
+    const built = job();
+    const empty = seatsOf();
+    expect(jobProgress(built, empty)).toMatchObject({ correct: 0, total: built.homeKeys.length, filed: 0, misfiles: 0 });
+
+    const wrongRow = built.rows[1];
+    const otherGroup = built.rows[0].group;
+    const seats = seatsOf(wrongRow.homeKeys.map((key) => [key, otherGroup] as [string, number]));
+    const progress = jobProgress(built, seats);
+    expect(progress.correct).toBe(0);
+    expect(progress.filed).toBe(wrongRow.slotCount);
+    expect(progress.misfiles).toBe(wrongRow.slotCount);
+  });
+
+  it('a combo needs every planned row of its label, including rows behind blinds', () => {
+    const built = job();
+    const rowsOf16 = built.rowsByGroup.get(16) ?? [];
+    expect(rowsOf16.length).toBeGreaterThan(1);
+    expect(new Set(rowsOf16.map((key) => key.split('/')[0])).size).toBe(rowsOf16.length);
+
+    const pairs: [string, number][] = [];
+    const rows = rowsOf16.slice(0, -1).map((key) => built.rows.find((row) => row.rowKey === key)!);
+    for (const row of rows) for (const key of row.homeKeys) pairs.push([key, row.group]);
+    const almost = seatsOf(pairs);
+    expect(comboComplete(built, 16, almost)).toBe(false);
+
+    const last = built.rows.find((row) => row.rowKey === rowsOf16[rowsOf16.length - 1])!;
+    for (const key of last.homeKeys) pairs.push([key, last.group]);
+    expect(comboComplete(built, 16, seatsOf(pairs))).toBe(true);
+  });
+
+  it('a group with no rows in the job is never complete', () => {
+    const built = job();
+    const absent = [...built.rowsByGroup.keys()].find((group) => !built.rows.some((row) => row.group === group));
+    const seats = allCorrect(built);
+    expect(jobComplete(built, seats)).toBe(true);
+    if (absent !== undefined) expect(comboComplete(built, absent, seats)).toBe(false);
+    expect(comboComplete(built, 9999, seats)).toBe(false);
+  });
+
+  it('the job is complete only when every row of every cabinet is', () => {
+    const built = job();
+    const seats = allCorrect(built);
+    expect(jobComplete(built, seats)).toBe(true);
+    const progress = jobProgress(built, seats);
+    expect(progress).toMatchObject({ correct: progress.total, filed: progress.total, misfiles: 0 });
+
+    const cabinet = built.cabinets[built.cabinets.length - 1];
+    const key = cabinet.rows[0].homeKeys[0];
+    seats.map.delete(key);
+    expect(jobComplete(built, seats)).toBe(false);
+    expect(cabinetProgress(built, cabinet.id, seats)?.correct).toBe(
+      built.cabinets[built.cabinets.length - 1].rows.reduce((sum, row) => sum + row.slotCount, 0) - 1,
+    );
+    expect(cabinetProgress(built, 'no-such-cabinet', seats)).toBeNull();
   });
 });

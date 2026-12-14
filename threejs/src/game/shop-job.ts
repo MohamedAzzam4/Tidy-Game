@@ -417,3 +417,107 @@ export function commitDelivery(job: ShopJob, state: DeliveryState, proposalToApp
     pending: null,
   };
 }
+
+// --- The rules, over what is seated ----------------------------------------
+//
+// P02c: one calculator for the shop. A seat is a home key plus the group of the
+// tape sitting in it; everything else - a row being complete, a combo needing
+// every planned row of its label, a cabinet, the job - is a function of that
+// map. The model will own the map (P03c); nothing here mutates anything.
+//
+// The three rules that are easy to get wrong, and are therefore written once:
+//  - a seat is *correct* only when the seated tape's group matches the row's;
+//    a misfile is filed, not correct, and never earns anything.
+//  - a combo needs every row of the group in the job, including the ones behind
+//    blinds, and an empty requirement earns nothing.
+//  - a row is complete when every one of its slots is correct - its capacity,
+//    which the cabinet's dimensions set, not a fixed eight.
+
+export interface JobSeats {
+  /** home key -> the group of the tape seated there. A missing key is empty. */
+  get(homeKey: string): number | undefined;
+}
+
+export interface JobProgress {
+  /** Tapes seated in the right row. The only number a display may show. */
+  correct: number;
+  /** Every slot the job has. */
+  total: number;
+  /** Tapes seated somewhere, right or wrong. */
+  filed: number;
+  misfiles: number;
+}
+
+export interface CabinetProgress extends JobProgress {
+  cabinetId: string;
+  /** Rows of this cabinet that are complete. */
+  rowsComplete: number;
+  rows: number;
+}
+
+export const rowComplete = (row: JobRow, seats: JobSeats): boolean =>
+  row.slotCount > 0 && row.homeKeys.every((key) => seats.get(key) === row.group);
+
+export const cabinetRowsComplete = (cabinet: JobCabinet, seats: JobSeats): number =>
+  cabinet.rows.filter((row) => rowComplete(row, seats)).length;
+
+/**
+ * A combo needs every planned row of the group. A group with no rows in this
+ * job is not a requirement at all, so it can never be "complete" by default.
+ */
+export const comboComplete = (job: ShopJob, group: number, seats: JobSeats): boolean => {
+  const rowKeys = job.rowsByGroup.get(group);
+  if (!rowKeys || rowKeys.length === 0) return false;
+  return rowKeys.every((rowKey) => {
+    const row = job.rows.find((candidate) => candidate.rowKey === rowKey);
+    return row !== undefined && rowComplete(row, seats);
+  });
+};
+
+export const cabinetComplete = (cabinet: JobCabinet, seats: JobSeats): boolean =>
+  cabinet.rows.length > 0 && cabinet.rows.every((row) => rowComplete(row, seats));
+
+export const jobComplete = (job: ShopJob, seats: JobSeats): boolean =>
+  job.cabinets.length > 0 && job.cabinets.every((cabinet) => cabinetComplete(cabinet, seats));
+
+export function jobProgress(job: ShopJob, seats: JobSeats): JobProgress {
+  let correct = 0;
+  let filed = 0;
+  let total = 0;
+  for (const row of job.rows) {
+    for (const key of row.homeKeys) {
+      total += 1;
+      const group = seats.get(key);
+      if (group === undefined) continue;
+      filed += 1;
+      if (group === row.group) correct += 1;
+    }
+  }
+  return { correct, total, filed, misfiles: filed - correct };
+}
+
+export function cabinetProgress(job: ShopJob, cabinetId: string, seats: JobSeats): CabinetProgress | null {
+  const cabinet = job.cabinets.find((candidate) => candidate.id === cabinetId);
+  if (!cabinet) return null;
+  let correct = 0;
+  let filed = 0;
+  let total = 0;
+  for (const row of cabinet.rows) {
+    for (const key of row.homeKeys) {
+      total += 1;
+      const group = seats.get(key);
+      if (group === undefined) continue;
+      filed += 1;
+      if (group === row.group) correct += 1;
+    }
+  }
+  return {
+    cabinetId,
+    correct,
+    total,
+    filed,
+    misfiles: filed - correct,
+    rowsComplete: cabinetRowsComplete(cabinet, seats),
+    rows: cabinet.rows.length,
+  };
+}

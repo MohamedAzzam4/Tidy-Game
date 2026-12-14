@@ -31,8 +31,8 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P01b | Cabinet and editor fixtures | PASS | unit 476/476; `shop-editor`, `shop`, `shop-lod` green at 1280x800 — see P01b-1 |
 | P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
-| P02b | Deliveries and deterministic restarts | ACTIVE | the job's fixed data and the issue cursor are in and tested (10 tests); the model-side delivery state, intake packing and the advance predicate are not |
-| P02c | All rewards and counts | TODO | — |
+| P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing and the advance predicate in and tested (24 tests in `shop-job.spec.ts`); the model-side inventory state, the zone choice, the return/check states and worldgen extraction are not |
+| P02c | All rewards and counts | ACTIVE | the rules over what is seated are in and tested (row, combo, cabinet, job, progress; 5 tests) plus B01's early-fill at the delivery-rule level; the model still counts on the old board |
 | P03a | Save schema and conflict protection | TODO | — |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
 | P03c | Playable shop, purchases and repair | TODO | — |
@@ -486,3 +486,57 @@ Not built yet (the rest of P02b): the model-side inventory state (pending, loose
 Last good checkpoint, rollback and next executable check: commit for P02b-1 on a72d168; rollback =
   delete the two new files (nothing imports them); next check = the model's delivery state, then
   the early-fill regression from B01
+
+---
+
+## P02c • All rewards and counts
+
+```text
+Entry ID / date / role / phase: P02c-1 / 2026-12-14 / orchestrator / P02
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, 968b890
+Plan revision and sections reread: edition 1.1 P02c (rules, progress and combo, one spool per row,
+  the milestone ladder, achievement adaptations), M03, B01's early-fill blocker
+Observed behavior and exact code anchors:
+  - `model.ts` counted a fixed board: `SLOTS_PER_ROW`, `CABINET_BLOCKS` and a per-group row table
+    baked into the module. There was no way to ask it about a job whose rows are 24 or 50 long, or
+    whose group 16 spans five cabinets, so any reward computed from it would be a second, wrong
+    calculator. The plan forbids an independent one.
+Applicable decisions and tests: D06 (combo over every existing row), D05 (counts), D08 (variable row
+  lengths), B01 (early fill)
+Path allowlist, actual changed paths and user changes preserved: +src/game/shop-job.ts (rules
+  appended), +tests/unit/shop-job.spec.ts (10 more tests). No existing behaviour changed; nothing
+  wired into the live game yet, so the 512-tape room is untouched.
+Command, working directory, exit status (all in threejs/):
+  - `npm run build` → 0
+  - `npm test` → 0, **523 passed / 523** (39 files)
+  - `npx tsc --noEmit` → 0
+Evidence paths: /tmp/p02c-build.log
+What is built:
+  - The rules as functions over one map (home key -> the group of the tape in it), so there is one
+    calculator: `rowComplete` (every slot of the row correct, at the row's own capacity),
+    `cabinetRowsComplete`, `comboComplete(job, group, seats)` (every *planned* row of the group,
+    including rows behind blinds; a group with no rows in the job is never complete),
+    `cabinetComplete`, `jobComplete`, `jobProgress` (correct / total / filed / misfiles, correct
+    being the only number a display may show) and `cabinetProgress`.
+  - A misfile is *filed* and never *correct*: it counts toward nothing and its row stays incomplete.
+What the tests pin: a row with one wrong slot is incomplete while still counting as filed; a
+  misfile is never correct; group 16 needs all five of its cabinets (four of five rows is not a
+  combo); a group absent from the job is never complete; the job completes only when every row of
+  every cabinet does; `cabinetProgress` on an unknown cabinet is null.
+
+**B01's early fill, at the delivery rule - DONE 2026-12-14.** A hand-built three-cabinet job
+  (`c0`/`c1`/`c2`, 25 tapes each) drives the real `planDelivery`/`commitDelivery`: A's last tape is
+  seated and B opens with 24; with one tape outstanding nothing happens; when B is full and
+  matching with 24 of 25 issued the plan is a **refill of `c1/0/24`**, not an advance; after it B
+  is exhausted and C opens exactly once, and nothing further. The tape that used to be stranded
+  now arrives before the cabinet is left behind.
+
+Not built yet (the rest of P02c): the model itself - a `ShopJob` parameter on `createModel` so a
+  row's capacity and a group's row list come from the job instead of the module constants, with
+  legacy callers keeping the old board - the one-lifetime-spool-per-row-key rule, the combo streak
+  and the milestone ladder in evaluation order (row -> combo -> cabinet -> job), the achievement
+  adaptations for variable row lengths (By Hand, One Trip, One Stack, Two Walls, Top/Bottom, Clear
+  Floor), and B01's same sequence through the real model across two reloads.
+Last good checkpoint, rollback and next executable check: commit for P02c-1 on 968b890; rollback =
+  drop the appended rules block and the last 10 tests (nothing imports them yet); next check =
+  `createModel` taking the job's membership, then the milestone ladder wired to `jobProgress`
