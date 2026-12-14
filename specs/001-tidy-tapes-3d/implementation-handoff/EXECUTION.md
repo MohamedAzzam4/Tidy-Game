@@ -1504,3 +1504,14 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   legacy room puts its tapes (or how many it stocks) has moved since those sweeps were written. The
   next check is to print the shelved/desk tape count and the first few world points on `/` and
   compare them with what the sweep expects.
+
+  The shared lead, decided (2026-12-14): on `/` the legacy room boots with **all 512 tapes in state
+  `loose` and none `shelved`** - `model.board().tapes` reports `{loose: 512}`, and a sweep for shelved
+  tapes further than 2.5 m from the player finds none, which is exactly why `walk`'s pick-up test and
+  both `drag` tests come back null. It is not a rename: `'shelved'` is still the state the model
+  writes in `file()`, and the save type still lists it. So the legacy route's board is not being
+  seated at boot, and every sweep-based legacy test that expects a shelf tape fails on that.
+
+  This is the one finding today I would call a real defect rather than a stale expectation, and it is
+  on the legacy room, not the shop. Next check: find what seats the board at boot in `shell.ts`
+  (a `file()` loop or a worldgen pass) and whether it is skipped on a fresh profile now.
