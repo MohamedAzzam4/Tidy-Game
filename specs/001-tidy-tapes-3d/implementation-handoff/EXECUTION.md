@@ -16,7 +16,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
 | Last passing task and proof | P01c — build 0, unit 483/483, `shop-editor` 3/3, `shop` 1/1, `shop-lod` 3/3, `save-regressions` 4/4, `shell` 5/5 |
-| Current task and exact allowed paths | P02b · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
+| Current task and exact allowed paths | P02b · `+G/shop-job.ts` (done), `G/{model,worldgen}.ts`, `U/{model}.spec.ts`, `+U/shop-game.spec.ts` (next) · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
 | Reproduction for next failure | none red: `cd threejs && npm test` → 476/476 |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
@@ -31,7 +31,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P01b | Cabinet and editor fixtures | PASS | unit 476/476; `shop-editor`, `shop`, `shop-lod` green at 1280x800 — see P01b-1 |
 | P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
-| P02b | Deliveries and deterministic restarts | TODO | — |
+| P02b | Deliveries and deterministic restarts | ACTIVE | the job's fixed data and the issue cursor are in and tested (10 tests); the model-side delivery state, intake packing and the advance predicate are not |
 | P02c | All rewards and counts | TODO | — |
 | P03a | Save schema and conflict protection | TODO | — |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
@@ -422,3 +422,48 @@ must stay for the factory route; and whether the editor's "add cabinet" flow can
 triangles, 3,240 tapes, 200 placards). What P02 still owes is P02b (deliveries, the issue cursor,
 deterministic restarts, intake packing) and P02c (rules, rewards, counters, the early-fill
 regression) - neither is started.
+
+---
+
+## P02b • Introduce small deliveries
+
+```text
+Entry ID / date / role / phase: P02b-1 / 2026-12-14 / orchestrator / P02
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, a72d168
+Plan revision and sections reread: edition 1.1 P02b items 1-5, M03 correction, B01 blocker
+Observed behavior and exact code anchors:
+  - There was no job at all: `board.ts` planned slots for the fixed board and the shop preview
+    stocked every slot it had. Nothing fixed a campaign order, an issue order, a defect set or a
+    batch size, so "what comes next" had no answer that could survive a reload.
+Applicable decisions and tests: D04 (begin small, open cabinets progressively), D06 (a combo needs
+  every existing row of its label group); B01's early-fill regression is P02c
+Path allowlist, actual changed paths and user changes preserved: +src/game/shop-job.ts,
+  +tests/unit/shop-job.spec.ts. No existing file changed; nothing wired into the live game yet.
+Command, working directory, exit status (all in threejs/):
+  - `npm run build` → 0
+  - `npm test` → 0, **504 passed / 504** (39 files; 10 new)
+  - `npx vitest run tests/unit/shop-job.spec.ts` → 0, 10/10
+Evidence paths: /tmp/b6.log, /tmp/u7.log
+What is built:
+  - `createShopJob(cabinets, seed, {order})` is pure and returns a frozen-by-convention job: the
+    campaign order (a saved order wins, unnamed cabinets are appended in ordinal id order, nothing
+    is dropped), every row with its stable `rowKey`, capacity and home keys, the per-cabinet issue
+    order (sorted then shuffled from `fork('issue-' + id)`), the defect set (`round(0.11 x
+    capacity)`, no replacement, cycling rewind/sticker/paint from its own fork), `rowsByGroup` over
+    *all planned rows* including those behind blinds, and the key<->handle maps from P02a.
+  - `nextDelivery(cabinet, issued, limit)` hands back the next batch of at most 24, capped by the
+    intake's own limit, and never discards the remainder; `remaining()` counts what is queued.
+What the tests pin: same seed = same job (order, defects, keys); a different seed reshuffles without
+  losing a tape; the two forked streams are independent; one row per bay with the row's capacity;
+  group 0 spans eight rows and group 16 five rows at 150% with all eight cabinets (the plan's own
+  example); the defect count and all three kinds; batches of 24, a partial tail, and an intake
+  limit smaller than a batch.
+Not built yet (the rest of P02b): the model-side delivery state (pending, loose, seated, held,
+  carried, bench, with exactly one durable location per tape), the intake packing on
+  `scatterSurfaces` (table-1, table-2, other tables, then floor, cells sorted by local z then x,
+  stacks of up to four), the reveal-and-advance predicate with its rechecks, the "return outstanding
+  tapes" and "check cabinet labels" states, and the worldgen extraction. Those need `model.ts`
+  changes and are the next step.
+Last good checkpoint, rollback and next executable check: commit for P02b-1 on a72d168; rollback =
+  delete the two new files (nothing imports them); next check = the model's delivery state, then
+  the early-fill regression from B01
