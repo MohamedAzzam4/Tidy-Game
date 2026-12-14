@@ -34,7 +34,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing, the advance predicate, the inventory, the zone order and both prompts are in and tested (33 tests across `shop-job.spec.ts` and `shop-inventory.spec.ts`); the worldgen extraction into the shop board is not |
 | P02c | All rewards and counts | ACTIVE | the rules over what is seated, the milestone ladder, One Trip's reservation and a job-shaped `createModel` are in and tested (20 tests); achievements, combo streak, paid-key totals and B01 through the real model are not |
 | P03a | Save schema and conflict protection | PASS | v3 record with its refusals, both hashes, acts and load ledger, pending-token recheck, writer discipline and boot order, all unit tested (24 tests), and the route wired behind `?playShop=1` with six browser scenarios in `evidence/P03a/` |
-| P03b | Real scene, controls, collisions and draw mapping | TODO | — |
+| P03b | Real scene, controls, collisions and draw mapping | ACTIVE | the shared scene is extracted into `shop-scene.ts` and the preview runs on it (unit 584/584, build 0, shop 1/1, shop-lod 3/3, shop-editor 3/3 at 1280x800); the game's own shop mode, the shop-dimension controller, the rotated-collider frame and the draw mapping are not |
 | P03c | Playable shop, purchases and repair | TODO | — |
 | P03d | Level of detail, measured budget | TODO | — |
 | P04 | Label and material comparison | TODO | — |
@@ -815,3 +815,47 @@ Browser evidence, `evidence/P03a/` (six scenarios, 1280x800, DPR 1, real dev ent
 **P03a is complete.** What is deliberately absent is the shop's own screen: the plan puts it in
   P03c, and this increment proves the storage boundary rather than the shop. Next: P03b's real
   scene, controls and collisions.
+
+---
+
+## P03b • Scene, physics, access and rendering
+
+```text
+Entry ID / date / role / phase: P03b-1 / 2026-12-14 / orchestrator / P03
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, 228ed84
+Plan revision and sections reread: edition 1.1 P03b items 1-5
+Observed behavior and exact code anchors:
+  - `bootShop` in `src/shop-view.ts` built the renderer, scene, camera, fog, rig, ink pass, room,
+    resize listener and loop itself. A second shop route would have had to copy all of it, which is
+    exactly the second renderer and second loop the plan forbids.
+Applicable decisions and tests: D09/D10, the plan's one-renderer-one-loop rule, P00's counters
+Path allowlist, actual changed paths and user changes preserved: +src/three/shop-scene.ts,
+  ~src/shop-view.ts (construction replaced by the kit; stocking, cameras, LOD and the `__SHOP__`
+  handle untouched). No other file changed; the room route is not touched.
+Command, working directory, exit status (all in threejs/):
+  - `npm run build` → 0
+  - `npx tsc --noEmit` → 0
+  - `npx playwright test tests/e2e/shop.spec.ts` → 6 frames and the derived table pass
+  - `npx playwright test tests/e2e/shop-lod.spec.ts tests/e2e/shop-editor.spec.ts` → 7 passed, 5
+    skipped (the 1920x1080 variants the project skips), 1.6 min
+Evidence paths: /tmp/p03b-shop.log
+What is built:
+  - `createShopScene({container, capture, keepRig, bare, exposure, sunIntensity})` owns the one
+    renderer (software-friendly settings, `info.autoReset = false` for the multipass counters, the
+    PCF shadow map), the scene with its fog, the camera at `PLAYER_FOV`, the lighting rig with the
+    plan's widened sun shadow camera, the `capture && !keepRig` light pruning, the `InkPass`, the
+    room from `buildShopScene`, the resize listener and the single `requestAnimationFrame` loop.
+  - The caller supplies two callbacks - `onCamera` for what the camera should be this frame and
+    `onFrame` for its own per-frame work - and `start()` begins the loop. `stats()` reads draw
+    calls, triangles and mean frame time from the composite, and `frames()`/`ready()` are what the
+    evidence harness waits on.
+What the tests pin: the preview's behaviour is unchanged - the same six frames, the same derived
+  cabinet table, the same LOD submissions and the same editor contract, all through the extracted
+  kit rather than through its own construction.
+Not built yet: the game's own shop mode (a validated plan, job, surfaces, obstacles, pools and
+  storage supplied to the same kit), the shop-dimension controller with its furniture, the rotated
+  collider frame, the home-key to instance draw mapping, the loose-tape budget and the frame
+  instrumentation.
+Last good checkpoint, rollback and next executable check: commit for P03b-1 on 228ed84; rollback =
+  delete `shop-scene.ts` and restore the construction in `shop-view.ts`; next check = the game's shop
+  mode on the extracted kit

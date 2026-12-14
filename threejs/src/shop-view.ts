@@ -18,9 +18,8 @@ import { checkOneToOne, planCabinetSlots, tapesFromSlots } from './three/board';
 import { CassettePools } from './three/cassettes';
 import { formatOf } from './three/formats';
 import { buildAtlas, labelCellOffset, labelMaterial, shellColor } from './three/materials';
-import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
-import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
-import { InkPass } from './three/ink';
+import { SHOP_SPAWN } from './three/shop-room';
+import { createShopScene } from './three/shop-scene';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
@@ -94,71 +93,27 @@ export interface ShopHandle {
 }
 
 export function bootShop(container: HTMLElement): ShopHandle {
-  // The capture page renders in software in the test sandbox, so the pixel
-  // count and the antialias are kept cheap: one frame has to land in seconds,
-  // not minutes. The look gate's final frames are shot after phase 3's rig.
-  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(1);
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  const query = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const exposureParam = Number(query?.get('exposure'));
-  const sunParam = Number(query?.get('sun'));
-  renderer.toneMappingExposure = Number.isFinite(exposureParam) && exposureParam > 0 ? exposureParam : 0.8;
-  renderer.shadowMap.enabled = true;
-  // The ink pass renders the scene several times; without this the counters are
-  // reset by the last composite and report a full-screen quad.
-  renderer.info.autoReset = false;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  container.appendChild(renderer.domElement);
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#F2D5B1');
-  scene.fog = new THREE.FogExp2(SHOP_LIGHTING.fog.colour, SHOP_LIGHTING.fog.density);
-
-  const camera = new THREE.PerspectiveCamera(PLAYER_FOV, window.innerWidth / window.innerHeight, 0.02, 80);
-
   const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const capture = params?.get('capture') === '1';
   // `rig=1` keeps every light and the shadow pass: the look check, not the
   // placement check.
   const keepRig = params?.get('rig') === '1';
-  const bare =
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('bare') === '1';
-  const lighting = createShopRig(scene);
-  const ink = new InkPass(renderer, window.innerWidth, window.innerHeight, { background: '#F2D5B1' });
-  // The shop's floor is 65% larger than the old room's, so the sun's shadow
-  // camera is widened to the plan's 7.0 m half-extent.
-  const sun = lighting.sun;
-  if (Number.isFinite(sunParam) && sunParam > 0) sun.intensity = sunParam;
-  sun.position.set(9.0, 7.5, 2.0);
-  sun.target.position.set(0, 1.2, 0);
-  sun.shadow.camera.left = -7.0;
-  sun.shadow.camera.right = 7.0;
-  sun.shadow.camera.top = 7.0;
-  sun.shadow.camera.bottom = -7.0;
-  sun.shadow.camera.far = 40;
-  sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.mapSize.set(capture ? 512 : 1024, capture ? 512 : 1024);
-  sun.shadow.map?.dispose();
-  sun.shadow.map = null;
-  scene.add(sun.target);
+  const bare = params?.get('bare') === '1';
+  const query = params;
+  const exposureParam = Number(query?.get('exposure'));
+  const sunParam = Number(query?.get('sun'));
 
-  if (capture && !keepRig) {
-    // The sandbox renders in software and pays per light per fragment, so the
-    // capture page keeps the sun and the ambient and drops the rest of the rig
-    // and the shadow pass. It is a geometry and placement check, not a look
-    // check: the look gate's frames are shot after phase 3's rig replaces this.
-    for (const node of [lighting.cool, lighting.floorBounce, lighting.shelfFill, lighting.shelfFillRight, lighting.tableFill, lighting.pendantA, lighting.pendantB, lighting.terracotta]) {
-      scene.remove(node);
-      if ('target' in node && node.target) scene.remove(node.target as THREE.Object3D);
-    }
-    renderer.shadowMap.enabled = false;
-    sun.castShadow = false;
-    scene.fog = null;
-  }
-
+  // P03b: the room, the rig, the ink pass and the loop come from `shop-scene`,
+  // so the preview and the game cannot drift into two renderers or two loops.
+  const sceneKit = createShopScene({
+    container,
+    capture,
+    keepRig,
+    bare,
+    exposure: exposureParam,
+    sunIntensity: sunParam,
+  });
+  const { renderer, scene, camera } = sceneKit;
 
   // Step 2, phase 2: the board, seated on the cabinets. One tape per slot of
   // every active cabinet, at the position `slotWorld` derives, and one placard
@@ -170,7 +125,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   const activeCabinets = stocked.length ? stocked : CABINETS;
   const plan = planCabinetSlots(activeCabinets);
   const active = plan.active;
-  const shop = buildShopScene({ bare });
+  const shop = sceneKit.room;
   const pools = new CassettePools({
     capacity: plan.slots.length,
     decals: true,
@@ -313,7 +268,6 @@ export function bootShop(container: HTMLElement): ShopHandle {
   placards.count = placard;
   placards.instanceMatrix.needsUpdate = true;
   scene.add(placards);
-  scene.add(shop.group);
 
   const yaw = Math.atan2(-(SHOP_SPAWN.lookAt.x - SHOP_SPAWN.x), -(SHOP_SPAWN.lookAt.z - SHOP_SPAWN.z));
   const walker = createWalker({
@@ -326,9 +280,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
   let preset: ShopCamera | null = null;
   let walkInput: (() => { forward: number; strafe: number }) | null = null;
   let ready = false;
-  let frames = 0;
   const frameMs: number[] = [];
-  let lastFrameAt = performance.now();
   let statsAt = performance.now();
   let lastStats = { calls: 0, triangles: 0, meanMs: 0 };
 
@@ -403,49 +355,35 @@ export function bootShop(container: HTMLElement): ShopHandle {
 
   applyWalker();
 
-  const onResize = (): void => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    ink.setSize(window.innerWidth, window.innerHeight);
-  };
-  window.addEventListener('resize', onResize);
+  // Resizing is the scene kit's job now: it owns the renderer, the camera and
+  // the ink pass, and a second listener here would resize them twice.
 
-  const loop = (): void => {
-    const now = performance.now();
+  // The scene kit owns the render; this route owns the camera, the level of
+  // detail pass and the numbers it prints.
+  sceneKit.onCamera(() => {
     if (preset) applyPreset(preset);
-    else {
-      if (walkInput) walker.step(walkInput(), now - lastFrameAt);
-      applyWalker();
-    }
-    updateLod(performance.now());
-    renderer.info.reset();
-    ink.render(scene, camera);
-    frameMs.push(now - lastFrameAt);
-    lastFrameAt = now;
+    else applyWalker();
+  });
+  sceneKit.onFrame((deltaMs, now) => {
+    if (!preset && walkInput) walker.step(walkInput(), deltaMs);
+    updateLod(now);
+    frameMs.push(deltaMs);
     if (frameMs.length > 60) frameMs.shift();
     if (now - statsAt > 1000) {
       statsAt = now;
-      const mean = frameMs.reduce((a, b) => a + b, 0) / Math.max(1, frameMs.length);
-      lastStats = {
-        calls: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
-        meanMs: Math.round(mean * 10) / 10,
-      };
+      const stats = sceneKit.stats();
+      lastStats = { calls: stats.calls, triangles: stats.triangles, meanMs: stats.meanMs };
       hud.textContent =
         `shop  formats=${active.join(',')}\n` +
         `draw calls ${lastStats.calls}  triangles ${lastStats.triangles}\n` +
         `frame ${lastStats.meanMs} ms  ${Math.round(1000 / Math.max(0.001, lastStats.meanMs))} fps`;
-      // One line for the console, so a run can be read out of the log.
       console.log(
         `[shop] formats=${active.join(',')} calls=${lastStats.calls} triangles=${lastStats.triangles} meanMs=${lastStats.meanMs}`,
       );
     }
-    frames += 1;
-    if (frames >= 2) ready = true;
-    requestAnimationFrame(loop);
-  };
-  requestAnimationFrame(loop);
+    if (sceneKit.frames() >= 2) ready = true;
+  });
+  sceneKit.start();
 
   const handle: ShopHandle = {
     ready: () => ready,
