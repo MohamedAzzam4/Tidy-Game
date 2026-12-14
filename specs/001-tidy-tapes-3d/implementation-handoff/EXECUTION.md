@@ -32,7 +32,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
 | P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing and the advance predicate in and tested (24 tests in `shop-job.spec.ts`); the model-side inventory state, the zone choice, the return/check states and worldgen extraction are not |
-| P02c | All rewards and counts | ACTIVE | the rules over what is seated are in and tested (row, combo, cabinet, job, progress; 5 tests) plus B01's early-fill at the delivery-rule level; the model still counts on the old board |
+| P02c | All rewards and counts | ACTIVE | the rules over what is seated (row, combo, cabinet, job, progress), the milestone ladder in order, once each, and B01's early-fill at the delivery-rule level are in and tested (13 tests); the model still counts on the old board |
 | P03a | Save schema and conflict protection | TODO | — |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
 | P03c | Playable shop, purchases and repair | TODO | — |
@@ -537,6 +537,18 @@ Not built yet (the rest of P02c): the model itself - a `ShopJob` parameter on `c
   and the milestone ladder in evaluation order (row -> combo -> cabinet -> job), the achievement
   adaptations for variable row lengths (By Hand, One Trip, One Stack, Two Walls, Top/Bottom, Clear
   Floor), and B01's same sequence through the real model across two reloads.
-Last good checkpoint, rollback and next executable check: commit for P02c-1 on 968b890; rollback =
-  drop the appended rules block and the last 10 tests (nothing imports them yet); next check =
-  `createModel` taking the job's membership, then the milestone ladder wired to `jobProgress`
+Last good checkpoint, rollback and next executable check: commits for P02c-1 and P02c-2 on
+  968b890; rollback = drop the appended rules and ladder blocks plus the last 13 tests (nothing
+  imports them yet); next check = `createModel` taking the job's membership (`ShopJob` parameter,
+  legacy callers unchanged), then the achievements' variable-row-length adaptations, then B01
+  through the real model across two reloads
+
+**The milestone ladder (P02c item 3) - DONE 2026-12-14.** `evaluateMilestones(job, seats, state)`
+  returns the events that just happened, in evaluation order - row (job order), then combo (group
+  ascending), then cabinet (campaign order), then job - and the state to carry forward. Every
+  milestone is keyed so it fires once for the life of the save; a row that is emptied and filled
+  again produces nothing, which is the one-lifetime-spool-per-row-key rule. Tests: a single
+  completed row earns its row and not its combo; a whole cabinet earns its rows before its cabinet
+  and no combo it has not finished; seating the entire job produces exactly one job event, last,
+  and one event per row, cabinet and group; re-evaluating the same seats is silent; emptying and
+  refilling a row is silent too. `npm test` → 0, **526 passed / 526**; build 0; `tsc --noEmit` 0.

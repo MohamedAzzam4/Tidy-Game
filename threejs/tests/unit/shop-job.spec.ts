@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, cabinetProgress, comboComplete, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, cabinetProgress, comboComplete, emptyMilestones, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
 import type { DeliveryState, ShopJob } from '../../src/game/shop-job';
 
 /**
@@ -493,5 +493,68 @@ describe('the rules over what is seated (P02c)', () => {
       built.cabinets[built.cabinets.length - 1].rows.reduce((sum, row) => sum + row.slotCount, 0) - 1,
     );
     expect(cabinetProgress(built, 'no-such-cabinet', seats)).toBeNull();
+  });
+});
+
+describe('the milestone ladder, in order and once (P02c)', () => {
+  const seatsFor = (rows: readonly { rowKey: string; group: number; homeKeys: readonly string[] }[]) => {
+    const map = new Map<string, number>();
+    for (const row of rows) for (const key of row.homeKeys) map.set(key, row.group);
+    return { get: (key: string) => map.get(key), map };
+  };
+
+  it('a completed row earns a row, not its combo, and the order is row, combo, cabinet, job', () => {
+    const built = job();
+    const first = built.rows[0];
+    const one = evaluateMilestones(built, seatsFor([first]));
+    expect(one.events).toEqual([{ kind: 'row', rowKey: first.rowKey, group: first.group }]);
+
+    const wholeCabinet = built.cabinets[0].rows;
+    const cabinetSeats = seatsFor(wholeCabinet);
+    const cabinetRun = evaluateMilestones(built, cabinetSeats);
+    const kinds = cabinetRun.events.map((event) => event.kind);
+    const lastRow = kinds.lastIndexOf('row');
+    const cabinetAt = kinds.indexOf('cabinet');
+    expect(cabinetAt).toBeGreaterThan(lastRow);
+    const combos = cabinetRun.events.filter((event) => event.kind === 'combo').length;
+    const rowsOfGroups = new Set(wholeCabinet.map((row) => row.group));
+    expect(combos).toBeLessThanOrEqual(rowsOfGroups.size);
+  });
+
+  it('fires each milestone exactly once, and a refilled row earns nothing again', () => {
+    const built = job();
+    const every = built.rows.map((row) => ({
+      rowKey: row.rowKey,
+      group: row.group,
+      homeKeys: [...row.homeKeys],
+    }));
+    const seats = seatsFor(every);
+    const first = evaluateMilestones(built, seats);
+    expect(first.state.job).toBe(true);
+    expect(first.events.filter((event) => event.kind === 'job')).toHaveLength(1);
+    expect(first.events[first.events.length - 1]).toEqual({ kind: 'job' });
+    expect(first.events.filter((event) => event.kind === 'row')).toHaveLength(built.rows.length);
+    expect(first.events.filter((event) => event.kind === 'cabinet')).toHaveLength(built.cabinets.length);
+    expect(first.events.filter((event) => event.kind === 'combo')).toHaveLength(built.rowsByGroup.size);
+
+    const again = evaluateMilestones(built, seats, first.state);
+    expect(again.events).toEqual([]);
+
+    const emptied = seatsFor(every.slice(1));
+    const refilled = evaluateMilestones(built, emptied, first.state);
+    expect(refilled.events).toEqual([]);
+    expect(refilled.state.rows.size).toBe(built.rows.length);
+  });
+
+  it('a combo fires only once every planned row of its label is complete', () => {
+    const built = job();
+    const rowsOf16 = (built.rowsByGroup.get(16) ?? []).map((key) => built.rows.find((row) => row.rowKey === key)!);
+    const partial = evaluateMilestones(built, seatsFor(rowsOf16.slice(0, -1)));
+    expect(partial.events.some((event) => event.kind === 'combo' && event.group === 16)).toBe(false);
+
+    const whole = evaluateMilestones(built, seatsFor(rowsOf16));
+    const combo = whole.events.find((event) => event.kind === 'combo' && event.group === 16);
+    expect(combo).toEqual({ kind: 'combo', group: 16 });
+    expect(emptyMilestones().combos.size).toBe(0);
   });
 });

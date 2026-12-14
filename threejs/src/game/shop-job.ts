@@ -521,3 +521,69 @@ export function cabinetProgress(job: ShopJob, cabinetId: string, seats: JobSeats
     rows: cabinet.rows.length,
   };
 }
+
+// --- The milestone ladder, in evaluation order ------------------------------
+//
+// Row, then combo, then cabinet, then job. Each fires once for the life of the
+// save, and a row's spool is spent by its first completion: a row that is
+// emptied and filled again is a second row completed only in the sense that the
+// player did the work twice, and the plan says one lifetime spool per row key.
+// Nothing here awards anything by itself - it says what happened, in order, so
+// the caller can play the sound and add the credit exactly once.
+
+export interface MilestoneState {
+  rows: Set<string>;
+  combos: Set<number>;
+  cabinets: Set<string>;
+  job: boolean;
+}
+
+export const emptyMilestones = (): MilestoneState => ({
+  rows: new Set<string>(),
+  combos: new Set<number>(),
+  cabinets: new Set<string>(),
+  job: false,
+});
+
+export type Milestone =
+  | { kind: 'row'; rowKey: string; group: number }
+  | { kind: 'combo'; group: number }
+  | { kind: 'cabinet'; cabinetId: string }
+  | { kind: 'job' };
+
+export function evaluateMilestones(
+  job: ShopJob,
+  seats: JobSeats,
+  state: MilestoneState = emptyMilestones(),
+): { events: Milestone[]; state: MilestoneState } {
+  const events: Milestone[] = [];
+
+  for (const row of job.rows) {
+    if (state.rows.has(row.rowKey)) continue;
+    if (!rowComplete(row, seats)) continue;
+    state.rows.add(row.rowKey);
+    events.push({ kind: 'row', rowKey: row.rowKey, group: row.group });
+  }
+
+  const groups = [...job.rowsByGroup.keys()].sort((a, b) => a - b);
+  for (const group of groups) {
+    if (state.combos.has(group)) continue;
+    if (!comboComplete(job, group, seats)) continue;
+    state.combos.add(group);
+    events.push({ kind: 'combo', group });
+  }
+
+  for (const cabinet of job.cabinets) {
+    if (state.cabinets.has(cabinet.id)) continue;
+    if (!cabinetComplete(cabinet, seats)) continue;
+    state.cabinets.add(cabinet.id);
+    events.push({ kind: 'cabinet', cabinetId: cabinet.id });
+  }
+
+  if (!state.job && jobComplete(job, seats)) {
+    state.job = true;
+    events.push({ kind: 'job' });
+  }
+
+  return { events, state };
+}
