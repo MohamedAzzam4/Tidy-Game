@@ -107,6 +107,12 @@ export interface ShopHandle {
     listeners(): number;
     /** Where a tape appears on screen, so an evidence run can click it. */
     screenPointOf(homeKey: string): { x: number; y: number } | null;
+    /** Stand the player somewhere, for framing a shot. */
+    standAt(x: number, z: number): void;
+    /** Where a slot is in the room, so a run can frame one. */
+    slotPointOf(homeKey: string): { x: number; y: number; z: number } | null;
+    /** Where a slot appears on screen, so a run can click it. */
+    slotScreenPointOf(homeKey: string): { x: number; y: number } | null;
     /** Where a tape is in the room. */
     worldPointOf(homeKey: string): { x: number; y: number; z: number } | null;
     /**
@@ -932,10 +938,40 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       const point = new THREE.Vector3().setFromMatrixPosition(m);
       return { x: point.x, y: point.y, z: point.z };
     },
+    standAt: (x, z) => {
+      // Standing somewhere ends any framing: the body is the camera's home.
+      preset = null;
+      walker.setPosition(x, z);
+      applyWalker();
+      camera.updateMatrixWorld(true);
+    },
+    slotPointOf: (homeKey) => {
+      const row = options.job?.rows.find((candidate) => homeKey.startsWith(`${candidate.rowKey}/`));
+      if (!row) return null;
+      const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
+      if (!cabinet) return null;
+      const slot = Number(homeKey.split('/').pop());
+      const at = slotWorld(cabinet, row.bayIndex, slot);
+      return { x: at.x, y: at.y, z: at.z };
+    },
+    slotScreenPointOf: (homeKey) => {
+      const row = options.job?.rows.find((candidate) => homeKey.startsWith(`${candidate.rowKey}/`));
+      if (!row) return null;
+      const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
+      if (!cabinet) return null;
+      const slot = Number(homeKey.split('/').pop());
+      const point = slotWorld(cabinet, row.bayIndex, slot).project(camera);
+      return {
+        x: ((point.x + 1) / 2) * renderer.domElement.clientWidth,
+        y: ((1 - point.y) / 2) * renderer.domElement.clientHeight,
+      };
+    },
     lookAtPoint: (x, y, z) => {
+      // The framing is the player's own eye, wherever the body is standing.
+      const eye = walker.eye();
       preset = {
         name: 'diagnostic',
-        position: [camera.position.x, camera.position.y, camera.position.z],
+        position: [eye.x, eye.y, eye.z],
         lookAt: [x, y, z],
         fov: PLAYER_FOV,
       };

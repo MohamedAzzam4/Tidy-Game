@@ -134,6 +134,8 @@ export interface Move {
 export interface Walker {
   /** Where the body is, in world space, with y the floor under the eye. */
   position(): { x: number; y: number; z: number };
+  /** Stand somewhere else, for an evidence run that needs to frame a shot. */
+  setPosition(x: number, z: number): void;
   /** The eye after stance and jump are applied. */
   eye(): { x: number; y: number; z: number };
   yaw(): number;
@@ -239,6 +241,13 @@ export function createWalker(options: {
 
   return {
     position: () => ({ x, y, z }),
+    /** Stand somewhere else. Used by the evidence runs to frame a shot. */
+    setPosition: (nextX: number, nextZ: number) => {
+      x = nextX;
+      z = nextZ;
+      vx = 0;
+      vz = 0;
+    },
     eye: () => ({ x, y: y + eyeHeight, z }),
     yaw: () => facing,
     pitch: () => pitch,

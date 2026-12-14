@@ -1058,3 +1058,12 @@ npm run build -> 0; tsc --noEmit -> 0; the delivery probe still passes (0/3240 -
   that tape reads **held** (the batch goes 24 pending -> 23). `Escape` returns it. No page errors.
   The camera framing is a diagnostic preset; the pointer and the keys are real events through the
   real raycast, and that distinction will be stated in the journey evidence too.
+
+**Filing through a real click (P03c, fourth increment) - DONE 2026-12-14.** `instrument.standAt` and
+  `slotPointOf` / `slotScreenPointOf` let an evidence run put the body in front of a cabinet and frame
+  a slot; `standAt` ends any framing and the framing uses the walker's own eye, so the camera and the
+  body cannot disagree. Evidence, real events only: a click on the intake table picks a tape
+  (24 pending -> 23), the run stands 0.55 m in front of `standard/0/0`, frames it, moves the pointer
+  and clicks - and the tape is filed: `filed: 1, misfiles: 1, correct: 0`. That is the rule doing
+  its job rather than a failure: the tape the click picked was from another group, so it seats, counts
+  as filed, earns nothing and leaves the row incomplete. Zero page errors.
