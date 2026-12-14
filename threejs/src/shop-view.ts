@@ -541,7 +541,9 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
     });
     canvas.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || preset) return;
+      // A diagnostic camera is still a camera: the hand works while it is set,
+      // which is what lets an evidence run click what it has just framed.
+      if (event.button !== 0) return;
       event.preventDefault();
       act();
     });
@@ -937,6 +939,10 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         lookAt: [x, y, z],
         fov: PLAYER_FOV,
       };
+      // Applied at once, so a projection taken in the same turn uses the camera
+      // the caller just asked for rather than the previous frame's.
+      applyPreset(preset);
+      camera.updateMatrixWorld(true);
     },
     screenPointOf: (homeKey) => {
       if (!index || !game) return null;

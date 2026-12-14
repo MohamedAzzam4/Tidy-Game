@@ -1044,3 +1044,17 @@ moves the real pointer there and clicks - and underPointer() still comes back nu
 
 npm run build -> 0; tsc --noEmit -> 0; the delivery probe still passes (0/3240 -> pick a pending
   tape -> 1/3240) through the handle, which is why the wiring itself is believed to be sound.
+
+**Real input, verified through a real click (P03c, third increment - DONE 2026-12-14).**
+  The third clue was right and it had two causes, both in the diagnostic path rather than the ray:
+  `pointerdown` returned early whenever a camera preset was set (`|| preset`), so a click framed by a
+  diagnostic camera did nothing at all; and `lookAtPoint` set the preset without applying it, so a
+  projection taken in the same turn used the previous frame's camera - which is why two different
+  tapes projected to the identical screen point. Both fixed: the hand works while a diagnostic
+  camera is set (a camera is a camera), and `lookAtPoint` applies the preset and updates the camera
+  matrices immediately.
+  Evidence, real events only: the probe frames a pending tape, projects it, moves the real pointer
+  to the projected point and clicks. `underPointer()` answers `standard/16/15`, and after the click
+  that tape reads **held** (the batch goes 24 pending -> 23). `Escape` returns it. No page errors.
+  The camera framing is a diagnostic preset; the pointer and the keys are real events through the
+  real raycast, and that distinction will be stated in the journey evidence too.
