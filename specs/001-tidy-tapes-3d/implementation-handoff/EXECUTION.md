@@ -13,21 +13,21 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 
 | Field | Current value |
 |---|---|
-| Last verified branch + HEAD + diff hash | `threejs-experiment` · `1ff029b` (baseline commit on `5da1257`) · clean tree except this handoff folder |
+| Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
-| Last passing task and proof | P00 — source match 14/14 hashes; build exit 0; unit 465/469; routes 9/9 captured; 297,372 and 1,104,232 triangles reproduced exactly |
-| Current task and exact allowed paths | P01a · `src/main.ts`, `G/{save,shell}.ts`, `T/game-tuning.ts`, `U/{save,game-tuning,mute}.spec.ts`, `+E/save-regressions.spec.ts` |
+| Last passing task and proof | P01a — build 0, unit 472/476 (same 4 legacy failures), `save-regressions.spec` 4/4, `shell.spec` 5/5 |
+| Current task and exact allowed paths | P01b · `T/{shop-layout,cabinets}.ts`, `U/{acrylic,cabinets,shop-layout}.spec.ts`, `E/{shop,shop-lod,shop-editor}.spec.ts` |
 | Reproduction for next failure | `cd threejs && npm test` → 4 failures in `acrylic`, `cabinets` (×2), `shop-layout` |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
-| Next concrete action | P01a: pre-boot recovery in `src/main.ts` — read v1 bytes once without writing, guard storage getters, Export/Retry, size change through `prepareSizeChange(percent)` |
+| Next concrete action | P01b: rewrite the acrylic/tray, `slotWorld` and approach-strip assumptions as independent fixtures; update the shop E2E expectations |
 
 ## Phase register
 
 | ID | Outcome owed | State | Proof |
 |---|---|---|---|
 | P00 | Matching source and measured baseline | PASS | `evidence/P00/5da1257-patch14/` — see entry P00-1..P00-4 below |
-| P01a | Save loss and misfile regressions | TODO | — |
+| P01a | Save loss and misfile regressions | TESTED | 472/476 unit (4 legacy failures unchanged), build clean, 4/4 new browser regressions, 5/5 `shell.spec` still green — see P01a-1 |
 | P01b | Cabinet and editor fixtures | TODO | — |
 | P01c | Oriented supports and editor persistence | TODO | — |
 | P02a | Catalogue and stable identity | TODO | — |
@@ -162,3 +162,79 @@ overrides, 1280×800, DPR 1 (`shop8150-cameras.json`, `shop8150-*.png`):
    and a credential path. Local commits are the record until then.
 5. **Baseline backup.** `1ff029b` is the reproducible base; the patch and its SHA-256 are preserved in
    the handoff folder and in `SHA256SUMS.txt` (20/20 verified).
+
+---
+
+## P01a • Save safety
+
+```text
+Entry ID / date / role / phase: P01a-1 / 2026-12-14 / orchestrator / P01
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment,
+  227a2ba, clean; layout hash 8fc2c4e8b1ea89b01ef3a0136c5ed6c105ef0367a14016657036179292b6a283
+Plan revision and sections reread: edition 1.1 P01 (1., 4. "Prove"), contract Resume/Authority,
+  G test-integrity and functional rows, B02 correction in review/consolidated_review_report.md
+Observed behavior and exact code anchors:
+  - `src/game/save.ts:loadFrom` deleted the run key and copied the bytes to REJECTED_KEY on any
+    rejection, and deleted that copy at the start of the next boot. A file that could not be read
+    therefore destroyed itself across two boots. A `tapeSizePercent` mismatch was treated as
+    rejection (save.ts:360), so correcting the URL wiped the run the same way.
+  - `src/main.ts` read `window.localStorage` unguarded; the property read itself throws when a
+    browser refuses storage.
+  - `src/three/game-tuning.ts` navigated on submit after a fire-and-forget `flush()`; a failed
+    write still navigated, and a second submit was a second restart.
+  - `src/game/shell.ts:489` saved `options.save?.run.acts ?? emptyActs()` - the acts of the file
+    that was loaded, never the live act log, so achievements driven by the acts never persisted.
+Applicable decisions and tests: D06/D12; R15 and D9 superseded (see below); G functional row
+  (cancellation, save failure, reload), G test-integrity row
+Path allowlist, actual changed paths and user changes preserved: src/main.ts, src/game/save.ts,
+  src/game/shell.ts, src/three/game-tuning.ts, tests/unit/save.spec.ts,
+  tests/unit/game-tuning.spec.ts, tests/e2e/save-regressions.spec.ts (+). No other file changed;
+  the owner's 14 manifest files untouched.
+Command, working directory, exit status, pass / fail / skip / timeout (all in threejs/):
+  - `npm run build` → 0 (tsc --noEmit clean, vite built in 3.70s)
+  - `npm test` → 1, **472 passed / 4 failed of 476**; the 4 are the same legacy failures P00
+    recorded (acrylic tray count, two slotWorld Z assumptions, approach strip) - unchanged, P01b/c
+  - `npx vitest run tests/unit/save.spec.ts tests/unit/game-tuning.spec.ts` → 0, 71 then 74 passed
+  - `npx playwright test tests/e2e/save-regressions.spec.ts --project=1280x800 --workers=1`
+    -g "malformed save" → 1 passed (7.6 s)
+    -g "denied storage" → 1 passed (5.8 s)
+    -g "another size" → 1 passed (15.9 s)
+    -g "size form" → 1 passed (18.1 s)
+  - `npx playwright test tests/e2e/shell.spec.ts --project=1280x800 --workers=1` → 0, 5/5 passed
+    (43.7 s): the boot path changed under every existing page test, so the suite that files tapes
+    and saves was rerun against it
+Evidence paths: /downloads/evidence/P00/5da1257-patch14/logs/build2.log, unit2.log (this run);
+  /tmp/shell.log, /tmp/as.log, /tmp/sf.log (session-local, counts quoted above)
+Negative case, expected failure before fix, observed result after fix:
+  - malformed file: before, boot removed SAVE_KEY and made a copy that the next boot deleted.
+    After, `inspectSave` writes nothing; the test asserts the bytes are identical on the first and
+    second boot, after Export, and after a pagehide/visibilitychange.
+  - denied storage: before, the property read threw before any recovery screen existed. After, a
+    non-writing screen with Retry only (no Export, so no empty replacement can be produced).
+  - size mismatch: before, a rejection that wiped the run. After, a screen naming both sizes with
+    "Resume at 125%", which corrects the URL and writes nothing; the test compares the whole file
+    minus `savedAt`/`playSeconds` before and after.
+  - failed write on size change: before, it navigated anyway. After, the status says the room was
+    not restarted, the URL is unchanged and the file is byte-identical.
+Independent tester / independent visual reviewer / owner decision reference: none available in
+  this environment. Tester = the suites above, run by this agent; no independent reviewer was
+  present and none is claimed. No owner decision was needed or taken.
+Check that prior passing behaviors still work: shell.spec 5/5; unit suite net +7 tests, no new
+  failures. The settings/legacy-key migration path still runs (`readLegacySettings` untouched).
+New risk, unverified claim or deviation and disposition:
+  - **R15/D9 superseded.** The old rule ("a rejected file is kept for exactly one boot, then the
+    copy is removed") is what destroyed the only copy; P01a's instruction ("retain the exact bytes
+    under the original key, suspend persistence") cannot coexist with it. The new behaviour keeps
+    the original bytes in place and, only after an export, keeps a copy under REJECTED_KEY that no
+    later boot deletes. Recorded here; `tasks.md` and the branch task log to be updated with the
+    same note by the orchestrator.
+  - `saveRejected` on the shell is now always null: a file this build cannot read never reaches the
+    writable shell. The option and its notice are left in place for the factory/probe callers and
+    for the debug event; dead-code removal is not part of P01a.
+  - The recovery screen is styled inline (no stylesheet dependency) so it works before the app's
+    CSS loads; P08 owns the final look of every surface.
+  - Playwright's software renderer means the browser runs here are correctness evidence, not
+    timing evidence. No performance claim is made from them.
+Last good checkpoint, rollback and next executable check: commit for P01a on 227a2ba; rollback =
+  `git revert` that commit (the save format is unchanged, so no data migration is involved);
+  next check = P01b's independent fixtures for the four legacy failures

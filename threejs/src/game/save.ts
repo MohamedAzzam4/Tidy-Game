@@ -1,5 +1,5 @@
 import { TAPES_TOTAL, type DefectType } from './constants';
-import { GROUP_COUNT, ROWS, SKILL_SURFACES, SLOTS_PER_ROW, STACK_LIMITS, SURFACES } from '../three/layout';
+import { GROUP_COUNT, ROWS, SKILL_SURFACES, SLOTS_PER_ROW, STACK_LIMITS, SURFACES, TAPE_SIZE } from '../three/layout';
 import { CABINET_BLOCKS } from './model';
 import { isAchievementId } from './achievements';
 import { TRAY_SLOTS } from '../three/tray';
@@ -22,7 +22,13 @@ import { TRAY_SLOTS } from '../three/tray';
  */
 
 export const SAVE_KEY = 'tidy-tapes-3d-save-v1';
-/** Where a rejected file is kept for exactly one boot (R15, D9). */
+/**
+ * Where an unreadable file is kept once the player has exported a copy and
+ * chosen a fresh room (P01a). It is never deleted by a later boot: the point of
+ * the copy is that it outlives the warning. R15/D9's "kept for exactly one
+ * boot, then removed" is superseded here — deleting it was how the only copy of
+ * his run disappeared.
+ */
 export const REJECTED_KEY = 'tidy-tapes-3d-save-v1-rejected';
 export const SAVE_VERSION = 1;
 
@@ -546,29 +552,98 @@ export const parseSave = (raw: string | null, context: SaveContext): ParseResult
 /** The bit of `Storage` this module needs, so a test can pass a fake. */
 export type SaveStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-export type LoadOutcome =
-  | { status: 'empty' }
-  | { status: 'loaded'; save: SaveFile }
-  | { status: 'rejected'; problems: string[] };
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+export type StorageProbe =
+  | { status: 'ready'; storage: SaveStorage }
+  | { status: 'blocked'; problems: string[] };
 
 /**
- * Read the save, and clean up after the previous boot's rejection.
+ * P01a — reach a storage object without trusting it.
  *
- * A rejected file is **kept**, not thrown away (R15, D9): the bytes are copied
- * to `REJECTED_KEY` and the run key is removed, so the next boot starts fresh,
- * says so once, and still has the file to look at. The copy is deleted at the
- * start of the next boot, which is what keeps the notice from becoming
- * furniture.
+ * A browser can refuse the *property read* itself (a privacy setting, a
+ * partitioned third-party frame), before any method is ever called, so a
+ * `try { localStorage.getItem(...) }` around the call is not enough: the throw
+ * happens on the way to the call. Everything that touches storage goes through
+ * here first.
  */
-export const loadFrom = (storage: SaveStorage, context: SaveContext): LoadOutcome => {
-  storage.removeItem(REJECTED_KEY);
-  const raw = storage.getItem(SAVE_KEY);
+export const probeStorage = (read: () => unknown): StorageProbe => {
+  let storage: unknown;
+  try {
+    storage = read();
+  } catch (error) {
+    return {
+      status: 'blocked',
+      problems: [`this browser refuses access to local storage (${describeError(error)})`],
+    };
+  }
+  if (!storage || typeof (storage as Storage).getItem !== 'function') {
+    return { status: 'blocked', problems: ['this page has no local storage to read'] };
+  }
+  return { status: 'ready', storage: storage as SaveStorage };
+};
+
+export type SaveRead =
+  | { status: 'blocked'; problems: string[] }
+  | { status: 'empty' }
+  | { status: 'valid'; raw: string; save: SaveFile }
+  /**
+   * A sound file, written at another tape size than this page asked for. It is
+   * not corrupt and it is not a reason to throw the run away: the page can be
+   * corrected to the size the file was saved at (P01a).
+   */
+  | { status: 'size-mismatch'; raw: string; save: SaveFile; savedPercent: number; pagePercent: number }
+  | { status: 'invalid'; raw: string; problems: string[] };
+
+/**
+ * P01a — read the save without writing anything.
+ *
+ * The old `loadFrom` copied a rejected file to `REJECTED_KEY` and removed the
+ * run key in the same breath, so a boot that could not read his run destroyed
+ * it. This one only reads. Every decision about what to do with the bytes (a
+ * recovery screen, an export, a fresh room) belongs to the caller, and no path
+ * here removes or replaces them.
+ */
+export const inspectSave = (storage: SaveStorage | null, context: SaveContext): SaveRead => {
+  if (!storage) return { status: 'blocked', problems: ['this page has no local storage to read'] };
+  let raw: string | null;
+  try {
+    raw = storage.getItem(SAVE_KEY);
+  } catch (error) {
+    return { status: 'blocked', problems: [`this browser refuses to read the save (${describeError(error)})`] };
+  }
   if (raw === null) return { status: 'empty' };
-  const parsed = parseSave(raw, context);
-  if (parsed.ok) return { status: 'loaded', save: parsed.save };
-  storage.setItem(REJECTED_KEY, raw);
-  storage.removeItem(SAVE_KEY);
-  return { status: 'rejected', problems: parsed.problems };
+
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return { status: 'invalid', raw, problems: ['the save is not valid JSON'] };
+  }
+  adoptPaidRows(value);
+
+  // Validate the file against the size it declares, when that size is one this
+  // build can draw. A size the file does not legally declare is not a second
+  // chance: it is an invalid file, and `validateSave` says so.
+  const declared = isPlainObject(value) ? value.tapeSizePercent : undefined;
+  const declaredOk = isIntegerInRange(declared, TAPE_SIZE.min, TAPE_SIZE.max);
+  const problems = validateSave(value, {
+    tapeSizePercent: declaredOk ? (declared as number) : context.tapeSizePercent,
+  });
+  if (problems.length > 0) return { status: 'invalid', raw, problems };
+
+  const save = value as SaveFile;
+  if (save.tapeSizePercent !== context.tapeSizePercent) {
+    return {
+      status: 'size-mismatch',
+      raw,
+      save,
+      savedPercent: save.tapeSizePercent,
+      pagePercent: context.tapeSizePercent,
+    };
+  }
+  return { status: 'valid', raw, save };
 };
 
 export const writeSaveTo = (storage: Pick<Storage, 'setItem'>, save: SaveFile): boolean => {

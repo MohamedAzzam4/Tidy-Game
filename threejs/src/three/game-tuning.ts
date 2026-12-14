@@ -46,6 +46,13 @@ export interface TuningHooks {
   onNewGame?(): void;
   /** "Apply size": write the whole save before the page navigates away. */
   flush?(): void;
+  /**
+   * P01a — an intentional size change. The shell writes a new run at the
+   * destination size and reads it back; the panel navigates only when this
+   * resolves true, and keeps the player on the page (with his run untouched)
+   * when it resolves false or rejects.
+   */
+  prepareSizeChange?(percent: number): Promise<boolean>;
 }
 
 export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {}) {
@@ -81,16 +88,50 @@ export function installGameTuning(container: HTMLElement, hooks: TuningHooks = {
   });
   const restart = document.createElement('p');
   restart.textContent = 'Applying a new size restarts the room.';
-  sizeForm.append(size.row, apply, newGame, restart);
+  const status = document.createElement('p');
+  status.dataset.sizeStatus = '';
+  status.setAttribute('role', 'status');
+  sizeForm.append(size.row, apply, newGame, restart, status);
+
+  const navigate = (percent: number): void => {
+    const url = new URL(location.href);
+    if (percent === TAPE_SIZE.defaultPercent) url.searchParams.delete('tapeSize');
+    else url.searchParams.set('tapeSize', String(percent));
+    location.assign(url);
+  };
+
+  let pending = false;
   sizeForm.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (apply.disabled) return;
-    const url = new URL(location.href);
-    if (size.input.valueAsNumber === TAPE_SIZE.defaultPercent) url.searchParams.delete('tapeSize');
-    else url.searchParams.set('tapeSize', size.input.value);
-    // The navigation unloads the page, so the save has to be on disk first.
-    hooks.flush?.();
-    location.assign(url);
+    // A second submit while the first is still writing is a second restart on
+    // the same bytes; ignore it rather than racing the writer.
+    if (apply.disabled || pending) return;
+    const percent = size.input.valueAsNumber;
+    if (percent === TAPE_SIZE.percent) return;
+
+    if (!hooks.prepareSizeChange) {
+      // The old path, for a caller that has not taken the hook yet.
+      hooks.flush?.();
+      navigate(percent);
+      return;
+    }
+
+    pending = true;
+    apply.disabled = true;
+    size.input.disabled = true;
+    status.textContent = 'Saving the new size…';
+    const done = (ok: boolean): void => {
+      pending = false;
+      if (ok) {
+        status.textContent = 'Saved. Opening the room at ' + percent + '%.';
+        navigate(percent);
+        return;
+      }
+      size.input.disabled = false;
+      apply.disabled = size.input.valueAsNumber === TAPE_SIZE.percent;
+      status.textContent = 'The new size could not be saved, so the room was not restarted. Your run is unchanged.';
+    };
+    hooks.prepareSizeChange(percent).then(done, () => done(false));
   });
 
   const sensitivity = range('Mouse sensitivity', 25, 250, Math.round(settings.sensitivity * 100), (value) => {

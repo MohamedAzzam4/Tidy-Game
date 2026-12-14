@@ -50,7 +50,7 @@ import {
 } from './ripple';
 import { createAchievementQueue, createSfx, type AchievementTier } from '../audio/sfx';
 import { installGameTuning, installLeftHand } from '../three/game-tuning';
-import { Rng } from './rng';
+import { Rng, randomSeed } from './rng';
 import {
   collectAchievements,
   createActLog,
@@ -64,10 +64,12 @@ import { notebookPages, openingPage, type NotebookInput, type NotebookPageId } f
 import { installNotebook } from '../three/notebook-view';
 import { TAPE_SIZE } from '../three/layout';
 import {
+  SAVE_KEY,
   SAVE_VERSION,
   defaultSettings,
   emptyActs,
   emptyRecord,
+  inspectSave,
   readLegacySettings,
   recordOnly,
   removeLegacySettings,
@@ -625,7 +627,7 @@ export function bootGame(options: ShellOptions): Shell {
         playSeconds,
         tapes,
         tray: interaction.trayState().slots.slice(0, capacity),
-        acts: options.save?.run.acts ?? emptyActs(),
+        acts: actLog.acts(),
         milestones: model.milestoneIds(),
       },
       record,
@@ -692,12 +694,78 @@ export function bootGame(options: ShellOptions): Shell {
     location.reload();
   };
 
+  /**
+   * P01a — an intentional size change is a new run at a new size, and the page
+   * may only navigate once that run is on disk and reads back valid.
+   *
+   * "New game" already knows how to clear the run and keep the record, so this
+   * reuses it rather than growing a second one: the record half (purchases,
+   * paid rows, achievements, settings) survives, the run is empty, the size is
+   * the destination's and the seed is fresh. The old bytes are read first so a
+   * failed write or a file that does not read back at the new size leaves the
+   * run exactly as it was.
+   */
+  const prepareSizeChange = async (percent: number): Promise<boolean> => {
+    const storage = options.storage;
+    if (!storage || !Number.isInteger(percent)) return false;
+    // 1. Stop every writer that could land on top of this one: the debounce,
+    //    the settle poll, and the page-hide flush that a navigation triggers.
+    saveSuspended = true;
+    if (saveTimer !== null) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
+    }
+
+    let before: string | null = null;
+    try {
+      before = storage.getItem(SAVE_KEY);
+    } catch {
+      saveSuspended = false;
+      return false;
+    }
+
+    const next: SaveFile = {
+      ...recordOnly(snapshot()),
+      tapeSizePercent: percent,
+      seed: randomSeed(),
+    };
+    const restore = (): void => {
+      try {
+        if (before === null) storage.removeItem(SAVE_KEY);
+        else storage.setItem(SAVE_KEY, before);
+      } catch {
+        // Nothing more this boot can do; the file it tried to keep is the one
+        // the next boot will report on.
+      }
+      saveSuspended = false;
+    };
+
+    if (!writeSaveTo(storage, next)) {
+      restore();
+      return false;
+    }
+    // 2. Read it back and validate it *at the destination size*, so a file this
+    //    build cannot open never becomes the one the next boot finds.
+    const check = inspectSave(storage, { tapeSizePercent: percent });
+    if (check.status !== 'valid') {
+      restore();
+      return false;
+    }
+    clearLegacy();
+    return true;
+  };
+
   const tuning = playerControls
     ? installGameTuning(options.container, {
       settings,
       onChange: () => markDirty(),
       onNewGame: newGame,
       flush: () => writeNow(),
+      prepareSizeChange,
     })
     : null;
   const sfx = createSfx(undefined, tuning?.gain);

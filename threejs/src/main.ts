@@ -8,7 +8,15 @@ import { CassettePools } from './three/cassettes';
 import { applyPreset } from './three/cameras';
 import { installDebug } from './three/debug';
 import { bootGame } from './game/shell';
-import { bootOptionsFrom, loadFrom } from './game/save';
+import {
+  REJECTED_KEY,
+  SAVE_KEY,
+  bootOptionsFrom,
+  inspectSave,
+  probeStorage,
+  type SaveFile,
+  type SaveStorage,
+} from './game/save';
 import { TAPE_SIZE } from './three/layout';
 
 /**
@@ -105,6 +113,269 @@ export function boot(): void {
   });
 }
 
+// --- P01a: the save is read before anything writes -------------------------
+//
+// The run is read once, before the shell exists, and nothing on this path may
+// write to it. The old path read the file, copied a bad one aside and deleted
+// the original in the same breath, so a boot that could not read his run
+// destroyed it; a URL whose size disagreed with the file did the same. Now the
+// only writes on this path are the two the player asks for on the recovery
+// screen: an export, and — after a successful export — a fresh room with the
+// old bytes kept under `REJECTED_KEY`.
+
+const urlForSize = (percent: number): string => {
+  const url = new URL(window.location.href);
+  if (percent === TAPE_SIZE.defaultPercent) url.searchParams.delete('tapeSize');
+  else url.searchParams.set('tapeSize', String(percent));
+  return url.toString();
+};
+
+const exportBytes = (raw: string): void => {
+  const blob = new Blob([raw], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${SAVE_KEY}.json`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+interface RecoveryAction {
+  label: string;
+  primary?: boolean;
+  disabled?: boolean;
+  note?: string;
+  run(): void;
+}
+
+interface RecoveryScreen {
+  heading: string;
+  reasons: string[];
+  bytes: string | null;
+  actions: RecoveryAction[];
+}
+
+const clearRecovery = (): void => {
+  document.querySelector('[data-save-recovery]')?.remove();
+};
+
+/**
+ * A non-writing screen: it says what is wrong and offers the ways out. Nothing
+ * here touches storage except the actions the player presses.
+ */
+const showRecovery = (screen: RecoveryScreen): void => {
+  clearRecovery();
+  const panel = document.createElement('section');
+  panel.dataset.saveRecovery = '';
+  panel.setAttribute('role', 'alertdialog');
+  panel.setAttribute('aria-labelledby', 'save-recovery-heading');
+  panel.style.cssText = [
+    'position:fixed', 'inset:0', 'z-index:9999', 'display:flex', 'flex-direction:column',
+    'gap:.75rem', 'padding:2.5rem', 'background:#f6ecd8', 'color:#2c1b15',
+    'font:16px/1.5 system-ui, sans-serif', 'overflow:auto',
+  ].join(';');
+
+  const heading = document.createElement('h1');
+  heading.id = 'save-recovery-heading';
+  heading.textContent = screen.heading;
+  heading.style.cssText = 'margin:0;font-size:1.5rem';
+  panel.append(heading);
+
+  const list = document.createElement('ul');
+  list.dataset.saveRecoveryReasons = '';
+  list.style.cssText = 'margin:0;padding-left:1.25rem;max-width:60ch';
+  for (const reason of screen.reasons) {
+    const item = document.createElement('li');
+    item.textContent = reason;
+    list.append(item);
+  }
+  panel.append(list);
+
+  const kept = document.createElement('p');
+  kept.style.cssText = 'margin:0;max-width:60ch';
+  kept.textContent = screen.bytes === null
+    ? 'There is nothing to read or export on this page yet.'
+    : 'Your file has not been changed. Export a copy before you choose anything else.';
+  panel.append(kept);
+
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;flex-wrap:wrap;gap:.75rem';
+  for (const action of screen.actions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = action.label;
+    button.dataset.recoveryAction = action.label;
+    button.disabled = action.disabled === true;
+    button.style.cssText = [
+      'font:inherit', 'padding:.5rem 1rem', 'border:1px solid #2c1b15', 'border-radius:.35rem',
+      'cursor:pointer', 'background:' + (action.primary ? '#2c1b15' : 'transparent'),
+      'color:' + (action.primary ? '#f6ecd8' : '#2c1b15'),
+    ].join(';');
+    button.addEventListener('click', action.run);
+    row.append(button);
+  }
+  panel.append(row);
+
+  const notes = screen.actions.filter((action) => action.note);
+  if (notes.length > 0) {
+    const footnote = document.createElement('p');
+    footnote.style.cssText = 'margin:0;max-width:60ch;opacity:.8';
+    footnote.textContent = notes.map((action) => `${action.label}: ${action.note}`).join(' ');
+    panel.append(footnote);
+  }
+
+  document.body.append(panel);
+};
+
+/**
+ * Read the run and either start the room or explain why it cannot start.
+ *
+ * `attempt` is re-entrant on purpose: Retry re-reads the original key without a
+ * reload, so a permission that comes back is picked up in place, and the same
+ * bytes produce the same warning on every boot.
+ */
+const bootRoom = (): void => {
+  const params = new URLSearchParams(window.location.search);
+  const playerCamera = params.get('camera') !== 'preset';
+  // Survives Retry: an export already made stays made.
+  let backedUp = false;
+
+  const start = (storage: SaveStorage, save: SaveFile | null): void => {
+    const fromSave = save ? bootOptionsFrom(save) : null;
+    const seed = fromSave?.seed ?? (playerCamera ? randomSeed() : 1);
+    const legacy = probeStorage(() => window.sessionStorage);
+    bootGame({
+      container: document.body,
+      seed,
+      playerCamera,
+      startOnFloor: fromSave?.startOnFloor ?? playerCamera,
+      trayCapacity: fromSave?.trayCapacity,
+      save,
+      // A file this build cannot read never reaches the shell any more: it is
+      // handled here, before anything writable exists.
+      saveRejected: null,
+      storage,
+      legacySession: legacy.status === 'ready' ? legacy.storage : undefined,
+    });
+  };
+
+  const attempt = (): void => {
+    clearRecovery();
+    const probe = probeStorage(() => window.localStorage);
+    if (probe.status === 'blocked') {
+      showRecovery({
+        heading: 'Your save cannot be reached',
+        reasons: probe.problems,
+        bytes: null,
+        actions: [{ label: 'Retry', primary: true, run: attempt }],
+      });
+      return;
+    }
+    const storage = probe.storage;
+    const outcome = inspectSave(storage, { tapeSizePercent: TAPE_SIZE.percent });
+
+    if (outcome.status === 'valid') {
+      start(storage, outcome.save);
+      return;
+    }
+    if (outcome.status === 'empty') {
+      start(storage, null);
+      return;
+    }
+    if (outcome.status === 'blocked') {
+      // `inspectSave` only reports blocked when the storage it was handed
+      // refuses a read; the probe said it was reachable, so say so plainly.
+      showRecovery({
+        heading: 'Your save cannot be reached',
+        reasons: outcome.problems,
+        bytes: null,
+        actions: [{ label: 'Retry', primary: true, run: attempt }],
+      });
+      return;
+    }
+
+    if (outcome.status === 'size-mismatch') {
+      const saved = outcome.savedPercent;
+      showRecovery({
+        heading: 'This room was saved at another tape size',
+        reasons: [
+          `The save was written at ${saved}% and this page asked for ${outcome.pagePercent}%.`,
+          'Nothing has been changed. Resuming opens the room at the size the file was saved at.',
+        ],
+        bytes: outcome.raw,
+        actions: [
+          {
+            label: `Resume at ${saved}%`,
+            primary: true,
+            note: 'opens the saved size; the file is not rewritten',
+            run: () => window.location.assign(urlForSize(saved)),
+          },
+          { label: 'Retry', run: attempt },
+          { label: 'Export a copy', run: () => exportBytes(outcome.raw) },
+        ],
+      });
+      return;
+    }
+
+    // Invalid. Keep the bytes, say why, and offer the fresh room only once a
+    // copy exists, so the file is never replaced without a backup.
+    const raw = outcome.raw;
+    const freshRoom = (): void => {
+      if (!backedUp) return;
+      // The copy goes somewhere the new run cannot overwrite, and only then is
+      // the run key cleared. If the copy cannot be written, nothing is cleared.
+      try {
+        storage.setItem(REJECTED_KEY, raw);
+      } catch {
+        showRecovery({
+          heading: 'The copy could not be kept',
+          reasons: ['This browser refused to store the backup, so nothing was cleared.'],
+          bytes: raw,
+          actions: [
+            { label: 'Retry', primary: true, run: attempt },
+            { label: 'Export a copy', run: () => exportBytes(raw) },
+          ],
+        });
+        return;
+      }
+      try {
+        storage.removeItem(SAVE_KEY);
+      } catch {
+        // The copy is safe and the original is still there, so the next boot
+        // explains itself again rather than starting a room on top of it.
+      }
+      window.location.reload();
+    };
+
+    showRecovery({
+      heading: 'Your saved run could not be read',
+      reasons: outcome.problems,
+      bytes: raw,
+      actions: [
+        { label: 'Retry', primary: true, run: attempt },
+        {
+          label: 'Export a copy',
+          run: () => {
+            exportBytes(raw);
+            backedUp = true;
+            attempt();
+          },
+        },
+        {
+          label: 'Start a fresh room',
+          disabled: !backedUp,
+          note: 'export a copy first; the old file is kept as a backup',
+          run: freshRoom,
+        },
+      ],
+    });
+  };
+
+  attempt();
+};
+
 const params = new URLSearchParams(window.location.search);
 if (params.has('factory')) {
   // Step 1: the five-format factory sheet, on the real game page.
@@ -117,27 +388,5 @@ if (params.has('factory')) {
 } else {
   // T2.7: the game page is the game now, not the T0.2 scaffold: the room, the
   // pools and the model boot together and a drop files into the model.
-  const playerCamera = params.get('camera') !== 'preset';
-  // T4.1b/R13: the save is read *before* boot. The board is generated from its
-  // seed, the second generator argument comes from it, and the HUD is built
-  // from a capacity derived from its unlock list — none of which can be applied
-  // after `bootGame` has run. A rejected file has already been copied aside and
-  // removed by `loadFrom`; the notice is the page's job.
-  const outcome = loadFrom(window.localStorage, { tapeSizePercent: TAPE_SIZE.percent });
-  const save = outcome.status === 'loaded' ? outcome.save : null;
-  const fromSave = save ? bootOptionsFrom(save) : null;
-  const seed = fromSave?.seed ?? (playerCamera ? randomSeed() : 1);
-  bootGame({
-    container: document.body,
-    seed,
-    playerCamera,
-    startOnFloor: fromSave?.startOnFloor ?? playerCamera,
-    trayCapacity: fromSave?.trayCapacity,
-    save,
-    saveRejected: outcome.status === 'rejected' ? outcome.problems : null,
-    storage: window.localStorage,
-    // T4.2a: the mixer sliders the pre-save build kept here are read once, on
-    // this boot, and removed once the save that carries them has been written.
-    legacySession: window.sessionStorage,
-  });
+  bootRoom();
 }

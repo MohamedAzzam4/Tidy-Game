@@ -10,7 +10,8 @@ import {
   defaultSettings,
   emptyRun,
   freshSave,
-  loadFrom,
+  inspectSave,
+  probeStorage,
   parseSave,
   readLegacySettings,
   recordOnly,
@@ -23,7 +24,7 @@ import {
   type SavedTape,
 } from '../../src/game/save';
 import { TAPES_TOTAL } from '../../src/game/constants';
-import { ROWS, SLOTS_PER_ROW } from '../../src/three/layout';
+import { ROWS, SLOTS_PER_ROW, TAPE_SIZE } from '../../src/three/layout';
 import { TRAY_SLOTS } from '../../src/three/tray';
 import { spoolsBalance, spoolsSpent } from '../../src/game/skills';
 
@@ -258,10 +259,10 @@ describe('the loader trusts the stored unlock list (D8, R2)', () => {
 
     const storage = fakeStorage();
     writeSaveTo(storage, save);
-    const outcome = loadFrom(storage, CONTEXT);
+    const outcome = inspectSave(storage, CONTEXT);
 
-    expect(outcome.status).toBe('loaded');
-    if (outcome.status !== 'loaded') return;
+    expect(outcome.status).toBe('valid');
+    if (outcome.status !== 'valid') return;
     expect(Object.keys(outcome.save.record.unlocked).sort()).toEqual(['lamp', 'reading-glass', 'shelf-chart', 'tray']);
     expect(outcome.save.run.tapes.filter((tape) => tape.state === 'shelved')).toHaveLength(3);
   });
@@ -274,37 +275,95 @@ describe('the loader trusts the stored unlock list (D8, R2)', () => {
   });
 });
 
-describe('a rejected file is kept for one boot (R15, D9)', () => {
+describe('the loader reads and never writes (P01a, supersedes R15/D9)', () => {
   it('reports empty when there is no save', () => {
-    expect(loadFrom(fakeStorage(), CONTEXT).status).toBe('empty');
+    expect(inspectSave(fakeStorage(), CONTEXT).status).toBe('empty');
   });
 
-  it('copies the bad bytes aside, removes the run key, and says why', () => {
+  it('leaves an unreadable file exactly where it is, and says why', () => {
     const storage = fakeStorage();
     storage.setItem(SAVE_KEY, '{"version":1}');
-    const outcome = loadFrom(storage, CONTEXT);
-    expect(outcome.status).toBe('rejected');
-    expect(storage.getItem(SAVE_KEY)).toBeNull();
-    expect(storage.getItem(REJECTED_KEY)).toBe('{"version":1}');
-  });
-
-  it('deletes the copy at the start of the next boot, so the notice cannot repeat', () => {
-    const storage = fakeStorage();
-    storage.setItem(SAVE_KEY, '{"version":1}');
-    loadFrom(storage, CONTEXT);
-    expect(storage.getItem(REJECTED_KEY)).not.toBeNull();
-    loadFrom(storage, CONTEXT);
+    const outcome = inspectSave(storage, CONTEXT);
+    expect(outcome.status).toBe('invalid');
+    if (outcome.status !== 'invalid') return;
+    expect(outcome.raw).toBe('{"version":1}');
+    expect(outcome.problems.length).toBeGreaterThan(0);
+    // The whole point of P01a: the bytes he saved are still the bytes on disk,
+    // and no copy was made or removed behind his back.
+    expect(storage.getItem(SAVE_KEY)).toBe('{"version":1}');
     expect(storage.getItem(REJECTED_KEY)).toBeNull();
   });
 
-  it('keeps the notice down to one boot even when the next save is good', () => {
+  it('says the same thing on the second and third boot, with the same bytes', () => {
     const storage = fakeStorage();
     storage.setItem(SAVE_KEY, '{"version":1}');
-    loadFrom(storage, CONTEXT);
+    const first = inspectSave(storage, CONTEXT);
+    const second = inspectSave(storage, CONTEXT);
+    const third = inspectSave(storage, CONTEXT);
+    expect(first.status).toBe('invalid');
+    expect(second).toEqual(first);
+    expect(third).toEqual(first);
+    expect(storage.getItem(SAVE_KEY)).toBe('{"version":1}');
+  });
+
+  it('reads a good file after a bad one without clearing the bad one itself', () => {
+    const storage = fakeStorage();
+    storage.setItem(SAVE_KEY, '{"version":1}');
+    expect(inspectSave(storage, CONTEXT).status).toBe('invalid');
     writeSaveTo(storage, makeSave());
-    const outcome = loadFrom(storage, CONTEXT);
-    expect(outcome.status).toBe('loaded');
-    expect(storage.getItem(REJECTED_KEY)).toBeNull();
+    expect(inspectSave(storage, CONTEXT).status).toBe('valid');
+  });
+
+  it('reports a file saved at another size as a size mismatch, not as corrupt', () => {
+    const storage = fakeStorage();
+    writeSaveTo(storage, makeSave());
+    const other = { tapeSizePercent: TAPE_SIZE.percent === 150 ? 125 : 150 };
+    const outcome = inspectSave(storage, other);
+    expect(outcome.status).toBe('size-mismatch');
+    if (outcome.status !== 'size-mismatch') return;
+    expect(outcome.savedPercent).toBe(TAPE_SIZE.percent);
+    expect(outcome.pagePercent).toBe(other.tapeSizePercent);
+    expect(outcome.save.tapeSizePercent).toBe(TAPE_SIZE.percent);
+    // Nothing was rewritten to fit the page.
+    expect(storage.getItem(SAVE_KEY)).not.toBeNull();
+  });
+
+  it('treats a size the build cannot draw as an invalid file, not a mismatch', () => {
+    const storage = fakeStorage();
+    const save = makeSave();
+    save.tapeSizePercent = 400;
+    storage.setItem(SAVE_KEY, JSON.stringify(save));
+    const outcome = inspectSave(storage, CONTEXT);
+    expect(outcome.status).toBe('invalid');
+  });
+
+  it('reports a storage that refuses the read instead of throwing', () => {
+    const denied: SaveStorage = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+      removeItem: () => {
+        throw new Error('denied');
+      },
+    };
+    const outcome = inspectSave(denied, CONTEXT);
+    expect(outcome.status).toBe('blocked');
+    if (outcome.status !== 'blocked') return;
+    expect(outcome.problems[0]).toContain('denied');
+  });
+
+  it('probes the storage property itself, which can throw before any call', () => {
+    expect(probeStorage(() => {
+      throw new Error('SecurityError');
+    }).status).toBe('blocked');
+    expect(probeStorage(() => null).status).toBe('blocked');
+    const ready = probeStorage(() => fakeStorage());
+    expect(ready.status).toBe('ready');
+    if (ready.status !== 'ready') return;
+    expect(ready.storage.getItem(SAVE_KEY)).toBeNull();
   });
 });
 

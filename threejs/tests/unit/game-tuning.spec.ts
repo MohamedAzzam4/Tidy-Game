@@ -136,3 +136,57 @@ describe('the muted flag survives the save (R17)', () => {
     expect(reopened.panel.settings().volumes.master).toBeCloseTo(0.6);
   });
 });
+
+describe('the size form hands the work to the shell (P01a)', () => {
+  const sizeInput = (container: HTMLElement) =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Tape size"]') as HTMLInputElement;
+  const submitButton = (container: HTMLElement) =>
+    container.querySelector<HTMLButtonElement>('button[type="submit"]') as HTMLButtonElement;
+  const status = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>('[data-size-status]') as HTMLElement;
+  const submit = (container: HTMLElement): void => {
+    container.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+  };
+
+  it('asks the shell for the destination size and locks the control while it writes', async () => {
+    let settle: (ok: boolean) => void = () => {};
+    const prepareSizeChange = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
+    const { container } = mount({ prepareSizeChange });
+    move(sizeInput(container), 125);
+    expect(submitButton(container).disabled).toBe(false);
+
+    submit(container);
+    expect(prepareSizeChange).toHaveBeenCalledTimes(1);
+    expect(prepareSizeChange).toHaveBeenCalledWith(125);
+    expect(submitButton(container).disabled).toBe(true);
+    expect(sizeInput(container).disabled).toBe(true);
+
+    // A second submit while the first is still writing is not a second restart.
+    submit(container);
+    expect(prepareSizeChange).toHaveBeenCalledTimes(1);
+
+    settle(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sizeInput(container).disabled).toBe(false);
+    expect(status(container).textContent).toContain('not restarted');
+  });
+
+  it('treats a rejected write as a failed one, and says the run is unchanged', async () => {
+    const prepareSizeChange = vi.fn(() => Promise.reject(new Error('quota')));
+    const { container } = mount({ prepareSizeChange });
+    move(sizeInput(container), 100);
+    submit(container);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(status(container).textContent).toContain('Your run is unchanged');
+    expect(submitButton(container).disabled).toBe(false);
+  });
+
+  it('does nothing when the size is the one the page already runs at', () => {
+    const prepareSizeChange = vi.fn(() => Promise.resolve(true));
+    const { container } = mount({ prepareSizeChange });
+    submit(container);
+    expect(prepareSizeChange).not.toHaveBeenCalled();
+  });
+});
