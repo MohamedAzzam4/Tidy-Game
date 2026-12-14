@@ -694,9 +694,7 @@ What is left in P02: the worldgen extraction proper - building the shop's `Board
   seed 424242); and two rebuilds producing identical maps. `npm test` → 0, **560 passed / 560** (43
   files); build 0; `tsc --noEmit` 0.
 
-Known gap, recorded rather than hidden: the end-to-end test that files a whole cabinet through
-  `shopBoard` + `createModel` + the inventory was written and then withdrawn because its own row
-  lookup was wrong (several rows share a cabinet id, so a cabinet-id prefix finds the first row of
-  the cabinet rather than the row a key belongs to). The fix is a `rowKey` prefix, as the passing
-  naming test now does. That integration test is the next executable step; the source it exercises
-  is covered by `shop-b01.spec.ts`, which files three 25-slot rows through the same three pieces.
+**That gap is closed.** The end-to-end test is back with the `rowKey` prefix its first version
+  needed: a whole cabinet of the real 424242 job is arrived, picked up, seated and filed through
+  `shopBoard` + `createModel` + the inventory, every row of it completes, the Cabinet milestone fires
+  once, the job does not, and there are no misfiles. `npm test` → 0, **561 passed / 561** (43 files).
