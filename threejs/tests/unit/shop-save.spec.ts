@@ -16,6 +16,10 @@ import {
   freezeAutosave,
   markDirty,
   markWriting,
+  planShopBoot,
+  recoveryViewFor,
+  canStartFresh,
+  suppressesWrites,
   type ShopRecord,
 } from '../../src/game/shop-save';
 
@@ -302,5 +306,67 @@ describe('the writer discipline (P03a)', () => {
     expect(flushNow(state)).toEqual({ kind: 'flush', generation: 7 });
     state = markWriting(state, 7);
     expect(flushNow(state)).toMatchObject({ kind: 'busy' });
+  });
+});
+
+describe('the boot order (P03a)', () => {
+  const built = job();
+  const sizes = new Set([100, 125, 150]);
+  const input = (patch: Partial<Parameters<typeof planShopBoot>[0]> = {}) => ({
+    stored: null as string | null,
+    requestedSize: null as number | null,
+    v1Present: false,
+    isValidSize: (size: number) => sizes.has(size),
+    jobForSize: (size: number) => (sizes.has(size) ? built : null),
+    ...patch,
+  });
+
+  it('starts fresh at a valid requested size, or at 150', () => {
+    expect(planShopBoot(input())).toMatchObject({ kind: 'fresh', sizePercent: 150, source: 'default' });
+    expect(planShopBoot(input({ requestedSize: 125 }))).toMatchObject({
+      kind: 'fresh',
+      sizePercent: 125,
+      source: 'requested',
+    });
+    // An invalid request with no record falls back rather than failing.
+    expect(planShopBoot(input({ requestedSize: 137 }))).toMatchObject({ kind: 'fresh', sizePercent: 150 });
+    expect(planShopBoot(input({ v1Present: true }))).toMatchObject({ kind: 'fresh', v1Present: true });
+  });
+
+  it('resumes at the saved size and refuses a conflicting request', () => {
+    const text = roundTrip(recordFor(built)).text;
+    expect(planShopBoot(input({ stored: text }))).toMatchObject({ kind: 'resume', sizePercent: 100 });
+    expect(planShopBoot(input({ stored: text, requestedSize: 100 }))).toMatchObject({ kind: 'resume' });
+    const conflict = planShopBoot(input({ stored: text, requestedSize: 150 }));
+    expect(conflict).toMatchObject({ kind: 'recovery', reason: 'size-conflict', offerResumeAt: 100 });
+    const invalid = planShopBoot(input({ stored: text, requestedSize: 137 }));
+    expect(invalid).toMatchObject({ kind: 'recovery', reason: 'size-invalid', offerResumeAt: 100 });
+  });
+
+  it('a broken record goes to recovery with its own reason, and writes stop', () => {
+    const text = roundTrip(recordFor(built)).text;
+    const truncated = planShopBoot(input({ stored: text.slice(0, 40) }));
+    expect(truncated).toMatchObject({ kind: 'recovery', reason: 'truncated' });
+    expect(suppressesWrites(truncated)).toBe(true);
+    expect(suppressesWrites(planShopBoot(input()))).toBe(false);
+
+    const foreign = recordFor(built);
+    foreign.jobHash = 'c'.repeat(64);
+    expect(planShopBoot(input({ stored: roundTrip(foreign).text }))).toMatchObject({
+      kind: 'recovery',
+      reason: 'job-mismatch',
+      offerResumeAt: 100,
+    });
+  });
+
+  it('a fresh job needs a working export first', () => {
+    const plan = planShopBoot(input({ stored: '{"version":3}' }));
+    expect(plan.kind).toBe('recovery');
+    if (plan.kind !== 'recovery') return;
+    const view = recoveryViewFor(plan, '{"broken":true}');
+    expect(view.exported).toBe(false);
+    expect(canStartFresh(view)).toBe(false);
+    expect(canStartFresh({ ...view, exported: true })).toBe(true);
+    expect(canStartFresh(recoveryViewFor(plan, null))).toBe(false);
   });
 });

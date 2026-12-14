@@ -611,3 +611,127 @@ export const flushNow = (state: AutosaveState): AutosaveDecision =>
       : state.writing !== null
         ? { kind: 'busy', generation: state.writing }
         : { kind: 'flush', generation: state.dirty };
+
+// --- The boot order --------------------------------------------------------
+//
+// P03a's order, as one pure decision so the page cannot do it in a different
+// order by accident: read the v3 envelope first, decide the size, then say what
+// the page should do. Nothing here writes.
+//
+// The rules it encodes, in the plan's words:
+//  - a valid saved size wins when no explicit size is present;
+//  - a conflicting or invalid explicit `tapeSize` enters recovery without
+//    writing, and the view offers Resume at the saved size;
+//  - with no record, a valid requested size or 150;
+//  - a v1 record is not migrated: the profiles are separate, v1 bytes are
+//    preserved, and the first shop visit explains it and offers the legacy
+//    route.
+
+export const DEFAULT_SHOP_SIZE = 150;
+
+export interface BootInput {
+  /** The raw v3 value, or null when the key is empty. */
+  stored: string | null;
+  /** `?tapeSize=` as it arrived, or null when absent. */
+  requestedSize: number | null;
+  /** Whether a v1 room record exists under its own key. */
+  v1Present?: boolean;
+  /** The layout's own size range, as a predicate the page supplies. */
+  isValidSize: (sizePercent: number) => boolean;
+  /** The job for a size, or null when the size cannot produce one. */
+  jobForSize: (sizePercent: number) => ShopJob | null;
+  limit?: number;
+}
+
+export type BootPlan =
+  | { kind: 'fresh'; sizePercent: number; source: 'default' | 'requested'; v1Present: boolean }
+  | { kind: 'resume'; sizePercent: number; record: ShopRecord }
+  | { kind: 'recovery'; reason: RecoveryReason | 'size-conflict' | 'size-invalid'; detail: string; offerResumeAt: number | null };
+
+const sizeOf = (record: ShopRecord): number | null =>
+  Number.isInteger(record.sizePercent) && record.sizePercent > 0 ? record.sizePercent : null;
+
+export function planShopBoot(input: BootInput): BootPlan {
+  const requested = input.requestedSize;
+  const requestedValid = requested !== null && Number.isInteger(requested) && input.isValidSize(requested);
+
+  if (input.stored === null || input.stored === '') {
+    const sizePercent = requestedValid ? requested : DEFAULT_SHOP_SIZE;
+    return {
+      kind: 'fresh',
+      sizePercent,
+      source: requestedValid ? 'requested' : 'default',
+      v1Present: input.v1Present === true,
+    };
+  }
+
+  const decoded = decodeShopRecord(input.stored, { limit: input.limit });
+  if (decoded.kind === 'recovery') {
+    return { kind: 'recovery', reason: decoded.reason, detail: decoded.detail, offerResumeAt: null };
+  }
+
+  const record = decoded.record;
+  const saved = sizeOf(record);
+  const job = saved === null ? null : input.jobForSize(saved);
+  if (saved === null || job === null || !input.isValidSize(saved)) {
+    return {
+      kind: 'recovery',
+      reason: 'size-invalid',
+      detail: `saved size ${String(record.sizePercent)}`,
+      offerResumeAt: null,
+    };
+  }
+
+  const jobCheck = decodeShopRecord(input.stored, { job, limit: input.limit });
+  if (jobCheck.kind === 'recovery') {
+    return { kind: 'recovery', reason: jobCheck.reason, detail: jobCheck.detail, offerResumeAt: saved };
+  }
+
+  if (requested !== null && !requestedValid) {
+    return {
+      kind: 'recovery',
+      reason: 'size-invalid',
+      detail: `requested size ${String(requested)}`,
+      offerResumeAt: saved,
+    };
+  }
+  if (requested !== null && requested !== saved) {
+    return {
+      kind: 'recovery',
+      reason: 'size-conflict',
+      detail: `requested ${requested}, saved ${saved}`,
+      offerResumeAt: saved,
+    };
+  }
+
+  return { kind: 'resume', sizePercent: saved, record };
+}
+
+/** Whether a boot plan forbids every automatic write (recovery does). */
+export const suppressesWrites = (plan: BootPlan): boolean => plan.kind === 'recovery';
+
+/**
+ * The recovery view's own state: what happened, and the three ways out. A fresh
+ * job is only ever offered after a working export, which the view enforces by
+ * requiring `exported` before `startFresh` is allowed.
+ */
+export interface RecoveryView {
+  reason: RecoveryReason | 'size-conflict' | 'size-invalid';
+  detail: string;
+  original: string | null;
+  exported: boolean;
+  offerResumeAt: number | null;
+}
+
+export const recoveryViewFor = (
+  plan: Extract<BootPlan, { kind: 'recovery' }>,
+  original: string | null,
+): RecoveryView => ({
+  reason: plan.reason,
+  detail: plan.detail,
+  original,
+  exported: false,
+  offerResumeAt: plan.offerResumeAt,
+});
+
+export const canStartFresh = (view: RecoveryView): boolean => view.exported && view.original !== null;

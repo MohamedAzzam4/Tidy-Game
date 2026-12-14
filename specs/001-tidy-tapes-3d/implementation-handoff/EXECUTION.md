@@ -767,9 +767,21 @@ What the tests pin: a round trip; oversize refused at encode and at decode; trun
   still gets a save a second in. Four tests, including the never-quiet case and the stale writer.
   `npm test` → 0, **580 passed / 580** (45 files).
 
-Not built yet: the recovery view with its Export original / Retry / confirmed fresh job, the boot
-  order and size preflight, the v1 explanation on first shop visit, and the route wiring - which is
-  where `src/main.ts` enters the allowlist.
+**The boot order and the recovery view (P03a, fourth increment) - DONE 2026-12-14.**
+  `planShopBoot(input)` is one pure decision so the page cannot take the steps in a different order:
+  read the v3 envelope first, then the size. A valid saved size wins when no explicit size is
+  present; a conflicting or invalid `?tapeSize=` enters recovery *without writing* and carries
+  `offerResumeAt` so the view can offer Resume at the saved size; with no record a valid request is
+  used, else 150; a broken record comes back with its own named reason. `suppressesWrites(plan)` is
+  true for every recovery, which is what keeps a broken file from being overwritten. `recoveryViewFor`
+  / `canStartFresh` hold the view's own rule: a fresh job is only offered once a working export
+  exists. Four tests: fresh at a request or at 150, resume and both size refusals, truncated and
+  foreign-job records with writes suppressed, and the export-before-fresh rule. `npm test` → 0,
+  **584 passed / 584** (45 files).
+
+Not built yet: the v1 explanation on first shop visit as page copy, the guarded storage getters and
+  profile lock in `src/main.ts`, and the route wiring behind `/?playShop=1` - which is where
+  `src/main.ts` enters the allowlist.
 Last good checkpoint, rollback and next executable check: commit for P03a-1 on cdf7af9; rollback =
   delete the two new source files and the two specs (nothing imports them); next check = the acts
   and placement facts, then the pending-delivery recheck
