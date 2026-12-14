@@ -18,7 +18,7 @@ import {
   type SaveStorage,
 } from './game/save';
 import { TAPE_SIZE } from './three/layout';
-import { CABINETS, cabinetId } from './three/cabinets';
+import { CABINETS, deriveCabinet } from './three/cabinets';
 import { createShopJob } from './game/shop-job';
 import { SHOP_SAVE_KEY, createShopRecord, encodeShopRecord, planShopBoot, type BootPlan, type ShopRecord } from './game/shop-save';
 import { SHOP_LAYOUT } from './three/shop-layout';
@@ -412,15 +412,19 @@ const bootRoom = (): void => {
  * (see `tests/e2e/fixtures/shop-mini.ts`), so a fixture run cannot touch a real
  * profile.
  */
-const readShopFixture = (): { cabinetIds: string[]; seed: number; sizePercent: number } | null => {
+const readShopFixture = (): {
+  specs: import('./three/cabinets').CabinetSpec[];
+  seed: number;
+  sizePercent: number;
+} | null => {
   if (!import.meta.env.DEV) return null;
   if (params.get('fixture') !== 'shop-mini') return null;
   const host = window.location.hostname;
   if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') return null;
   const injected = (window as unknown as {
-    __SHOP_FIXTURE__?: { cabinetIds: string[]; seed: number; sizePercent: number };
+    __SHOP_FIXTURE__?: { specs: import('./three/cabinets').CabinetSpec[]; seed: number; sizePercent: number };
   }).__SHOP_FIXTURE__;
-  if (!injected || !Array.isArray(injected.cabinetIds) || injected.cabinetIds.length === 0) return null;
+  if (!injected || !Array.isArray(injected.specs) || injected.specs.length === 0) return null;
   if (!Number.isFinite(injected.seed) || !Number.isFinite(injected.sizePercent)) return null;
   return injected;
 };
@@ -445,10 +449,8 @@ const bootPlayShop = (): void => {
     // written, so a fixture run cannot grant or lose a live player progress.
     // The page derives the cabinets and creates the job with the same functions
     // the real route uses, so the fixture is a legal shop rather than a stub.
-    const job = createShopJob(
-      CABINETS.filter((cabinet) => fixture.cabinetIds.includes(cabinetId(cabinet))),
-      fixture.seed,
-    );
+    const cabinets = fixture.specs.map((spec) => deriveCabinet(spec));
+    const job = createShopJob(cabinets, fixture.seed);
     let record: ShopRecord = createShopRecord({
       sizePercent: fixture.sizePercent,
       seed: job.seed,
@@ -483,6 +485,7 @@ const bootPlayShop = (): void => {
       play: true,
       note: `shop profile · fixture · ${job.rows.length} rows in ${job.cabinets.length} cabinets`,
       job,
+      cabinets,
       record,
       onRecordChange: schedule,
     });

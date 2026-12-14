@@ -16,13 +16,35 @@
  */
 
 /**
- * The two cabinets, in campaign order, taken from the catalogue by id rather
- * than derived here. The room builds its cabinets from the catalogue, so a
- * fixture cabinet that existed only in this file would have geometry the job
- * could not place a tape into. `standard-2` and `standard` are both standard
- * tapes, so the fixture is two cabinets, four rows and twenty tapes.
+ * The two cabinets, in campaign order, derived by the page from these specs.
+ *
+ * A standard cabinet at this size is two rows of five slots, so two of them are
+ * four rows and twenty tapes: small enough that a whole run, including both
+ * unlocks and completion, fits in one browser test. The box is the room's own
+ * footprint, so the fixture stands where a real cabinet stands.
  */
-export const SHOP_MINI_CABINET_IDS: readonly string[] = ['standard-2', 'standard'];
+export const SHOP_MINI_SPECS = [
+  {
+    id: 'standard-2',
+    format: 'standard' as const,
+    box: { min: { x: -2.83, y: 0, z: -3.1 }, max: { x: -2.47, y: 1.04, z: -2.7 } },
+    facing: '+z' as const,
+    cupboard: 0.8,
+    kind: 'cubby' as const,
+    compartments: 2,
+    shelfHeight: 0.2,
+  },
+  {
+    id: 'standard',
+    format: 'standard' as const,
+    box: { min: { x: -2.47, y: 0, z: -3.1 }, max: { x: -2.11, y: 1.04, z: -2.7 } },
+    facing: '+z' as const,
+    cupboard: 0.8,
+    kind: 'cubby' as const,
+    compartments: 2,
+    shelfHeight: 0.2,
+  },
+];
 
 export const SHOP_MINI_SEED = 424242;
 export const SHOP_MINI_SIZE = 150;
@@ -38,13 +60,13 @@ export const SHOP_MINI_SAVE_KEY = 'tidy-tapes-3d-shop-fixture-v3';
 
 /** What the init script hands the page: a description, and nothing that grants progress. */
 export interface ShopMiniFixture {
-  cabinetIds: readonly string[];
+  specs: typeof SHOP_MINI_SPECS;
   seed: number;
   sizePercent: number;
 }
 
 export const shopMiniFixture = (): ShopMiniFixture => ({
-  cabinetIds: SHOP_MINI_CABINET_IDS,
+  specs: SHOP_MINI_SPECS,
   seed: SHOP_MINI_SEED,
   sizePercent: SHOP_MINI_SIZE,
 });

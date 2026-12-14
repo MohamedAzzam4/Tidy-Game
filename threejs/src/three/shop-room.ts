@@ -490,7 +490,16 @@ function buildProps(
 
 /** The shop, in the shape `game/shell.ts` already knows how to consume. */
 export function buildShopScene(
-  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean } = {},
+  options: RoomOptions & {
+    atlas?: THREE.Texture;
+    bare?: boolean;
+    /**
+     * P03c: the cabinets to build. The default is the catalogue's own, which is
+     * what every existing route gets; the shop-mini fixture passes its own two
+     * so a whole run fits in one browser test without touching the room.
+     */
+    cabinets?: readonly Cabinet[];
+  } = {},
 ): ShopBuild {
   const bare = options.bare === true;
   const group = new THREE.Group();
@@ -529,7 +538,7 @@ export function buildShopScene(
 
   const cabinetGroup = new THREE.Group();
   cabinetGroup.name = 'shop-cabinets';
-  for (const cabinet of CABINETS) {
+  for (const cabinet of options.cabinets ?? CABINETS) {
     cabinetGroup.add(buildCabinet(cabinet, carcassMaterial, shelfMaterial, counterMaterial));
   }
   group.add(cabinetGroup);
@@ -548,7 +557,7 @@ export function buildShopScene(
     ),
   );
 
-  const colliders: Collider[] = [...shopWalls(), ...cabinetColliders(), ...props.colliders];
+  const colliders: Collider[] = [...shopWalls(), ...cabinetColliders(options.cabinets ?? CABINETS), ...props.colliders];
 
   return {
     group,

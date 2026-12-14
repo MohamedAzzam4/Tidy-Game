@@ -1185,3 +1185,26 @@ tsc --noEmit -> 0; npm run build -> 0; e2e shop-mini 1 passed, 1 skipped.
   it; (2) pass the fixture's own two cabinets and layout through `bootShop`; (3) un-`fixme` the
   fixture test and check 2 cabinets / 4 rows / 20 tapes / 10 pending; (4) the journey evidence at
   both resolutions and the earned-balance purchase journey.
+
+**The cabinet list, threaded (P03c, ninth increment) - DONE 2026-12-14.** `buildShopScene` and
+  `createShopScene` take an optional `cabinets` list, `cabinetColliders` takes one too, and `bootShop`
+  passes it to `planFromJob` and to the room. Every shipping route leaves it out and gets `CABINETS`,
+  which is the catalogue's own, so nothing about the real room changed.
+
+  The shop-mini fixture is now the plan's shop: two derived standard cabinets (`standard-2` at
+  x -2.83..-2.47 and `standard` at -2.47..-2.11, both 0.80 cupboard, 0.20 shelf height, 2
+  compartments, facing +z), four rows of five slots, twenty tapes, two label groups, seed 424242 at
+  150%, under `tidy-tapes-3d-shop-fixture-v3`.
+
+  Evidence: `tests/e2e/shop-mini.spec.ts` 2/2 at 1280x800, the `fixme` removed - two cabinets,
+  `progress.total` 20, `ledger.ceiling` 4, `openCount` 1, `pending` 10, `delivery.issued` `[10, 0]`,
+  the notebook reading "4 rows to go", the fixture key written and the real key untouched. The gate
+  test still shows the parameter alone booting the real 200-row job.
+
+  Unchanged, proved: `shop.spec` 1/1, `shop-play.spec` 2/2 (3,240 tapes, the bench refusing from
+  across the room and mending at it), `shop-notebook.spec` 1/1, all at 1280x800. Unit 612/612 (47
+  files), `tsc --noEmit` 0, build 0.
+
+  Next: the journey evidence at 1280x800 and 1920x1080 on this fixture (misfile, correction, repair,
+  first unlock, reload, second cabinet, completion, counts before and after a final reload) and the
+  separate earned-balance purchase journey, each shot labelled real input versus framing.

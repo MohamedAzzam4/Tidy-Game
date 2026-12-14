@@ -13,7 +13,7 @@ import { SHOP_LAYOUT } from './three/shop-layout';
  */
 
 import * as THREE from 'three';
-import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetId, slotWorld } from './three/cabinets';
+import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetId, slotWorld, type Cabinet } from './three/cabinets';
 import { checkOneToOne, planCabinetSlots, tapesFromSlots, type BoardPlan, type PlannedRow, type PlannedSlot } from './three/board';
 import type { ShopJob } from './game/shop-job';
 import { CassettePools } from './three/cassettes';
@@ -205,11 +205,11 @@ export interface ShopHandle {
  * from `ShopJob` and not from the cabinets' own geometry. The shape is
  * `BoardPlan` so the stocking loop below is one loop for both routes.
  */
-export const planFromJob = (job: ShopJob): BoardPlan => {
+export const planFromJob = (job: ShopJob, cabinets: readonly Cabinet[] = CABINETS): BoardPlan => {
   const rows: BoardPlan['rows'] = [];
   const slots: BoardPlan['slots'] = [];
   job.rows.forEach((row, index) => {
-    const cabinetIndex = CABINETS.findIndex((cabinet) => cabinetId(cabinet) === row.cabinetId);
+    const cabinetIndex = cabinets.findIndex((cabinet) => cabinetId(cabinet) === row.cabinetId);
     rows.push({
       index,
       format: row.format as PlannedRow['format'],
@@ -252,6 +252,12 @@ export interface BootShopOptions {
   /** The job the shop is stocking. Absent in the preview, which shows the catalogue. */
   job?: ShopJob;
   /**
+   * P03c: the cabinets this room has. Absent in every shipping route, which get
+   * the catalogue's own; the shop-mini fixture passes its two so a whole run
+   * fits in one test without the room's other four cabinets existing.
+   */
+  cabinets?: readonly Cabinet[];
+  /**
    * P03c: the live record. Absent in the preview, which has no save; present in
    * the play route, where the notebook, the unlocks and the purchases all read
    * and write this one object.
@@ -281,6 +287,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   // P03b: the room, the rig, the ink pass and the loop come from `shop-scene`,
   // so the preview and the game cannot drift into two renderers or two loops.
   const sceneKit = createShopScene({
+    cabinets: options.cabinets,
     container,
     capture,
     keepRig,
@@ -293,14 +300,15 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   // Step 2, phase 2: the board, seated on the cabinets. One tape per slot of
   // every active cabinet, at the position `slotWorld` derives, and one placard
   // per group above its bay.
+  const cabinetList = options.cabinets ?? CABINETS;
   const formatsParam = params?.get('formats');
   const requested = formatsParam?.split(',');
-  const stocked = CABINETS.filter(c => formatsParam === 'all' ||
+  const stocked = cabinetList.filter(c => formatsParam === 'all' ||
     (requested ? requested.includes(c.format) : Boolean(c.id) || DEFAULT_SHOP_FORMATS.includes(c.format)));
   // The game stocks the job, and the job's rows carry an index into the whole
   // catalogue, so the whole catalogue is what the loop must index.
-  const activeCabinets = options.job ? CABINETS : stocked.length ? stocked : CABINETS;
-  const plan = options.job ? planFromJob(options.job) : planCabinetSlots(activeCabinets);
+  const activeCabinets = options.job ? cabinetList : stocked.length ? stocked : cabinetList;
+  const plan = options.job ? planFromJob(options.job, cabinetList) : planCabinetSlots(activeCabinets);
   const active = plan.active;
   const shop = sceneKit.room;
   const pools = new CassettePools({
@@ -805,7 +813,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       proxyTrianglesPerTape: proxy ? meshTriangles(proxy) : 0,
     }),
     cabinets: () =>
-      CABINETS.map((cabinet) => ({
+      cabinetList.map((cabinet) => ({
         id: cabinetId(cabinet),
         format: cabinet.format,
         facing: cabinet.facing,
@@ -819,7 +827,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         active: activeCabinets.includes(cabinet),
       })),
     firstSlots: () =>
-      CABINETS.map((cabinet) => {
+      cabinetList.map((cabinet) => {
         const point = slotWorld(cabinet, 0, 0);
         return {
           format: cabinet.format,

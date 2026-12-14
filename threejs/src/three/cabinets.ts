@@ -215,8 +215,8 @@ export function rowChannels(cabinet: Cabinet): THREE.Box3[] {
 }
 
 /** The carcass footprints, as walk colliders. The cupboard is part of the box. */
-export function cabinetColliders(): Collider[] {
-  return CABINETS.map((cabinet) => ({
+export function cabinetColliders(cabinets: readonly Cabinet[] = CABINETS): Collider[] {
+  return cabinets.map((cabinet) => ({
     name: `cabinet-${cabinetId(cabinet)}`,
     min: { x: cabinet.box.min.x, z: cabinet.box.min.z },
     max: { x: cabinet.box.max.x, z: cabinet.box.max.z },

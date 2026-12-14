@@ -4,6 +4,7 @@ import type { CassettePools } from './cassettes';
 import { buildShopScene } from './shop-room';
 import { createShopRig, SHOP_LIGHTING } from './shop-lighting';
 import { PLAYER_FOV } from './layout';
+import type { Cabinet } from './cabinets';
 
 /**
  * P03b — the shop's scene, in one place.
@@ -32,6 +33,8 @@ export interface ShopSceneOptions {
   /** Overrides from the address, already parsed by the caller. */
   exposure?: number;
   sunIntensity?: number;
+  /** P03c: the cabinets to build. Defaults to the catalogue's own. */
+  cabinets?: readonly Cabinet[];
 }
 
 export interface ShopScene {
@@ -126,7 +129,7 @@ export function createShopScene(options: ShopSceneOptions): ShopScene {
     scene.fog = null;
   }
 
-  const room = buildShopScene({ bare });
+  const room = buildShopScene({ bare, cabinets: options.cabinets });
   scene.add(room.group);
 
   let ready = false;

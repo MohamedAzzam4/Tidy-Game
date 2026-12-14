@@ -14,13 +14,7 @@ const ready = () => {
   return shop !== undefined && shop.ready();
 };
 
-// FIXME(P03c): the plan's shop-mini is two cabinets, four rows and twenty tapes,
-// and the catalogue's `standard` cabinets are far bigger (864 slots in the two
-// ids alone). A fixture that small needs its own derived cabinets, which means
-// the room and `planFromJob` have to take a cabinet list instead of reading the
-// `CABINETS` constant. That is the next increment; the gate below is proved
-// today, and this test is kept so the gap cannot be forgotten.
-test.fixme('the fixture boots as a legal two-cabinet shop, on its own storage key', async ({ page }, info) => {
+test('the fixture boots as a legal two-cabinet shop, on its own storage key', async ({ page }, info) => {
   test.skip(info.project.name !== '1280x800', 'one fixture check');
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
