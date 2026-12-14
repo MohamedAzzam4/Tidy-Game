@@ -1,0 +1,2014 @@
+diff --git a/threejs/editor.html b/threejs/editor.html
+index 7c73bb5..d789308 100644
+--- a/threejs/editor.html
++++ b/threejs/editor.html
+@@ -1,3 +1,7 @@
+ <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tidy Tapes shop editor</title><style>
+ *{box-sizing:border-box}body{margin:0;background:#f4efec;color:#251f21;font:14px system-ui}header{padding:14px 20px;background:white;display:flex;flex-wrap:wrap;align-items:center;gap:8px}h1{font-size:20px;margin:0 16px 0 0}main{display:grid;grid-template-columns:minmax(0,1fr) 310px;height:calc(100vh - 65px)}aside{padding:14px;background:white;overflow:auto}button,select,input{font:inherit;padding:5px}button{cursor:pointer}svg{width:100%;height:100%;touch-action:none;background:#e9e2db}svg text{pointer-events:none;user-select:none}svg [data-item]{cursor:grab}fieldset{margin:8px 0;border:1px solid #dcd7d2}label.field{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0}label.field input{width:90px}#status{min-height:1.3em;color:#324c46}.error{color:#a72b39}.warning{color:#81581c}#file{display:none}@media(max-width:700px){main{grid-template-columns:1fr;height:auto}svg{height:65vh}}
+-</style></head><body><header><h1>Shop layout editor</h1><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button><button id="import">Import</button><input id="file" type="file" accept="application/json,.json"><button id="export">Export JSON</button><button id="copy">Copy JSON</button><select id="stock" aria-label="Preview cabinets"><option value="">Default three</option><option value="all">All five</option></select><button id="preview">Save and Open 3D Preview</button></header><main><svg id="map" aria-label="Top-down layout in metres"></svg><aside><div id="status" role="status"></div><p>Drag to move. Shift: free placement. R: turn cabinet or prop. Drag empty space to pan; scroll to zoom.</p><fieldset id="layers"><legend>Layers</legend></fieldset><fieldset id="inspector"><legend>Inspector</legend></fieldset><fieldset><legend>Validation</legend><div id="issues"></div></fieldset><p>Dashed, faded props marked <b>planned</b> do not render in 3D.</p></aside></main><script type="module" src="/src/editor.ts"></script></body></html>
++.transform-outline,.transform-stem{fill:none;stroke:#10695d;stroke-width:1.75;vector-effect:non-scaling-stroke;pointer-events:none}
++.transform-grip{fill:#fffaf3;stroke:#10695d;stroke-width:2;vector-effect:non-scaling-stroke;cursor:crosshair}
++.transform-grip[data-handle="rotate"]{fill:#10695d;stroke:#fffaf3;cursor:grab}
++.transform-grip:hover{fill:#b5eddb;stroke:#17443c}
++</style></head><body><header><h1>Shop layout editor</h1><button id="undo">Undo</button><button id="redo">Redo</button><button id="reset">Reset</button><button id="import">Import</button><input id="file" type="file" accept="application/json,.json"><button id="export">Export JSON</button><button id="copy">Copy JSON</button><select id="stock" aria-label="Preview cabinets"><option value="">Default stock + added cabinets</option><option value="all">All cabinets</option></select><button id="preview">Save and Open 3D Preview</button></header><main><svg id="map" aria-label="Top-down layout in metres"></svg><aside><div id="status" role="status"></div><p>Select and drag to move. Drag the white handles to resize or the solid handle to rotate. Hold Shift for free placement and prop rotation. R turns the selection by 90°. Drag empty space to pan, or scroll to zoom.</p><fieldset id="layers"><legend>Layers</legend></fieldset><fieldset><legend>Cabinets</legend><label for="cabinet-format">Tape format</label> <select id="cabinet-format"></select> <button id="add-cabinet">Add cabinet</button><p id="cabinet-capacity"></p></fieldset><fieldset id="inspector"><legend>Inspector</legend></fieldset><fieldset><legend>Validation</legend><div id="issues"></div></fieldset><p>Dashed, faded props marked <b>planned</b> do not render in 3D.</p></aside></main><script type="module" src="/src/editor.ts"></script></body></html>
+diff --git a/threejs/src/editor.ts b/threejs/src/editor.ts
+index 0abe0bd..99c0b5b 100644
+--- a/threejs/src/editor.ts
++++ b/threejs/src/editor.ts
+@@ -1,6 +1,8 @@
+ import { SHOP_LAYOUT, type ShopLayout, type ShopProp, type Vec3 } from './three/shop-layout';
+-import { deriveCabinet, type Facing } from './three/cabinets';
+-import { approach, cabinetRect, inspectLayout, PROP_KINDS, propFootprint, propRect, resizeRoom } from './three/shop-layout-rules';
++import { CABINET_PANEL, CABINET_SHELF, CABINET_TOP, MIN_CABINET_BASE_HEIGHT, cabinetId, deriveCabinet,
++  maximumCompartments, minimumCabinetFootprint, minimumShelfSectionHeight, type CabinetSpec, type Facing } from './three/cabinets';
++import { FORMATS, type FormatId } from './three/formats';
++import { approach, cabinetRect, inspectLayout, PROP_KINDS, propFootprint, propRect, resizeCabinetShelfSection, resizeRoom } from './three/shop-layout-rules';
+ 
+ const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+ const svg = document.querySelector('svg')!;
+@@ -11,7 +13,13 @@ let saved = clone(SHOP_LAYOUT), layout = clone(saved);
+ const undo: ShopLayout[] = [], redo: ShopLayout[] = [];
+ const layers = new Set(['cabinets','props','scatter','cameras','validation']);
+ let selection = 'room', zoom = 1, panX = 0, panZ = 0;
+-let drag: { start: DOMPoint; worldInverse: DOMMatrix; previous: ShopLayout; target: string; panX: number; panZ: number; pointer: number } | undefined;
++const grips = { nw: [-1, -1], ne: [1, -1], sw: [-1, 1], se: [1, 1], start: [-1, 0], end: [1, 0] } as const;
++type ResizeGrip = keyof typeof grips;
++type Handle = ResizeGrip | 'rotate' | 'room-corner' | 'fov';
++type Footprint = ReturnType<typeof propRect>;
++type Frame = { box: Footprint; angle: number; wall?: boolean };
++let drag: { start: DOMPoint; worldInverse: DOMMatrix; previous: ShopLayout; target: string; handle?: Handle;
++  panX: number; panZ: number; pointer: number; threshold: number; moved: boolean } | undefined;
+ const directions: Facing[] = ['+x','+z','-x','-z'];
+ 
+ const add = (tag: string, attrs: Record<string,string|number>, text?: string) => {
+@@ -28,14 +36,152 @@ const snap = (n:number, free:boolean) => Number((free?n:Math.round(n*10)/10).toF
+ const differs = (a:ShopLayout,b:ShopLayout) => JSON.stringify(a)!==JSON.stringify(b);
+ function checkpoint(previous:ShopLayout){if(differs(previous,layout)){undo.push(previous);redo.length=0;} refresh();}
+ function edit(change:()=>void){const previous=clone(layout);change();checkpoint(previous);}
+-function turn(){const c=layout.cabinets.find(c=>`cab:${c.format}`===selection);const p=layout.props.find(p=>`prop:${p.id}`===selection);if(c)edit(()=>{c.facing=directions[(directions.indexOf(c.facing)+1)%4];});else if(p&&!p.wall)edit(()=>{p.rotation=(p.rotation+90)%360;});}
++const cabinet = (id: string) => layout.cabinets.find(c => cabinetId(c) === id);
++const prop = (id: string) => layout.props.find(p => p.id === id);
++const scatter = (id: string) => layout.scatterSurfaces.find(s => s.id === id);
++const angleBetween = (z: number, x: number) => Math.atan2(z, x) * 180 / Math.PI;
++const wrapAngle = (angle: number) => ((angle + 180) % 360 + 360) % 360 - 180;
++const rotatePoint = (x: number, z: number, angle: number) => {
++  const radians = angle * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
++  return { x: x * c - z * s, z: x * s + z * c };
++};
++const scatterBox = (s: ShopLayout['scatterSurfaces'][number]): Footprint =>
++  ({ x: s.position[0], z: s.position[2], w: s.size[0], d: s.size[1] });
++function frameFor(target: string): Frame | undefined {
++  const [kind, id] = target.split(':');
++  if (kind === 'cab') {
++    const c = cabinet(id);
++    if (c) return { box: cabinetRect(c), angle: 0 };
++  } else if (kind === 'prop') {
++    const p = prop(id);
++    if (p) return { box: propRect(p), angle: p.wall ? (p.wall.endsWith('x') ? 90 : 0) : -p.rotation, wall: Boolean(p.wall) };
++  } else if (kind === 'scatter') {
++    const s = scatter(id);
++    if (s) return { box: scatterBox(s), angle: 0 };
++  } else if (kind === 'door') {
++    return { box: { x: layout.room.door.centre, z: layout.room.depth / 2, w: layout.room.door.width, d: .15 }, angle: 0, wall: true };
++  } else if (kind === 'window') {
++    const w = layout.room.windows[Number(id)];
++    if (w) return { box: { x: layout.room.width / 2, z: w.centre, w: w.width, d: .13 }, angle: 90, wall: true };
++  }
++}
++function setCabinetBox(c: CabinetSpec, box: Footprint) {
++  c.box.min.x = box.x - box.w / 2;
++  c.box.max.x = box.x + box.w / 2;
++  c.box.min.z = box.z - box.d / 2;
++  c.box.max.z = box.z + box.d / 2;
++}
++function cabinetMinimums(c: CabinetSpec) {
++  const { width, depth } = minimumCabinetFootprint(c);
++  return c.facing.endsWith('x') ? { w: depth, d: width } : { w: width, d: depth };
++}
++const cabinetCapacity = (c: CabinetSpec): number => {
++  try { const derived = deriveCabinet(c); return derived.rows * derived.slotsPerRow; }
++  catch { return 0; }
++};
++function changeProp(p: ShopProp, change: () => void) {
++  const before = propFootprint(p), top = p.position[1] + p.size[1];
++  change();
++  const after = propFootprint(p);
++  for (const zone of layout.scatterSurfaces.filter(s => s.support === p.id)) {
++    const xScale = after.w / before.w, zScale = after.d / before.d;
++    zone.position[0] = after.x + (zone.position[0] - before.x) * xScale;
++    zone.position[1] += p.position[1] + p.size[1] - top;
++    zone.position[2] = after.z + (zone.position[2] - before.z) * zScale;
++    zone.size[0] *= xScale;
++    zone.size[1] *= zScale;
++  }
++}
++function setFrame(target: string, box: Footprint) {
++  const [kind, id] = target.split(':');
++  if (kind === 'cab') setCabinetBox(cabinet(id)!, box);
++  else if (kind === 'prop') {
++    const p = prop(id)!;
++    changeProp(p, () => { p.position[0] = box.x; p.position[2] = box.z; p.size[0] = box.w; p.size[2] = box.d; });
++  } else if (kind === 'scatter') {
++    const s = scatter(id)!;
++    s.position[0] = box.x; s.position[2] = box.z;
++    s.size = [box.w, box.d];
++  } else if (kind === 'door') {
++    layout.room.door.centre = box.x; layout.room.door.width = box.w;
++  } else if (kind === 'window') {
++    const w = layout.room.windows[Number(id)];
++    w.centre = box.z; w.width = box.w;
++  }
++}
++function rotateSelection(target: string, angle: number, free = false) {
++  const [kind, id] = target.split(':');
++  const turns = Math.round(angle / 90);
++  if (kind === 'cab' && turns) {
++    const c = cabinet(id)!;
++    c.facing = directions[(directions.indexOf(c.facing) + turns + 4) % 4];
++    if (turns % 2) {
++      const box = cabinetRect(c);
++      setCabinetBox(c, { ...box, w: box.d, d: box.w });
++    }
++  } else if (kind === 'scatter' && turns % 2) {
++    const s = scatter(id)!;
++    s.size = [s.size[1], s.size[0]];
++  } else if (kind === 'prop') {
++    const p = prop(id)!;
++    if (!p.wall) changeProp(p, () => { p.rotation = wrapAngle(p.rotation - (free ? angle : Math.round(angle / 15) * 15)); });
++  }
++}
++function turn() { const selected = frameFor(selection); if (selected && !selected.wall) edit(() => rotateSelection(selection, 90)); }
++function drawHandles() {
++  const unit = 1 / (svg.getScreenCTM()?.a || 1);
++  const handle = (name: Handle, x: number, z: number, title: string) => {
++    const grip = add('circle', { cx: x, cy: z, r: 7 * unit, class: 'transform-grip', 'data-handle': name, 'aria-label': title });
++    const tip = document.createElementNS(svg.namespaceURI, 'title');
++    tip.textContent = title;
++    grip.append(tip);
++  };
++  const [kind,id] = selection.split(':');
++  if (kind === 'room') {
++    handle('room-corner', layout.room.width / 2, layout.room.depth / 2, 'Resize room width and depth');
++    return;
++  }
++  if (kind === 'view' && layers.has('cameras')) {
++    const v = views().find(([name]) => name === id)?.[1];
++    if (v) {
++      const dx = v.lookAt[0] - v.position[0], dz = v.lookAt[2] - v.position[2];
++      const reach = Math.min(2.1, Math.hypot(dx, dz));
++      if (reach > 0) {
++        const edge = rotatePoint(reach, 0, angleBetween(dz, dx) + v.fov / 2);
++        handle('fov', v.position[0] + edge.x, v.position[2] + edge.z, 'Adjust camera field of view');
++      }
++    }
++    return;
++  }
++  if ((kind === 'cab' && !layers.has('cabinets')) || (kind === 'prop' && !layers.has('props')) ||
++      (kind === 'scatter' && !layers.has('scatter'))) return;
++  const frame = frameFor(selection);
++  if (!frame) return;
++  const { box, angle, wall } = frame;
++  const locate = (x: number, z: number) => {
++    const offset = rotatePoint(x, z, angle);
++    return { x: box.x + offset.x, z: box.z + offset.z };
++  };
++  rect(box, { class: 'transform-outline', transform: `rotate(${angle} ${box.x} ${box.z})` });
++  const names: ResizeGrip[] = wall ? ['start', 'end'] : ['nw', 'ne', 'sw', 'se'];
++  for (const name of names) {
++    const [xSide, zSide] = grips[name];
++    const at = locate(xSide * box.w / 2, zSide * box.d / 2);
++    handle(name, at.x, at.z, wall ? 'Resize along wall' : 'Resize footprint');
++  }
++  if (!wall) {
++    const edge = locate(0, -box.d / 2), at = locate(0, -box.d / 2 - 25 * unit);
++    add('line', { class: 'transform-stem', x1: edge.x, y1: edge.z, x2: at.x, y2: at.z });
++    handle('rotate', at.x, at.z, 'Rotate selection');
++  }
++}
+ function refresh(panel=true){
+   const {width:w,depth:d}=layout.room;
+   const span=Math.max(w,d)+2;
+   const vw=span/zoom;
+   const vh=vw*Math.max(.5,svg.clientHeight/Math.max(1,svg.clientWidth));
+   const actualH=Math.max(vh,(d+1.7)/zoom), actualW=actualH/Math.max(.5,svg.clientHeight/Math.max(1,svg.clientWidth));
+-  svg.setAttribute('viewBox',`${panX-actualW/2} ${panZ-actualH/2} ${actualW} ${actualH}`);
++  if (!drag?.target.startsWith('room')) svg.setAttribute('viewBox',`${panX-actualW/2} ${panZ-actualH/2} ${actualW} ${actualH}`);
+   svg.replaceChildren();
+   const {issues}=inspectLayout(layout);
+   const bad=(id:string)=>layers.has('validation')&&issues.some(i=>!i.warning&&i.ids.includes(id));
+@@ -49,16 +195,25 @@ function refresh(panel=true){
+   label(w/2+.52,0,'+X windows'); label(0,d/2+.43,'+Z door'); label(0,-d/2-.47,'−Z back wall');
+   if(layers.has('scatter'))for(const s of layout.scatterSurfaces){const id=`scatter:${s.id}`;rect({x:s.position[0],z:s.position[2],w:s.size[0],d:s.size[1]},{fill:'#8abbb538',stroke:bad(id)?'#bd3345':'#478f83','stroke-width':.026,'stroke-dasharray':'.10 .07','data-item':id});label(s.position[0],s.position[2],s.id,'#386e65',.14);}
+   if(layers.has('cabinets'))for(const c of layout.cabinets){
+-    const r=cabinetRect(c), id=`cab:${c.format}`;
+-    if(layers.has('validation'))rect(approach(c),{fill:bad(`approach:${c.format}`)?'#eb8c92':'#b1d9ac','pointer-events':'none'});
+-    rect(r,{fill:bad(c.format)?'#eb8c92':'#bb8658',stroke:selection===id?'#173f3a':'#794e37','stroke-width':selection===id?.065:.028,'data-item':id});
++    const r=cabinetRect(c), key=cabinetId(c), id=`cab:${key}`;
++    if(layers.has('validation'))rect(approach(c),{fill:bad(`approach:${key}`)?'#eb8c92':'#b1d9ac','pointer-events':'none'});
++    rect(r,{fill:bad(key)?'#eb8c92':'#bb8658',stroke:selection===id?'#173f3a':'#794e37','stroke-width':selection===id?.065:.028,'data-item':id});
++    const alongX=c.facing.endsWith('x');
++    let derived;
++    try { derived=deriveCabinet(c); } catch { /* Invalid drafts keep their footprint. */ }
++    if(derived)for(let i=1;i<derived.columns;i++){
++      const offset=derived.columnPitch*i+CABINET_PANEL/2;
++      const x=r.x-r.w/2,z=r.z-r.d/2;
++      const line=alongX?{x1:x,x2:x+r.w,y1:z+offset,y2:z+offset}:{x1:x+offset,x2:x+offset,y1:z,y2:z+r.d};
++      add('line',{...line,stroke:'#794e37','stroke-width':.025,'pointer-events':'none'});
++    }
+     const a=approach(c), span=.15;
+     const edge = c.facing.endsWith('x') ? {x1:a.x+(c.facing==='+x'?-span:span),x2:a.x+(c.facing==='+x'?-span:span),y1:r.z-r.d/2,y2:r.z+r.d/2}
+       : {x1:r.x-r.w/2,x2:r.x+r.w/2,y1:a.z+(c.facing==='+z'?-span:span),y2:a.z+(c.facing==='+z'?-span:span)};
+     add('line',{...edge,stroke:'#357b67','stroke-width':.065,'pointer-events':'none'});
+     add('line',{x1:r.x,x2:a.x,y1:r.z,y2:a.z,stroke:'#544337','stroke-width':.024,'pointer-events':'none'});
+     label(a.x,a.z+.050,{'-x':'←','+x':'→','-z':'↑','+z':'↓'}[c.facing],'#251f21',.30);
+-    label(r.x,r.z+.052,c.format.replace('_',' '));
++    label(r.x,r.z+.052,key.replace('_',' '));
+   }
+   if(layers.has('props'))for(const p of layout.props){
+     const r=propRect(p), id=`prop:${p.id}`;
+@@ -69,10 +224,10 @@ function refresh(panel=true){
+   }
+   if(drag&&layers.has('validation')){
+     const [kind,id]=drag.target.split(':');
+-    const self=kind==='cab'?layout.cabinets.find(c=>c.format===id):kind==='prop'?layout.props.find(p=>p.id===id):undefined;
++    const self=kind==='cab'?cabinet(id):kind==='prop'?prop(id):undefined;
+     if(self){
+       const rect='box' in self?cabinetRect(self):propFootprint(self);
+-      const others=[...layout.cabinets.filter(c=>c.format!==id).map(c=>({id:c.format,rect:cabinetRect(c)})),
++      const others=[...layout.cabinets.filter(c=>cabinetId(c)!==id).map(c=>({id:cabinetId(c),rect:cabinetRect(c)})),
+         ...layout.props.filter(p=>!p.wall&&p.id!==id).map(p=>({id:p.id,rect:propFootprint(p)}))];
+       const gaps=others.map(o=>({id:o.id,gap:Math.hypot(Math.max(0,Math.abs(rect.x-o.rect.x)-(rect.w+o.rect.w)/2),Math.max(0,Math.abs(rect.z-o.rect.z)-(rect.d+o.rect.d)/2))}));
+       const near=gaps.sort((a,b)=>a.gap-b.gap)[0];
+@@ -89,6 +244,8 @@ function refresh(panel=true){
+     add('circle',{cx:a,cy:b,r:.075,fill:'#dcecff',stroke:'#426b90','stroke-width':.025,'data-item':`${id}:lookAt`});
+     label(x,z-.14,name,'#345675',.13);
+   }
++  drawHandles();
++  el('cabinet-capacity').textContent=`${layout.cabinets.reduce((total,c)=>total+cabinetCapacity(c),0)} tape slots across all cabinets`;
+   el('issues').replaceChildren(...(issues.length?issues.map(i=>{const row=document.createElement('div');row.textContent=i.text;row.className=i.warning?'warning':'error';return row;}):[document.createTextNode('No layout warnings.')]));
+   if(panel) inspector();
+   el<HTMLButtonElement>('undo').disabled=undo.length===0;
+@@ -107,15 +264,43 @@ function inspector(){
+   }else if(kind==='door'){
+     for(const key of ['centre','width','height'] as const)field(key,layout.room.door[key],v=>{if(key==='centre'||v>0)layout.room.door[key]=v;});
+   }else if(kind==='cab'){
+-    const c=layout.cabinets.find(c=>c.format===id);if(c){
+-      for(const axis of ['x','y','z'] as const)field(`Size ${axis} (m)`,c.box.max[axis]-c.box.min[axis],v=>{if(v>0)c.box.max[axis]=c.box.min[axis]+v;});
+-      field('Cupboard (m)',c.cupboard,v=>{if(v>=0)c.cupboard=v;});button(`Facing ${c.facing} · rotate`,turn);
+-      const p=document.createElement('p');try{const d=deriveCabinet(c);p.textContent=`${d.columns} columns × ${d.shelves} shelves · ${d.shelfPitch.toFixed(4)} m pitch · 32 rows fit`;}catch{p.textContent='32 rows do not fit.';p.className='error';} box.append(p);
++    const c=cabinet(id);if(c){
++      const alongX=c.facing.endsWith('x'), widthAxis=alongX?'z':'x', depthAxis=alongX?'x':'z';
++      const min=minimumCabinetFootprint(c);
++      field('Width along shelves (m)',c.box.max[widthAxis]-c.box.min[widthAxis],v=>{
++        c.box.max[widthAxis]=c.box.min[widthAxis]+Math.max(v,min.width);
++      });
++      field('Cabinet depth (m)',c.box.max[depthAxis]-c.box.min[depthAxis],v=>{
++        c.box.max[depthAxis]=c.box.min[depthAxis]+Math.max(v,min.depth);
++      });
++      field('Shelf section height (m)',Number((c.box.max.y-c.cupboard).toFixed(4)),v=>resizeCabinetShelfSection(c,v,layout.room.height));
++      const clearMin=minimumShelfSectionHeight({...c,shelfHeight:undefined})-CABINET_TOP;
++      let derived;
++      try { derived=deriveCabinet(c); } catch { /* Allow editing an invalid draft. */ }
++      field('Clear height per shelf (m)',Number((c.shelfHeight??((derived?.shelfPitch??clearMin+CABINET_SHELF)-CABINET_SHELF)).toFixed(4)),v=>{
++        const available=c.box.max.y-c.cupboard-CABINET_TOP;
++        c.shelfHeight=Math.max(clearMin,Math.min(v,available));
++      });
++      field('Compartments across',derived?.columns??c.compartments??1,v=>{
++        c.compartments=Math.max(1,Math.min(Math.round(v),maximumCompartments(c)));
++      });
++      const base=document.createElement('p');base.textContent=`Closed base · ${c.cupboard} m from the floor`;box.append(base);
++      const limits=document.createElement('p');
++      limits.textContent=`Minimum width ${min.width.toFixed(3)} m · minimum depth ${min.depth.toFixed(3)} m · minimum clear shelf height ${clearMin.toFixed(3)} m`;
++      box.append(limits);
++      button(`Facing ${c.facing} · rotate`,turn);
++      const p=document.createElement('p');
++      p.textContent=derived?`${derived.rows*derived.slotsPerRow} tape slots · ${derived.columns} compartments × ${derived.shelves} shelf levels · ${derived.slotsPerRow} tapes per compartment`:'No tape fits these dimensions.';
++      if(!derived)p.className='error';
++      box.append(p);
++      if(layout.cabinets.length>1)button('Delete cabinet',()=>edit(()=>{
++        layout.cabinets=layout.cabinets.filter(item=>item!==c);selection='room';
++      }));
+     }
+   }else if(kind==='prop'){
+     const p=layout.props.find(p=>p.id===id);if(p){
+-      p.size.forEach((v,i)=>field(`Size ${'XYZ'[i]} (m)`,v,n=>{if(n>0)p.size[i]=n;}));
+-      if(!p.wall)field('Rotation (degrees)',p.rotation,n=>{p.rotation=n;});
++      p.size.forEach((v,i)=>field(`Size ${'XYZ'[i]} (m)`,v,n=>{if(n>0)changeProp(p,()=>{p.size[i]=n;});}));
++      if(!p.wall)field('Rotation (degrees)',p.rotation,n=>changeProp(p,()=>{p.rotation=n;}));
+       if(p.wall)field('Mount height (m)',p.position[1],n=>{p.position[1]=n;});
+       if(p.planned){const badge=document.createElement('p');badge.textContent='Planned · excluded from 3D preview';box.append(badge);}
+       button('Duplicate prop',()=>appendProp(p));
+@@ -133,37 +318,74 @@ function inspector(){
+   button('Add prop',()=>{const kind=choices.value;const wall=['poster','clock','pegboard'].includes(kind)?'-x':undefined;appendProp({id:kind,kind,position:wall?[-layout.room.width/2+.015,1.8,0]:[0,0,0],size:sizes[kind],rotation:wall?90:0,wall,planned:['clock','pegboard','tray','cart'].includes(kind)},false);});
+ }
+ function appendProp(seed:ShopProp,offset=true){edit(()=>{const p=structuredClone(seed);let suffix=1;while(layout.props.some(item=>item.id===p.id))p.id=`${seed.id}-${suffix++}`;if(offset){const axis=p.wall?.endsWith('x')?2:0;p.position[axis]+=.4;}layout.props.push(p);selection=`prop:${p.id}`;});}
+-const point=(e:PointerEvent)=>new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM()!.inverse());
+ svg.addEventListener('pointerdown',e=>{
+-  if(e.button!==0&&e.button!==1)return;
+-  const target=e.button===1?'':(e.target as Element).closest('[data-item]')?.getAttribute('data-item')??'';
+-  drag={start:point(e),worldInverse:svg.getScreenCTM()!.inverse(),previous:clone(layout),target,panX,panZ,pointer:e.pointerId};
++  if(drag||(e.button!==0&&e.button!==1))return;
++  const hit = e.target as Element;
++  const handle = e.button === 0 ? hit.closest('[data-handle]')?.getAttribute('data-handle') as Handle | undefined : undefined;
++  const target = handle ? selection : e.button === 1 ? '' : hit.closest('[data-item]')?.getAttribute('data-item') ?? '';
++  const worldInverse = svg.getScreenCTM()!.inverse();
++  const start = new DOMPoint(e.clientX,e.clientY).matrixTransform(worldInverse);
++  drag={start,worldInverse,previous:clone(layout),target,handle,panX,panZ,pointer:e.pointerId,threshold:3*Math.abs(worldInverse.a),moved:false};
+   if(target)selection=target.startsWith('room:')?'room':target.startsWith('view:')?target.split(':').slice(0,2).join(':'):target;
+   else selection='room';
+   svg.setPointerCapture(e.pointerId);refresh();
+ });
+ svg.addEventListener('pointermove',e=>{
+   if(!drag||e.pointerId!==drag.pointer)return;
+-  const m=new DOMPoint(e.clientX,e.clientY).matrixTransform(drag.worldInverse), dx=m.x-drag.start.x,dz=m.y-drag.start.y, [kind,id,handle]=drag.target.split(':');
++  const m=new DOMPoint(e.clientX,e.clientY).matrixTransform(drag.worldInverse), dx=m.x-drag.start.x,dz=m.y-drag.start.y, [kind,id,viewPoint]=drag.target.split(':');
++  if(!drag.moved && Math.hypot(dx,dz)<drag.threshold)return;
++  drag.moved=true;
+   if(!kind){panX=drag.panX-dx;panZ=drag.panZ-dz;refresh(false);return;}
+   layout=clone(drag.previous);
++  const handle=drag.handle;
+   const move=(value:Vec3,axis?:0|2)=>{if(axis!==2)value[0]=snap(value[0]+dx,e.shiftKey);if(axis!==0)value[2]=snap(value[2]+dz,e.shiftKey);};
+-  if(kind==='room')resizeRoom(layout,id==='width'?snap(layout.room.width+2*dx,e.shiftKey):layout.room.width,id==='depth'?snap(layout.room.depth+2*dz,e.shiftKey):layout.room.depth,layout.room.height);
++  if(handle==='rotate'){
++    const {box}=frameFor(drag.target)!;
++    const from=angleBetween(drag.start.y-box.z,drag.start.x-box.x);
++    const to=angleBetween(m.y-box.z,m.x-box.x);
++    rotateSelection(drag.target,wrapAngle(to-from),e.shiftKey);
++  }else if(handle==='fov'){
++    const v=views().find(([name])=>name===id)?.[1];
++    if(v){
++      const axis=angleBetween(v.lookAt[2]-v.position[2],v.lookAt[0]-v.position[0]);
++      const edge=angleBetween(m.y-v.position[2],m.x-v.position[0]);
++      const fov=2*Math.abs(wrapAngle(edge-axis));
++      v.fov=Math.max(2,Math.min(178,e.shiftKey?fov:Math.round(fov)));
++    }
++  }else if(kind==='room'||handle==='room-corner'){
++    const width=id==='width'||handle==='room-corner'?snap(layout.room.width+2*dx,e.shiftKey):layout.room.width;
++    const depth=id==='depth'||handle==='room-corner'?snap(layout.room.depth+2*dz,e.shiftKey):layout.room.depth;
++    resizeRoom(layout,Math.min(100,width),Math.min(100,depth),layout.room.height);
++  }else if(handle){
++    const {box,angle}=frameFor(drag.target)!;
++    const [xSide,zSide]=grips[handle];
++    const delta=rotatePoint(dx,dz,-angle);
++    const min=kind==='cab'?cabinetMinimums(cabinet(id)!):{w:.05,d:.05};
++    const w=xSide?Math.max(min.w,snap(box.w+xSide*delta.x,e.shiftKey)):box.w;
++    const d=zSide?Math.max(min.d,snap(box.d+zSide*delta.z,e.shiftKey)):box.d;
++    const offset=rotatePoint(xSide*(w-box.w)/2,zSide*(d-box.d)/2,angle);
++    setFrame(drag.target,{x:box.x+offset.x,z:box.z+offset.z,w,d});
++  }
+   else if(kind==='window')layout.room.windows[Number(id)].centre=snap(layout.room.windows[Number(id)].centre+dz,e.shiftKey);
+   else if(kind==='door')layout.room.door.centre=snap(layout.room.door.centre+dx,e.shiftKey);
+   else if(kind==='cab'){
+-    const c=layout.cabinets.find(c=>c.format===id)!;
++    const c=cabinet(id)!;
+     const x=snap(c.box.min.x+dx,e.shiftKey)-c.box.min.x,z=snap(c.box.min.z+dz,e.shiftKey)-c.box.min.z;
+     c.box.min.x+=x;c.box.max.x+=x;c.box.min.z+=z;c.box.max.z+=z;
+   }else if(kind==='prop'){
+-    const p=layout.props.find(p=>p.id===id)!;const old=[...p.position];move(p.position,p.wall?(p.wall.endsWith('x')?2:0):undefined);
+-    for(const s of layout.scatterSurfaces.filter(s=>s.support===p.id)){s.position[0]+=p.position[0]-old[0];s.position[2]+=p.position[2]-old[2];}
++    const p=prop(id)!;
++    changeProp(p,()=>move(p.position,p.wall?(p.wall.endsWith('x')?2:0):undefined));
+   }else if(kind==='scatter')move(layout.scatterSurfaces.find(s=>s.id===id)!.position);
+-  else if(kind==='view'){const v=views().find(([name])=>name===id)?.[1];if(v)move(v[handle as 'position'|'lookAt']);}
++  else if(kind==='view'){const v=views().find(([name])=>name===id)?.[1];if(v&&(viewPoint==='position'||viewPoint==='lookAt'))move(v[viewPoint]);}
+   refresh(false);
+ });
+-svg.addEventListener('pointerup',()=>{if(drag){const previous=drag.previous;drag=undefined;checkpoint(previous);}});
+-svg.addEventListener('pointercancel',()=>{if(drag){layout=drag.previous;drag=undefined;refresh();}});
++svg.addEventListener('pointerup',e=>{if(drag?.pointer===e.pointerId){const previous=drag.previous;drag=undefined;checkpoint(previous);}});
++const cancelDrag=(e:PointerEvent)=>{
++  if(drag?.pointer!==e.pointerId)return;
++  layout=drag.previous;panX=drag.panX;panZ=drag.panZ;drag=undefined;refresh();
++};
++svg.addEventListener('pointercancel',cancelDrag);
++svg.addEventListener('lostpointercapture',cancelDrag);
+ svg.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.45,Math.min(8,zoom*(e.deltaY<0?1.12:.89)));refresh(false);},{passive:false});
+ window.addEventListener('resize',()=>refresh(false));
+ window.addEventListener('keydown',e=>{
+@@ -178,6 +400,39 @@ for(const name of layers){const label=document.createElement('label'), c=documen
+ el('undo').onclick=()=>{const p=undo.pop();if(p){redo.push(layout);layout=p;refresh();}};
+ el('redo').onclick=()=>{const p=redo.pop();if(p){undo.push(layout);layout=p;refresh();}};
+ el('reset').onclick=()=>edit(()=>{layout=clone(saved);selection='room';});
++const cabinetKinds: Record<FormatId, CabinetSpec['kind']> = {
++  standard: 'cubby', double_wide: 'bay', transparent: 'tray', slipcase: 'bin', micro: 'pigeonhole',
++};
++const cabinetFormat=el<HTMLSelectElement>('cabinet-format');
++for(const format of FORMATS){
++  const option=document.createElement('option');
++  option.value=format.id;option.textContent=format.title;
++  cabinetFormat.append(option);
++}
++el('add-cabinet').onclick=()=>{
++  const format=cabinetFormat.value as FormatId;
++  let suffix=2;
++  while(cabinet(`${format}-${suffix}`))suffix+=1;
++  const c: CabinetSpec={
++    id:`${format}-${suffix}`,format,facing:'+z',cupboard:MIN_CABINET_BASE_HEIGHT,compartments:2,
++    kind:layout.cabinets.find(item=>item.format===format)?.kind??cabinetKinds[format],
++    box:{min:{x:0,y:0,z:0},max:{x:0,y:Math.min(1.55,layout.room.height),z:0}},
++  };
++  const min=minimumCabinetFootprint(c);
++  const w=Math.max(.82,min.width),d=Math.max(.28,min.depth);
++  const existing=new Set(inspectLayout(layout).issues.filter(i=>!i.warning).map(i=>i.text));
++  for(let z=layout.room.depth/2-d/2-.45;z>=-layout.room.depth/2+d/2;z-=.4){
++    for(let x=-layout.room.width/2+w/2+.1;x<=layout.room.width/2-w/2;x+=.4){
++      setCabinetBox(c,{x,z,w,d});
++      const {issues}=inspectLayout({...layout,cabinets:[...layout.cabinets,c]});
++      if(issues.some(i=>!i.warning&&!existing.has(i.text)))continue;
++      edit(()=>{layout.cabinets.push(c);selection=`cab:${cabinetId(c)}`;});
++      status('');
++      return;
++    }
++  }
++  status('No clear space for that cabinet. Make room and try again.');
++};
+ const json=()=>JSON.stringify(layout,null,2)+'\n';
+ el('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json()],{type:'application/json'}));a.download='shop-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+ el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());status('JSON copied.');}catch{status('Clipboard unavailable. Use Export JSON.');}};
+diff --git a/threejs/src/shop-view.ts b/threejs/src/shop-view.ts
+index 52db392..6c7392b 100644
+--- a/threejs/src/shop-view.ts
++++ b/threejs/src/shop-view.ts
+@@ -13,11 +13,11 @@ import { SHOP_LAYOUT } from './three/shop-layout';
+  */
+ 
+ import * as THREE from 'three';
+-import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetOf, slotWorld, type Cabinet } from './three/cabinets';
+-import { checkOneToOne, planSlots, tapesFromSlots } from './three/board';
++import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetId, slotWorld } from './three/cabinets';
++import { checkOneToOne, planCabinetSlots, tapesFromSlots } from './three/board';
+ import { CassettePools } from './three/cassettes';
+-import { FORMAT_IDS, formatOf } from './three/formats';
+-import { shellColor } from './three/materials';
++import { formatOf } from './three/formats';
++import { buildAtlas, labelCellOffset, labelMaterial, shellColor } from './three/materials';
+ import { buildShopScene, SHOP_SPAWN } from './three/shop-room';
+ import { createShopRig, SHOP_LIGHTING } from './three/shop-lighting';
+ import { InkPass } from './three/ink';
+@@ -25,16 +25,6 @@ import { createWalker } from './three/player';
+ import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
+ import { PLAYER_FOV } from './three/layout';
+ 
+-// Pull the tape bottoms onto the boards and expose the depth seams. These
+-// display transforms do not change logical slot coordinates or tape ids.
+-function shopTapePosition(cabinet: Cabinet, row: number, slot: number): THREE.Vector3 {
+-  const at = slotWorld(cabinet, row, slot);
+-  const format = formatOf(cabinet.format);
+-  at.y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * Math.floor(row / cabinet.columns)
+-    + (row >= cabinet.columns ? 0.009 : 0) + format.widthM / 2;
+-  return at;
+-}
+-
+ function meshTriangles(mesh: THREE.Mesh): number {
+   return (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3;
+ }
+@@ -86,6 +76,7 @@ export interface ShopHandle {
+   triangles(): number;
+   lod(): { near: number; far: number; detailedTrianglesPerTape: number; proxyTrianglesPerTape: number };
+   cabinets(): {
++    id: string;
+     format: string;
+     facing: string;
+     cupboard: number;
+@@ -173,12 +164,13 @@ export function bootShop(container: HTMLElement): ShopHandle {
+   // every active cabinet, at the position `slotWorld` derives, and one placard
+   // per group above its bay.
+   const formatsParam = params?.get('formats');
+-  const active = formatsParam === 'all' ? [...FORMAT_IDS] : formatsParam
+-    ? FORMAT_IDS.filter((format) => formatsParam.split(',').includes(format))
+-    : [...DEFAULT_SHOP_FORMATS];
+-  if (active.length === 0) active.push(...DEFAULT_SHOP_FORMATS);
+-  const plan = planSlots(active);
+-  const shop = buildShopScene({ bare, activeFormats: active });
++  const requested = formatsParam?.split(',');
++  const stocked = CABINETS.filter(c => formatsParam === 'all' ||
++    (requested ? requested.includes(c.format) : Boolean(c.id) || DEFAULT_SHOP_FORMATS.includes(c.format)));
++  const activeCabinets = stocked.length ? stocked : CABINETS;
++  const plan = planCabinetSlots(activeCabinets);
++  const active = plan.active;
++  const shop = buildShopScene({ bare });
+   const pools = new CassettePools({
+     capacity: plan.slots.length,
+     decals: true,
+@@ -188,7 +180,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
+   scene.add(pools.group);
+   const matrix = new THREE.Matrix4();
+   let seated = 0;
+-  const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number; id: number }[] = [];
++  const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number }[] = [];
++  const transparentPoolIds = plan.slots.filter(slot => slot.format === 'transparent').map(slot => slot.index);
+   const facingYaw: Record<string, number> = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
+   // Diagnostics: `tapes=N` keeps only the bottom N shelves populated, and
+   // `placard=magenta` paints the placards so they cannot be mistaken for a tape
+@@ -197,18 +190,20 @@ export function bootShop(container: HTMLElement): ShopHandle {
+   const magenta =
+     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('placard') === 'magenta';
+   for (const slot of plan.slots) {
+-    const cabinet = cabinetOf(slot.format);
+-    if (Number.isFinite(tapesParam) && tapesParam > 0 && slot.group >= tapesParam * cabinet.columns) continue;
+-    const at = shopTapePosition(cabinet, slot.group, slot.slot);
+-    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
+-    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 0.85));
++    const home = plan.rows[slot.row].cabinet!;
++    const cabinet = activeCabinets[home.index];
++    if (Number.isFinite(tapesParam) && tapesParam > 0 && home.row >= tapesParam * cabinet.columns) continue;
++    const at = slotWorld(cabinet, home.row, slot.slot);
++    // Tape depth is local X; placards face local Z.
++    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing] - Math.PI / 2, 0));
++    matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
+     const id = slot.index;
+     pools.writeMatrix(id, matrix);
+     // Without these two the decal's atlas cell is whatever the attribute was
+     // born with, which draws stripes on the face instead of a label.
+     pools.writeColor(id, shellColor(slot.group));
+     pools.writeLabelIndex(id, slot.group);
+-    if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group, id });
++    if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group });
+     seated += 1;
+   }
+ 
+@@ -272,7 +267,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
+     lodAt = now;
+     const { near, far } = partitionShopLod(transparentTapes, camera.position);
+     near.forEach((tape, i) => {
+-      const id = transparentTapes[i].id; // dense render slot, not a persistent tape id
++      const id = transparentPoolIds[i]; // dense render slot, not a persistent tape id
+       pools.writeMatrix(id, tape.matrix);
+       pools.writeColor(id, shellColor(tape.group));
+       pools.writeLabelIndex(id, tape.group);
+@@ -288,33 +283,34 @@ export function bootShop(container: HTMLElement): ShopHandle {
+   };
+ 
+   // Placards: one per group per cabinet, above its bay, as one instanced mesh.
+-  const placardCount = active.length * 32;
++  const placardCount = plan.rows.length;
+   const placards = new THREE.InstancedMesh(
+-    new THREE.BoxGeometry(0.07, 0.022, 0.01),
+-    new THREE.MeshToonMaterial({ color: magenta ? '#FF00AA' : '#2C1B15' }),
++    new THREE.PlaneGeometry(0.048, 0.024),
++    magenta ? new THREE.MeshToonMaterial({ color: '#FF00AA' }) : labelMaterial(buildAtlas(true), true),
+     placardCount,
+   );
+   placards.name = 'shop-placards';
++  const offsets = new Float32Array(placardCount * 2);
+   let placard = 0;
+-  for (const format of active) {
+-    const cabinet = cabinetOf(format);
+-    for (let row = 0; row < cabinet.rows; row += 1) {
+-      if (Number.isFinite(tapesParam) && tapesParam > 0 && row >= tapesParam * cabinet.columns) continue;
+-      const bay = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
+-      const format3 = formatOf(format);
+-      const lift = format3.widthM / 2 + 0.03;
+-      const at =
+-        cabinet.facing.endsWith('x')
+-          ? new THREE.Vector3((cabinet.facing==='+x'?cabinet.box.max.x-.03:cabinet.box.min.x+.03), bay.y + lift, bay.z)
+-          : new THREE.Vector3(bay.x, bay.y + lift, (cabinet.facing==='+z'?cabinet.box.max.z-.03:cabinet.box.min.z+.03));
+-      const quaternion = new THREE.Quaternion().setFromEuler(
+-        new THREE.Euler(0, facingYaw[cabinet.facing], 0),
+-      );
+-      matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
+-      placards.setMatrixAt(placard, matrix);
+-      placard += 1;
+-    }
++  for (const row of plan.rows) {
++    const home = row.cabinet!;
++    const cabinet = activeCabinets[home.index];
++    if (Number.isFinite(tapesParam) && tapesParam > 0 && home.row >= tapesParam * cabinet.columns) continue;
++    const at = slotWorld(cabinet, home.row, (cabinet.slotsPerRow - 1) / 2);
++    at.y += formatOf(row.format).widthM / 2 + 0.015;
++    if (cabinet.facing === '+x') at.x = cabinet.box.max.x - 0.03;
++    if (cabinet.facing === '-x') at.x = cabinet.box.min.x + 0.03;
++    if (cabinet.facing === '+z') at.z = cabinet.box.max.z - 0.03;
++    if (cabinet.facing === '-z') at.z = cabinet.box.min.z + 0.03;
++    const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing], 0));
++    const scale = Math.min(1, (cabinet.bayWidth - 0.004) / 0.048);
++    matrix.compose(at, quaternion, new THREE.Vector3(scale, 1, 1));
++    placards.setMatrixAt(placard, matrix);
++    offsets.set(labelCellOffset(row.group), placard * 2);
++    placard += 1;
+   }
++  placards.geometry.setAttribute('aUvOffset', new THREE.InstancedBufferAttribute(offsets, 2));
++  placards.count = placard;
+   placards.instanceMatrix.needsUpdate = true;
+   scene.add(placards);
+   scene.add(shop.group);
+@@ -347,7 +343,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
+     const note = document.createElement('div');
+     note.style.cssText = 'position:fixed;bottom:12px;left:12px;z-index:10;background:#fff4db;color:#32251b;padding:8px 12px;pointer-events:none';
+     const planned = SHOP_LAYOUT.props.filter(item=>item.planned).map(item=>item.id);
+-    note.textContent = `Shop layout preview · ${active.length} active cabinets${planned.length ? ` · Planned, not rendered: ${planned.join(', ')}` : ''}\nClick to look · WASD walks · 1-${Object.keys(SHOP_LAYOUT.stations).length} stations · 0 walks again`;
++    note.textContent = `Shop layout preview · ${activeCabinets.length} active cabinets · ${plan.slots.length} tape slots${planned.length ? ` · Planned, not rendered: ${planned.join(', ')}` : ''}\nClick to look · WASD walks · 1-${Object.keys(SHOP_LAYOUT.stations).length} stations · 0 walks again`;
+     note.style.whiteSpace = 'pre';
+     document.body.append(note);
+ 
+@@ -465,8 +461,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
+     drawCalls: () => lastStats.calls,
+     stats: () => ({ ...lastStats }),
+     board: () => {
+-      const first = cabinetOf(active[0]);
+-      const at = shopTapePosition(first, 0, 0);
++      const first = activeCabinets[0];
++      const at = slotWorld(first, 0, 0);
+       const format3 = formatOf(active[0]);
+       return {
+         tapes: seated,
+@@ -476,8 +472,8 @@ export function bootShop(container: HTMLElement): ShopHandle {
+         sample: {
+           tapeY: at.y,
+           tapeTop: at.y + format3.widthM / 2,
+-          placardY: at.y + format3.widthM / 2 + 0.03,
+-          placardBottom: at.y + format3.widthM / 2 + 0.03 - 0.011,
++          placardY: at.y + format3.widthM / 2 + 0.015,
++          placardBottom: at.y + format3.widthM / 2 + 0.003,
+           meshMinY: meshBox.min.y,
+           meshMaxY: meshBox.max.y,
+         },
+@@ -492,6 +488,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
+     }),
+     cabinets: () =>
+       CABINETS.map((cabinet) => ({
++        id: cabinetId(cabinet),
+         format: cabinet.format,
+         facing: cabinet.facing,
+         cupboard: cabinet.cupboard,
+@@ -501,7 +498,7 @@ export function bootShop(container: HTMLElement): ShopHandle {
+         shelfPitch: Number(cabinet.shelfPitch.toFixed(4)),
+         rows: cabinet.rows,
+         slots: cabinet.rows * cabinet.slotsPerRow,
+-        active: active.includes(cabinet.format),
++        active: activeCabinets.includes(cabinet),
+       })),
+     firstSlots: () =>
+       CABINETS.map((cabinet) => {
+diff --git a/threejs/src/three/board.ts b/threejs/src/three/board.ts
+index af9f4e0..05ddde7 100644
+--- a/threejs/src/three/board.ts
++++ b/threejs/src/three/board.ts
+@@ -28,6 +28,7 @@ import {
+ } from './formats';
+ import { SLOTS_PER_ROW } from './layout';
+ import { Rng } from '../game/rng';
++import type { Cabinet } from './cabinets';
+ 
+ export interface PlannedRow {
+   index: number;
+@@ -37,6 +38,7 @@ export interface PlannedRow {
+   symbolId: number;
+   /** First slot index of this row in `BoardPlan.slots`. */
+   slotStart: number;
++  cabinet?: { index: number; row: number };
+ }
+ 
+ export interface PlannedSlot {
+@@ -93,6 +95,26 @@ export function planSlots(active: readonly FormatId[] = DEFAULT_ACTIVE_FORMATS):
+   return { active: [...active], rows, slots, perFormat };
+ }
+ 
++/** Build the shop board from the actual bays, including repeated formats. */
++export function planCabinetSlots(cabinets: readonly Cabinet[]): BoardPlan {
++  const rows: PlannedRow[] = [], slots: PlannedSlot[] = [];
++  const perFormat: Record<string, number> = {};
++  cabinets.forEach((cabinet, index) => {
++    const { format, slotsPerRow } = cabinet;
++    for (let bay = 0; bay < cabinet.rows; bay += 1) {
++      const group = bay % GROUPS_PER_FORMAT;
++      const row = rows.length;
++      rows.push({ index: row, format, group, colorId: Math.floor(group / SYMBOL_COUNT), symbolId: group % SYMBOL_COUNT,
++        slotStart: slots.length, cabinet: { index, row: bay } });
++      for (let slot = 0; slot < slotsPerRow; slot += 1) {
++        slots.push({ index: slots.length, row, slot, format, group });
++      }
++    }
++    perFormat[format] = (perFormat[format] ?? 0) + cabinet.rows * slotsPerRow;
++  });
++  return { active: [...new Set(cabinets.map(c => c.format))], rows, slots, perFormat };
++}
++
+ export interface PlannedTape {
+   id: number;
+   format: FormatId;
+@@ -119,7 +141,7 @@ export function tapeIdOf(format: FormatId, row: number, slot: number): number {
+ 
+ export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
+   return plan.slots.map((slot) => ({
+-    id: tapeIdOf(slot.format, slot.row, slot.slot),
++    id: plannedTapeId(plan, slot),
+     format: slot.format,
+     group: slot.group,
+     colorId: Math.floor(slot.group / SYMBOL_COUNT),
+@@ -129,6 +151,9 @@ export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
+   }));
+ }
+ 
++const plannedTapeId = (plan: BoardPlan, slot: PlannedSlot): number =>
++  plan.rows[slot.row].cabinet ? slot.index : tapeIdOf(slot.format, slot.row, slot.slot);
++
+ /**
+  * Which tapes start loose, seeded. Loose tapes keep their home slot in the
+  * plan; the model fills it when the player files them. Returns ids in a stable
+@@ -137,7 +162,7 @@ export function tapesFromSlots(plan: BoardPlan): PlannedTape[] {
+ export function chooseLoose(plan: BoardPlan, seed: number, rate: number): number[] {
+   const count = Math.min(plan.slots.length, Math.max(0, Math.round(plan.slots.length * rate)));
+   const rng = new Rng(seed).fork('loose');
+-  const ids = plan.slots.map((slot) => tapeIdOf(slot.format, slot.row, slot.slot));
++  const ids = plan.slots.map((slot) => plannedTapeId(plan, slot));
+   for (let i = ids.length - 1; i > 0; i -= 1) {
+     const j = Math.floor(rng.next() * (i + 1));
+     [ids[i], ids[j]] = [ids[j], ids[i]];
+diff --git a/threejs/src/three/cabinets.ts b/threejs/src/three/cabinets.ts
+index 4dd9146..dba4253 100644
+--- a/threejs/src/three/cabinets.ts
++++ b/threejs/src/three/cabinets.ts
+@@ -1,37 +1,26 @@
+ import { SHOP_LAYOUT } from './shop-layout';
+ /**
+- * Step 2, phase 1: the five cabinets as data.
+- *
+- * One table declares the furniture; the rows, slots and pitches are derived from
+- * it and from `formats.ts`, never typed. The rule the plan settled (revision 4,
+- * section 4) is:
+- *
+- *   usableHeight   = carcass height - base cupboard
+- *   shelfPitchMin  = the format's own height (widthM) + SHELF_CLEARANCE
+- *   shelves        = the largest divisor of 32 that fits the usable height
+- *   columns        = 32 / shelves
+- *   columnPitch    = carcass length / columns
+- *   shelfPitch     = usableHeight / shelves
+- *
+- * Shelves are maximised before columns because air above a shelf is what makes a
+- * cabinet read half empty; the surplus goes horizontally, between groups, where
+- * it reads as display spacing and gives each group's placard its own place.
+- *
+- * The user settled the last three constants on 2026-12-12: SHELF_CLEARANCE
+- * 0.075 m (decision 9), cabinet 3's cupboard at 0.45 m rather than 0.60 m so it
+- * takes eight shelves like the others, and tape ids numeric.
++ * The editor and 3D shop share the cabinet dimensions and slot packing.
+  */
+ 
+ import * as THREE from 'three';
+ import { formatOf, type FormatId } from './formats';
+-import { SLOTS_PER_ROW } from './layout';
+ import type { Collider } from './player';
+ 
+ /** Air above a seated tape, inside its own shelf band. */
+ export const SHELF_CLEARANCE = 0.075;
+ 
++/** The shortest closed base used in the shop. */
++export const MIN_CABINET_BASE_HEIGHT = 0.35;
++
+ /** How far a tape's face sits behind the carcass face, so it reads as shelved. */
+ export const TAPE_RECESS = 0.02;
++export const CABINET_PANEL = 0.02;
++export const CABINET_TOP = 0.04;
++export const CABINET_SHELF = 0.018;
++const BAY_CLEARANCE = 0.008;
++export const CABINET_TRAY_PANEL = 0.003;
++const SHELF_HEADROOM = 0.03;
+ 
+ /** The shop, 8.40 x 11.00 x 3.50 m. Phase 1 builds it beside the old room. */
+ export const SHOP_ROOM = { halfX: SHOP_LAYOUT.room.width / 2, halfZ: SHOP_LAYOUT.room.depth / 2, height: SHOP_LAYOUT.room.height };
+@@ -45,6 +34,8 @@ export type CabinetKind = 'cubby' | 'bay' | 'tray' | 'bin' | 'pigeonhole';
+ export type Facing = '+x' | '-x' | '+z' | '-z';
+ 
+ export interface CabinetSpec {
++  /** Existing plans use the format as their cabinet ID. */
++  id?: string;
+   format: FormatId;
+   /** Carcass AABB, world metres. */
+   box: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+@@ -53,6 +44,9 @@ export interface CabinetSpec {
+   /** Height of the closed cupboard at the base. */
+   cupboard: number;
+   kind: CabinetKind;
++  compartments?: number;
++  /** Clear height from the top of a shelf to the board above it. */
++  shelfHeight?: number;
+ }
+ 
+ export interface Cabinet extends CabinetSpec {
+@@ -62,10 +56,11 @@ export interface Cabinet extends CabinetSpec {
+   columns: number;
+   shelves: number;
+   columnPitch: number;
++  bayWidth: number;
+   shelfPitch: number;
+   rowLength: number;
+   slotPitch: number;
+-  /** 32 rows, 8 slots each. */
++  /** One row of tape slots per compartment and shelf level. */
+   rows: number;
+   slotsPerRow: number;
+ }
+@@ -74,25 +69,49 @@ export const CABINET_SPECS: readonly CabinetSpec[] = SHOP_LAYOUT.cabinets;
+ 
+ const DIVISORS = [32, 16, 8, 4, 2, 1] as const;
+ 
++const cabinetLength = (spec: CabinetSpec): number => spec.facing.endsWith('x')
++  ? spec.box.max.z - spec.box.min.z
++  : spec.box.max.x - spec.box.min.x;
++
++export const cabinetId = (spec: CabinetSpec): string => spec.id ?? spec.format;
++
++export function minimumShelfSectionHeight(spec: CabinetSpec): number {
++  return Math.max(spec.shelfHeight ?? 0, formatOf(spec.format).widthM + SHELF_HEADROOM) + CABINET_TOP;
++}
++
++export function minimumCabinetFootprint(spec: CabinetSpec) {
++  const format = formatOf(spec.format);
++  const compartments = Math.max(1, spec.compartments ?? 1);
++  const width = CABINET_PANEL * (compartments + 1) + compartments * (format.thicknessM + BAY_CLEARANCE);
++  const backClearance = spec.kind === 'tray' ? CABINET_TRAY_PANEL + 0.001 : 0;
++  const depth = format.depthM + TAPE_RECESS + CABINET_PANEL + backClearance;
++  return { width, depth };
++}
++
++export function maximumCompartments(spec: CabinetSpec): number {
++  const pitch = formatOf(spec.format).thicknessM + BAY_CLEARANCE + CABINET_PANEL;
++  return Math.floor((cabinetLength(spec) - CABINET_PANEL + 1e-9) / pitch);
++}
++
+ export function deriveCabinet(spec: CabinetSpec): Cabinet {
+   const format = formatOf(spec.format);
+-  const usableHeight = spec.box.max.y - spec.box.min.y - spec.cupboard;
+-  const shelfPitchMin = format.widthM + SHELF_CLEARANCE;
+-  const length =
+-    spec.facing === '+x' || spec.facing === '-x'
+-      ? spec.box.max.z - spec.box.min.z
+-      : spec.box.max.x - spec.box.min.x;
+-
+-  const shelves = DIVISORS.find((count) => count * shelfPitchMin <= usableHeight + 1e-9);
+-  if (!shelves) {
+-    throw new Error(`${spec.format}: a ${usableHeight.toFixed(3)} m carcass cannot hold one shelf`);
+-  }
+-  const columns = 32 / shelves;
+-  if (columns * format.rowLength > length + 1e-9) {
+-    throw new Error(
+-      `${spec.format}: ${columns} columns of ${format.rowLength.toFixed(3)} m do not fit ${length.toFixed(3)} m`,
+-    );
+-  }
++  const usableHeight = spec.box.max.y - spec.box.min.y - spec.cupboard - CABINET_TOP;
++  const minimum = minimumCabinetFootprint(spec);
++  const length = cabinetLength(spec);
++  const depth = spec.facing.endsWith('x') ? spec.box.max.x - spec.box.min.x : spec.box.max.z - spec.box.min.z;
++  if (length + 1e-9 < minimum.width || depth + 1e-9 < minimum.depth) throw new Error('Tape does not fit the cabinet footprint.');
++  const minimumClear = format.widthM + SHELF_HEADROOM;
++  const clear = Math.max(minimumClear, spec.shelfHeight ?? minimumClear);
++  const legacyShelves = DIVISORS.find(count =>
++    count * (format.widthM + SHELF_CLEARANCE) <= usableHeight + CABINET_TOP + 1e-9) ?? 1;
++  const levelsThatFit = Math.floor((usableHeight + CABINET_SHELF + 1e-9) / (clear + CABINET_SHELF));
++  const shelves = spec.shelfHeight === undefined ? Math.min(legacyShelves, levelsThatFit) : levelsThatFit;
++  if (shelves < 1) throw new Error('Tape does not fit the shelf height.');
++  const maxColumns = maximumCompartments(spec);
++  const columns = spec.compartments ?? Math.min(32 / legacyShelves, maxColumns);
++  const bayWidth = (length - CABINET_PANEL * (columns + 1)) / columns;
++  const slotsPerRow = Math.floor((bayWidth - BAY_CLEARANCE + format.slotPitch - format.thicknessM + 1e-9) / format.slotPitch);
++  const shelfPitch = spec.shelfHeight === undefined ? (usableHeight + CABINET_SHELF) / shelves : clear + CABINET_SHELF;
+ 
+   return {
+     ...spec,
+@@ -100,26 +119,31 @@ export function deriveCabinet(spec: CabinetSpec): Cabinet {
+     usableHeight,
+     columns,
+     shelves,
+-    columnPitch: length / columns,
+-    shelfPitch: usableHeight / shelves,
+-    rowLength: format.rowLength,
++    columnPitch: bayWidth + CABINET_PANEL,
++    bayWidth,
++    shelfPitch,
++    rowLength: format.thicknessM + (slotsPerRow - 1) * format.slotPitch,
+     slotPitch: format.slotPitch,
+-    rows: 32,
+-    slotsPerRow: SLOTS_PER_ROW,
++    rows: shelves * columns,
++    slotsPerRow,
+   };
+ }
+ 
+-/** The five cabinets, derived. Every one holds 32 rows and 256 slots. */
++/** All cabinets in the saved plan. */
+ export const CABINETS: readonly Cabinet[] = CABINET_SPECS.map(deriveCabinet);
+ 
+-const BY_FORMAT = new Map<FormatId, Cabinet>(CABINETS.map((cabinet) => [cabinet.format, cabinet]));
+-
+ export function cabinetOf(format: FormatId): Cabinet {
+-  const cabinet = BY_FORMAT.get(format);
++  const cabinet = CABINETS.find(cabinet => cabinet.format === format);
+   if (!cabinet) throw new Error(`no cabinet for ${format}`);
+   return cabinet;
+ }
+ 
++export const shelfSurfaceY = (cabinet: Cabinet, level: number): number =>
++  cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * level;
++
++export const bayCentre = (cabinet: Cabinet, column: number): number =>
++  CABINET_PANEL + cabinet.bayWidth / 2 + column * cabinet.columnPitch;
++
+ /** The default set the user chose: standard, transparent, double_wide. */
+ export const DEFAULT_SHOP_FORMATS: readonly FormatId[] = ['standard', 'transparent', 'double_wide'];
+ 
+@@ -131,9 +155,9 @@ export function slotWorld(cabinet: Cabinet, row: number, slot: number): THREE.Ve
+   const format = formatOf(cabinet.format);
+   const column = row % cabinet.columns;
+   const shelf = Math.floor(row / cabinet.columns);
+-  const along = cabinet.columnPitch * (column + 0.5);
++  const along = bayCentre(cabinet, column);
+   const slotOffset = (slot - (cabinet.slotsPerRow - 1) / 2) * cabinet.slotPitch;
+-  const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * (shelf + 0.5);
++  const y = shelfSurfaceY(cabinet, shelf) + format.widthM / 2;
+   const inset = format.depthM / 2 + TAPE_RECESS;
+ 
+   if (cabinet.facing === '+x') {
+@@ -148,7 +172,7 @@ export function slotWorld(cabinet: Cabinet, row: number, slot: number): THREE.Ve
+   return new THREE.Vector3(cabinet.box.min.x + along + slotOffset, y, cabinet.box.min.z + inset);
+ }
+ 
+-/** One row's grab volume: the box around its eight slots. */
++/** One bay's grab volume: the box around its tape slots. */
+ export function rowChannel(cabinet: Cabinet, row: number): THREE.Box3 {
+   const format = formatOf(cabinet.format);
+   const centre = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
+@@ -174,7 +198,7 @@ export function rowChannels(cabinet: Cabinet): THREE.Box3[] {
+ /** The carcass footprints, as walk colliders. The cupboard is part of the box. */
+ export function cabinetColliders(): Collider[] {
+   return CABINETS.map((cabinet) => ({
+-    name: `cabinet-${cabinet.format}`,
++    name: `cabinet-${cabinetId(cabinet)}`,
+     min: { x: cabinet.box.min.x, z: cabinet.box.min.z },
+     max: { x: cabinet.box.max.x, z: cabinet.box.max.z },
+   }));
+diff --git a/threejs/src/three/formats.ts b/threejs/src/three/formats.ts
+index 32caea7..a4c4dfb 100644
+--- a/threejs/src/three/formats.ts
++++ b/threejs/src/three/formats.ts
+@@ -154,10 +154,8 @@ export const FORMAT_IDS: readonly FormatId[] = FORMAT_SPECS.map((spec) => spec.i
+ /**
+  * The board's shape, approved 2026-12-12: **one row per group per format**.
+  *
+- * Every active cabinet holds all 32 colour-symbol groups, one row of eight
+- * each, so a format always shows the full 8 x 4 matrix the reference chart
+- * draws. One cabinet is 32 rows and 256 slots; the game's length is the set of
+- * active cabinets, exactly as the user's modular rule asks.
++ * The fixed-size board and format reference use eight slots per group.
++ * Shop cabinets use their actual dimensions to determine capacity instead.
+  */
+ export const ROWS_PER_GROUP_PER_FORMAT = 1;
+ export const GROUPS_PER_FORMAT = GROUP_COUNT;
+diff --git a/threejs/src/three/shop-layout-rules.ts b/threejs/src/three/shop-layout-rules.ts
+index 7782ce6..299d795 100644
+--- a/threejs/src/three/shop-layout-rules.ts
++++ b/threejs/src/three/shop-layout-rules.ts
+@@ -1,4 +1,4 @@
+-import { deriveCabinet, type CabinetSpec } from './cabinets';
++import { cabinetId, deriveCabinet, minimumShelfSectionHeight, MIN_CABINET_BASE_HEIGHT, type CabinetSpec } from './cabinets';
+ import { FORMAT_IDS } from './formats';
+ import type { ShopLayout, ShopProp, View, Wall } from './shop-layout';
+ 
+@@ -25,6 +25,13 @@ const overlap = (a:Rect,b:Rect) => Math.abs(a.x-b.x)<(a.w+b.w)/2-1e-6 && Math.ab
+ const inside = (a:Rect,b:Rect) => Math.abs(a.x-b.x)+a.w/2<=b.w/2+1e-6 && Math.abs(a.z-b.z)+a.d/2<=b.d/2+1e-6;
+ const clamp = (v:number,low:number,high:number)=>Math.max(low,Math.min(v,high));
+ 
++export function resizeCabinetShelfSection(cabinet: CabinetSpec, height: number, roomHeight: number) {
++  cabinet.box.min.y = 0;
++  const available = Math.max(0, roomHeight - cabinet.cupboard);
++  const minimum = Math.min(available, minimumShelfSectionHeight(cabinet));
++  cabinet.box.max.y = cabinet.cupboard + clamp(height, minimum, available);
++}
++
+ /** In-wall offsets stay fixed; along-wall positions clamp to the new endpoints. */
+ export function resizeRoom(layout: ShopLayout, width: number, depth: number, height: number) {
+   const old = { ...layout.room };
+@@ -63,8 +70,11 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
+     if (![r.width,r.depth,r.height].every((v)=>positive(v)&&v<=100) || !Array.isArray(r.windows)||r.windows.length!==3 || !vec(r.clerestory,2) || !n(r.sill)||!n(r.head)||!(0<r.sill&&r.sill<r.head&&r.head<r.clerestory[0]&&r.clerestory[0]<r.clerestory[1]&&r.clerestory[1]<r.height)) return invalid('Invalid room or window heights.');
+     if (!r.door || ![r.door.width,r.door.height].every(positive) || !n(r.door.centre)) return invalid('Invalid door.');
+     if (!r.windows.every((w)=>n(w.centre)&&positive(w.width))) return invalid('Invalid window bay.');
+-    if (l.cabinets.length!==5 || !FORMAT_IDS.every((f)=>l.cabinets.filter(c=>c.format===f).length===1)) return invalid('One cabinet per format is required.');
+-    for (const c of l.cabinets) if (!WALLS.includes(c.facing)||!['cubby','bay','tray','bin','pigeonhole'].includes(c.kind)||!n(c.cupboard)||c.cupboard<0||!(['x','y','z'] as const).every(a=>n(c.box.min[a])&&n(c.box.max[a])&&c.box.max[a]>c.box.min[a])) return invalid('Invalid cabinet box, facing, cupboard or kind.');
++    if (!l.cabinets.length || new Set(l.cabinets.map(cabinetId)).size!==l.cabinets.length) return invalid('Cabinets need unique IDs.');
++    for (const c of l.cabinets) if (!key(cabinetId(c))||!FORMAT_IDS.includes(c.format)||!WALLS.includes(c.facing)||!['cubby','bay','tray','bin','pigeonhole'].includes(c.kind)||!n(c.cupboard)||c.cupboard<0||
++      (c.compartments!==undefined&&(!Number.isInteger(c.compartments)||c.compartments<1))||
++      (c.shelfHeight!==undefined&&!positive(c.shelfHeight))||
++      !(['x','y','z'] as const).every(a=>n(c.box.min[a])&&n(c.box.max[a])&&c.box.max[a]>c.box.min[a])) return invalid('Invalid cabinet dimensions or format.');
+     if (!l.props.every(p=>key(p.id)&&PROP_KINDS.includes(p.kind)&&vec(p.position,3)&&vec(p.size,3)&&p.size.every(positive)&&n(p.rotation)&&(!p.wall||WALLS.includes(p.wall))&&(p.planned===undefined||typeof p.planned==='boolean')) || new Set(l.props.map(p=>p.id)).size!==l.props.length) return invalid('Invalid or duplicate prop.');
+     if (!l.props.some(p=>p.id===r.clock&&p.kind==='clock')) return invalid('The room clock must reference a clock prop.');
+     if (!l.scatterSurfaces.every(s=>key(s.id)&&vec(s.position,3)&&vec(s.size,2)&&s.size.every(positive)&&key(s.support)) || new Set(l.scatterSurfaces.map(s=>s.id)).size!==l.scatterSurfaces.length) return invalid('Invalid or duplicate scatter surface.');
+@@ -72,7 +82,7 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
+     const issues: Issue[]=[];
+     const room={x:0,z:0,w:r.width,d:r.depth};
+     const solid=l.props.filter(p=>!p.wall&&!p.planned).map(p=>({id:p.id,...propFootprint(p)}));
+-    const cabs=l.cabinets.map(c=>({id:c.format,...cabinetRect(c)}));
++    const cabs=l.cabinets.map(c=>({id:cabinetId(c),...cabinetRect(c)}));
+     const objects=[...solid,...cabs];
+     const fail=(ids:string[],text:string,warning=false)=>issues.push({ids,text,warning});
+     if(Math.abs(r.door.centre)+r.door.width/2>=r.width/2 || r.door.height>=r.height) fail(['door'],'Door crosses the room boundary.');
+@@ -85,20 +95,22 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
+     }
+     for(const [i,a] of objects.entries()) for(const b of objects.slice(i+1)) if(overlap(a,b)) fail([a.id,b.id],`${a.id} overlaps ${b.id}.`);
+     for(const c of l.cabinets){
+-      if(!inside(cabinetRect(c),room)|| c.box.min.y<0 || c.box.max.y>r.height) fail([c.format],`${c.format} cabinet is out of bounds.`);
+-      if ((c.facing.endsWith('x') ? c.box.max.x-c.box.min.x : c.box.max.z-c.box.min.z)<(c.kind==='tray'?.16:.12)) fail([c.format],`${c.format} cabinet is too shallow.`);
+-      try { deriveCabinet(c); } catch { fail([c.format],`${c.format}: 32 rows do not fit.`); }
++      const id=cabinetId(c);
++      if(!inside(cabinetRect(c),room)|| c.box.max.y>r.height) fail([id],`${id} cabinet is out of bounds.`);
++      if(c.box.min.y!==0) fail([id],`${id} cabinet must sit on the floor.`);
++      if(c.cupboard<MIN_CABINET_BASE_HEIGHT) fail([id],`${id} closed base needs at least ${MIN_CABINET_BASE_HEIGHT} m.`);
++      try { deriveCabinet(c); } catch (error) { fail([id],`${id}: ${(error as Error).message}`); }
+       const corridor=approach(c);
+-      const blocker=objects.find(b=>b.id!==c.format&&overlap(corridor,b));
+-      if(blocker||!inside(corridor,room)) fail([`approach:${c.format}`,c.format],`${c.format}: approach blocked${blocker?` by ${blocker.id}`:''}.`);
++      const blocker=objects.find(b=>b.id!==id&&overlap(corridor,b));
++      if(blocker||!inside(corridor,room)) fail([`approach:${id}`,id],`${id}: approach blocked${blocker?` by ${blocker.id}`:''}.`);
+       const a=cabinetRect(c), x=c.facing.endsWith('x'), sign=c.facing[0]==='+'?1:-1;
+       const span=x?a.d:a.w, tangent=x?a.z:a.x, inner=x?a.w:a.d, centre=x?a.x:a.z;
+       let clearance=(x?r.width:r.depth)/2-sign*centre-inner/2;
+-      for(const b of objects)if(b.id!==c.format && Math.abs((x?b.z:b.x)-tangent)<(span+(x?b.d:b.w))/2-1e-6){
++      for(const b of objects)if(b.id!==id && Math.abs((x?b.z:b.x)-tangent)<(span+(x?b.d:b.w))/2-1e-6){
+         const gap=sign*((x?b.x:b.z)-centre)-(inner+(x?b.w:b.d))/2;
+-        if(gap>=-1e-6){clearance=Math.min(clearance,gap);if(cabs.some(cab=>cab.id===b.id)&&gap<1.50-1e-6)fail([c.format,b.id],`${c.format}: cabinet aisle ${gap.toFixed(2)} m (target 1.50 m).`,true);}
++        if(gap>=-1e-6){clearance=Math.min(clearance,gap);if(cabs.some(cab=>cab.id===b.id)&&gap<1.50-1e-6)fail([id,b.id],`${id}: cabinet aisle ${gap.toFixed(2)} m (target 1.50 m).`,true);}
+       }
+-      if(clearance-.50<.70-1e-6)fail([c.format],`${c.format}: less than 0.70 m walkable after player clearance.`,true);
++      if(clearance-.50<.70-1e-6)fail([id],`${id}: less than 0.70 m walkable after player clearance.`,true);
+     }
+     for(const s of l.scatterSurfaces){
+       const zone={x:s.position[0],z:s.position[2],w:s.size[0],d:s.size[1]};
+diff --git a/threejs/src/three/shop-layout.json b/threejs/src/three/shop-layout.json
+index 53bcdde..c64c9ef 100644
+--- a/threejs/src/three/shop-layout.json
++++ b/threejs/src/three/shop-layout.json
+@@ -6,15 +6,15 @@
+     "height": 3.5,
+     "windows": [
+       {
+-        "centre": -2.8,
++        "centre": -3,
+         "width": 1.8
+       },
+       {
+-        "centre": 0,
+-        "width": 1.8
++        "centre": 0.04999999999999993,
++        "width": 1.9
+       },
+       {
+-        "centre": 2.8,
++        "centre": 3.4,
+         "width": 1.8
+       }
+     ],
+@@ -36,17 +36,17 @@
+       "format": "standard",
+       "box": {
+         "min": {
+-          "x": -4.2,
+-          "y": 0.0,
+-          "z": -3.5
++          "x": -3.7,
++          "y": 0,
++          "z": -4.1
+         },
+         "max": {
+-          "x": -3.65,
++          "x": -1.6000000000000003,
+           "y": 2.5,
+-          "z": -0.3
++          "z": -3.8
+         }
+       },
+-      "facing": "+x",
++      "facing": "-z",
+       "cupboard": 0.72,
+       "kind": "cubby"
+     },
+@@ -54,17 +54,17 @@
+       "format": "double_wide",
+       "box": {
+         "min": {
+-          "x": -4.2,
+-          "y": 0.0,
+-          "z": 0.5
++          "x": -3.7,
++          "y": 0,
++          "z": -0.4
+         },
+         "max": {
+-          "x": -3.65,
++          "x": -1.7000000000000002,
+           "y": 2.5,
+-          "z": 3.6
++          "z": -0.1000000000000002
+         }
+       },
+-      "facing": "+x",
++      "facing": "+z",
+       "cupboard": 0.72,
+       "kind": "bay"
+     },
+@@ -72,17 +72,17 @@
+       "format": "transparent",
+       "box": {
+         "min": {
+-          "x": -2.15,
+-          "y": 0.0,
+-          "z": -3.5
++          "x": -3.7,
++          "y": 0,
++          "z": -2.5
+         },
+         "max": {
+-          "x": -1.45,
++          "x": -1.7000000000000002,
+           "y": 2.2,
+-          "z": -0.6
++          "z": -2.2
+         }
+       },
+-      "facing": "+x",
++      "facing": "-z",
+       "cupboard": 0.45,
+       "kind": "tray"
+     },
+@@ -90,14 +90,14 @@
+       "format": "slipcase",
+       "box": {
+         "min": {
+-          "x": -2.15,
+-          "y": 0.0,
+-          "z": 0.6
++          "x": -4.2,
++          "y": 0,
++          "z": 1
+         },
+         "max": {
+-          "x": -1.45,
++          "x": -3.7,
+           "y": 1.35,
+-          "z": 3.3
++          "z": 3.5999999999999996
+         }
+       },
+       "facing": "+x",
+@@ -108,19 +108,79 @@
+       "format": "micro",
+       "box": {
+         "min": {
+-          "x": -3.5,
+-          "y": 0.0,
++          "x": -3.8,
++          "y": 0,
+           "z": -5.5
+         },
+         "max": {
+-          "x": -1.1,
++          "x": -1.5999999999999996,
+           "y": 2.4,
+-          "z": -5.05
++          "z": -5.199999999999999
+         }
+       },
+       "facing": "+z",
+       "cupboard": 0.72,
+       "kind": "pigeonhole"
++    },
++    {
++      "id": "standard-2",
++      "format": "standard",
++      "facing": "+z",
++      "cupboard": 0.35,
++      "compartments": 4,
++      "kind": "cubby",
++      "box": {
++        "min": {
++          "x": -3.7,
++          "y": 0,
++          "z": -3.8
++        },
++        "max": {
++          "x": -1.6000000000000003,
++          "y": 1.55,
++          "z": -3.5
++        }
++      }
++    },
++    {
++      "id": "transparent-2",
++      "format": "transparent",
++      "facing": "+z",
++      "cupboard": 0.35,
++      "compartments": 4,
++      "kind": "tray",
++      "box": {
++        "min": {
++          "x": -3.7,
++          "y": 0,
++          "z": -2.2
++        },
++        "max": {
++          "x": -1.7000000000000002,
++          "y": 1.55,
++          "z": -1.9000000000000001
++        }
++      }
++    },
++    {
++      "id": "double_wide-2",
++      "format": "double_wide",
++      "facing": "-z",
++      "cupboard": 0.35,
++      "compartments": 2,
++      "kind": "bay",
++      "box": {
++        "min": {
++          "x": -3.7,
++          "y": 0,
++          "z": -0.7
++        },
++        "max": {
++          "x": -1.7000000000000002,
++          "y": 1.55,
++          "z": -0.40000000000000013
++        }
++      }
+     }
+   ],
+   "props": [
+@@ -130,7 +190,7 @@
+       "position": [
+         1.5,
+         0,
+-        1.5
++        -0.5
+       ],
+       "size": [
+         1.8,
+@@ -145,7 +205,7 @@
+       "position": [
+         1.5,
+         0,
+-        -1.8
++        -2.5
+       ],
+       "size": [
+         1.8,
+@@ -173,14 +233,14 @@
+       "id": "shop-stool-0",
+       "kind": "stool",
+       "position": [
+-        -3.3,
++        -2.7,
+         0,
+-        4
++        4.9
+       ],
+       "size": [
++        0.5,
+         0.44,
+-        0.44,
+-        0.36
++        0.5
+       ],
+       "rotation": 0
+     },
+@@ -188,14 +248,14 @@
+       "id": "shop-stool-1",
+       "kind": "stool",
+       "position": [
+-        2.9,
++        3.6,
+         0,
+-        -0.4
++        -0.5
+       ],
+       "size": [
++        0.5,
+         0.44,
+-        0.44,
+-        0.36
++        0.5
+       ],
+       "rotation": 0
+     },
+@@ -203,9 +263,9 @@
+       "id": "shop-plant-0",
+       "kind": "plant",
+       "position": [
+-        -3.9,
++        -3.7,
+         0,
+-        4.6
++        4.9
+       ],
+       "size": [
+         0.5,
+@@ -218,9 +278,9 @@
+       "id": "shop-plant-1",
+       "kind": "plant",
+       "position": [
+-        3.9,
++        3.1,
+         0,
+-        -4.8
++        -4.4
+       ],
+       "size": [
+         0.5,
+@@ -235,7 +295,7 @@
+       "position": [
+         -0.2,
+         0,
+-        -4.55
++        -4.4
+       ],
+       "size": [
+         0.5,
+@@ -296,7 +356,7 @@
+       "id": "wall-clock",
+       "kind": "clock",
+       "position": [
+-        2.6,
++        3,
+         2.65,
+         -5.45
+       ],
+@@ -357,6 +417,38 @@
+       ],
+       "rotation": 0,
+       "planned": true
++    },
++    {
++      "id": "table",
++      "kind": "table",
++      "position": [
++        1.5,
++        0,
++        1.5
++      ],
++      "size": [
++        1.8,
++        0.78,
++        0.8
++      ],
++      "rotation": 0,
++      "planned": false
++    },
++    {
++      "id": "table-3",
++      "kind": "table",
++      "position": [
++        1.5,
++        0,
++        3.5
++      ],
++      "size": [
++        1.8,
++        0.78,
++        0.8
++      ],
++      "rotation": 0,
++      "planned": false
+     }
+   ],
+   "scatterSurfaces": [
+@@ -365,7 +457,7 @@
+       "position": [
+         1.5,
+         0.78,
+-        1.5
++        -0.5
+       ],
+       "size": [
+         1.6,
+@@ -378,7 +470,7 @@
+       "position": [
+         1.5,
+         0.78,
+-        -1.8
++        -2.5
+       ],
+       "size": [
+         1.6,
+@@ -389,9 +481,9 @@
+     {
+       "id": "floor-centre",
+       "position": [
+-        0.35,
++        -1.7,
+         0,
+-        2.6
++        2.4
+       ],
+       "size": [
+         2.9,
+@@ -402,9 +494,9 @@
+     {
+       "id": "floor-back",
+       "position": [
+-        1.1,
++        0.8,
+         0,
+-        -3.775
++        -3.4
+       ],
+       "size": [
+         2.6,
+@@ -455,12 +547,12 @@
+     },
+     "shelves": {
+       "position": [
+-        -1.0,
++        -1,
+         1.55,
+         0.6
+       ],
+       "lookAt": [
+-        -4.0,
++        -4,
+         1.45,
+         0.6
+       ],
+@@ -484,7 +576,7 @@
+     "position": [
+       1.1,
+       1.55,
+-      -4.1
++      -4
+     ],
+     "lookAt": [
+       1.1,
+@@ -504,19 +596,19 @@
+       "lookAt": [
+         -1.6,
+         1.4,
+-        -2.0
++        -2
+       ],
+       "fov": 62
+     },
+     {
+       "name": "02_bank",
+       "position": [
+-        -1.0,
++        -1,
+         1.55,
+         0.6
+       ],
+       "lookAt": [
+-        -4.0,
++        -4,
+         1.45,
+         0.6
+       ],
+@@ -530,9 +622,9 @@
+         2.2
+       ],
+       "lookAt": [
+-        -1.8,
++        -1.6,
+         1.3,
+-        -0.2
++        -0.4
+       ],
+       "fov": 68
+     },
+diff --git a/threejs/src/three/shop-room.ts b/threejs/src/three/shop-room.ts
+index 45dffc1..d81c2e9 100644
+--- a/threejs/src/three/shop-room.ts
++++ b/threejs/src/three/shop-room.ts
+@@ -13,12 +13,19 @@ import { SHOP_LAYOUT } from './shop-layout';
+ 
+ import * as THREE from 'three';
+ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+-import { formatOf, type FormatId } from './formats';
++import { formatOf } from './formats';
+ import {
+   CABINETS,
+-  DEFAULT_SHOP_FORMATS,
++  CABINET_PANEL,
++  CABINET_SHELF,
++  CABINET_TRAY_PANEL,
++  CABINET_TOP,
++  TAPE_RECESS,
+   SHOP_ROOM,
++  bayCentre,
+   cabinetColliders,
++  cabinetId,
++  shelfSurfaceY,
+   shopWalls,
+   type Cabinet,
+ } from './cabinets';
+@@ -261,17 +268,16 @@ function buildShell(
+   return group;
+ }
+ 
+-/** One cabinet: carcass, base cupboard, shelves, and a blind if it is not active. */
++/** One cabinet: carcass, base cupboard, and open shelves. */
+ function buildCabinet(
+   cabinet: Cabinet,
+-  active: boolean,
+   carcassMaterial: THREE.Material,
+   shelfMaterial: THREE.Material,
+-  blindMaterial: THREE.Material,
+   counterMaterial: THREE.Material,
+ ): THREE.Group {
+   const group = new THREE.Group();
+-  group.name = `cabinet-${cabinet.format}`;
++  const name = `cabinet-${cabinetId(cabinet)}`;
++  group.name = name;
+   const { min, max } = cabinet.box;
+   const alongX = cabinet.facing === '+x' || cabinet.facing === '-x';
+   const lengthMin = alongX ? min.z : min.x;
+@@ -289,28 +295,37 @@ function buildCabinet(
+     positive ? [depthMax-far,depthMax-near] : [depthMin+near,depthMin+far];
+   const cabinetDepth = depthMax-depthMin;
+   const parts: Interval[] = [];
+-  group.add(merged([at(lengthMin,lengthMax,min.y,max.y,...depthInterval(cabinetDepth-.02,cabinetDepth))],counterMaterial,`cabinet-${cabinet.format}-back`));
+-  parts.push(at(lengthMin,lengthMin+.02,min.y,max.y,depthMin,depthMax));
+-  parts.push(at(lengthMax-.02,lengthMax,min.y,max.y,depthMin,depthMax));
+-  parts.push(at(lengthMin,lengthMax,max.y-.04,max.y,depthMin,depthMax));
++  group.add(merged([at(lengthMin,lengthMax,min.y,max.y,...depthInterval(cabinetDepth-CABINET_PANEL,cabinetDepth))],counterMaterial,`${name}-back`));
++  parts.push(at(lengthMin,lengthMin+CABINET_PANEL,min.y,max.y,depthMin,depthMax));
++  parts.push(at(lengthMax-CABINET_PANEL,lengthMax,min.y,max.y,depthMin,depthMax));
++  parts.push(at(lengthMin,lengthMax,max.y-CABINET_TOP,max.y,depthMin,depthMax));
+   parts.push(at(lengthMin,lengthMax,min.y,min.y+.06,depthMin,depthMax));
+-  group.add(merged(parts,carcassMaterial,`cabinet-${cabinet.format}-carcass`));
++  group.add(merged(parts,carcassMaterial,`${name}-carcass`));
+ 
+-  if (cabinet.cupboard > .06) {
+-    const top=min.y+cabinet.cupboard;
+-    const panels=[at(lengthMin+.02,lengthMax-.02,min.y+.06,top,...depthInterval(0,.02))];
+-    if (cabinet.length>.60 && cabinet.cupboard>.15) panels.push(at(lengthMin+.3,lengthMax-.3,top-.09,top-.07,...depthInterval(.01,.03)));
+-    group.add(merged(panels,counterMaterial,`cabinet-${cabinet.format}-cupboard`));
+-  }
++  const base = min.y + cabinet.cupboard;
++  const panels = [at(lengthMin + .02, lengthMax - .02, min.y + .06, base, ...depthInterval(0, .02))];
++  if (cabinet.length > .60) panels.push(at(lengthMin + .3, lengthMax - .3, base - .09, base - .07, ...depthInterval(.01, .03)));
++  group.add(merged(panels, counterMaterial, `${name}-cupboard`));
+ 
+-  // Shelves: one board at every level boundary, from the cupboard up.
++  // The deck caps the closed base and supports tapes on the first shelf level.
++  const deck = at(lengthMin + .02, lengthMax - .02, base - .02, base, depthMin + .02, depthMax - .02);
++  group.add(merged([deck], shelfMaterial, `${name}-base-deck`));
+   const shelves: Interval[] = [];
+-  const base = min.y+cabinet.cupboard;
+-  for (let level = 1; level <= cabinet.shelves; level += 1) {
+-    const y = Math.min(max.y - 0.05, base + cabinet.shelfPitch * level);
+-    shelves.push(at(lengthMin + 0.02, lengthMax - 0.02, y - 0.009, y + 0.009, depthMin + 0.02, depthMax - 0.02));
++  for (let level = 1; level < cabinet.shelves; level += 1) {
++    const y = shelfSurfaceY(cabinet, level);
++    shelves.push(at(lengthMin + CABINET_PANEL, lengthMax - CABINET_PANEL, y - CABINET_SHELF, y, depthMin + .005, depthMax - .005));
++  }
++  if (shelves.length) group.add(merged(shelves, shelfMaterial, `${name}-shelves`));
++
++  const dividers: Interval[] = [];
++  for (let column = 1; column < cabinet.columns; column += 1) {
++    const start = lengthMin + column * cabinet.columnPitch;
++    for (let level = 0; level < cabinet.shelves; level += 1) {
++      const top = level === cabinet.shelves - 1 ? max.y - CABINET_TOP : shelfSurfaceY(cabinet, level + 1) - CABINET_SHELF;
++      dividers.push(at(start, start + CABINET_PANEL, shelfSurfaceY(cabinet, level), top, ...depthInterval(.005, cabinetDepth - CABINET_PANEL)));
++    }
+   }
+-  group.add(merged(shelves, shelfMaterial, `cabinet-${cabinet.format}-shelves`));
++  if (dividers.length) group.add(merged(dividers, carcassMaterial, `${name}-dividers`));
+ 
+   // The tray cabinet's acrylic: one panel mesh and one rim mesh per shelf,
+   // which is what the user settled (section 7): a merged shelf cannot sort per
+@@ -323,17 +338,17 @@ function buildCabinet(
+     for (let row = 0; row < cabinet.rows; row += 1) {
+       const column = row % cabinet.columns;
+       const shelf = Math.floor(row / cabinet.columns);
+-      const centreLength = lengthMin + cabinet.columnPitch * (column + 0.5);
+-      const half = cabinet.rowLength / 2 + 0.012;
+-      const y = cabinet.box.min.y + cabinet.cupboard + cabinet.shelfPitch * shelf
+-        + (shelf > 0 ? 0.009 : 0) + format.widthM / 2;
++      const centreLength = lengthMin + bayCentre(cabinet, column);
++      const half = Math.min(cabinet.bayWidth / 2 - .001, cabinet.rowLength / 2 + .012);
++      const y = shelfSurfaceY(cabinet, shelf) + format.widthM / 2;
+       const lip = y - format.widthM / 2 + acrylicLipTop(format.widthM);
+       const from = centreLength - half;
+       const to = centreLength + half;
+       // Back, two sides, and the front lip: one box each, merged per shelf.
+-      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.137,.14)));
+-      panels.push(at(from, from + 0.003, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,.14)));
+-      panels.push(at(to - 0.003, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,.14)));
++      const rear = Math.min(cabinetDepth - CABINET_PANEL, format.depthM + TAPE_RECESS + .005);
++      panels.push(at(from, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(rear - CABINET_TRAY_PANEL, rear)));
++      panels.push(at(from, from + CABINET_TRAY_PANEL, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,rear)));
++      panels.push(at(to - CABINET_TRAY_PANEL, to, y - format.widthM / 2, y + format.widthM / 2, ...depthInterval(.003,rear)));
+       panels.push(at(from, to, y - format.widthM / 2, lip, ...depthInterval(.003,.006)));
+       rims.push(at(from, to, lip, lip + 0.0025, ...depthInterval(.003,.0075)));
+     }
+@@ -350,32 +365,15 @@ function buildCabinet(
+       opacity: ACRYLIC.rimOpacity,
+       depthWrite: false,
+     });
+-    const panelMesh = merged(panels, acrylic, `cabinet-${cabinet.format}-acrylic`);
++    const panelMesh = merged(panels, acrylic, `${name}-acrylic`);
+     panelMesh.renderOrder = 0;
+     panelMesh.castShadow = false;
+-    const rimMesh = merged(rims, rimMaterial, `cabinet-${cabinet.format}-rim`);
++    const rimMesh = merged(rims, rimMaterial, `${name}-rim`);
+     rimMesh.renderOrder = 0;
+     rimMesh.castShadow = false;
+     group.add(panelMesh, rimMesh);
+   }
+ 
+-  // An inactive cabinet reads as stock not in yet: a drawn blind at its face.
+-  if (!active) {
+-    const front = cabinet.facing === '+x' || cabinet.facing === '+z' ? depthMax + 0.001 : depthMin - 0.001;
+-    const blind = new THREE.Mesh(
+-      new THREE.PlaneGeometry(lengthMax - lengthMin - 0.06, max.y - min.y - 0.1),
+-      blindMaterial,
+-    );
+-    blind.name = `cabinet-${cabinet.format}-blind`;
+-    blind.position.set(
+-      alongX ? front : (lengthMin + lengthMax) / 2,
+-      min.y + 0.05 + (max.y - min.y - 0.1) / 2,
+-      alongX ? (lengthMin + lengthMax) / 2 : front,
+-    );
+-    blind.rotation.y = cabinet.facing === '+x' ? Math.PI / 2 : cabinet.facing === '-x' ? -Math.PI / 2 : cabinet.facing === '+z' ? 0 : Math.PI;
+-    group.add(blind);
+-  }
+-
+   return group;
+ }
+ 
+@@ -481,7 +479,7 @@ function buildProps(
+ 
+ /** The shop, in the shape `game/shell.ts` already knows how to consume. */
+ export function buildShopScene(
+-  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean; activeFormats?: readonly FormatId[] } = {},
++  options: RoomOptions & { atlas?: THREE.Texture; bare?: boolean } = {},
+ ): ShopBuild {
+   const bare = options.bare === true;
+   const group = new THREE.Group();
+@@ -503,20 +501,6 @@ export function buildShopScene(
+     : texturedToon(woodGrainTexture(colour('#A9764C'), colour('#8A5A3B')), '#ffffff');
+   const trimMaterial = new THREE.MeshToonMaterial({ color: '#F4ECE0' });
+   const glassMaterial = new THREE.MeshToonMaterial({ color: '#FFE9C9', transparent: true, opacity: 0.1, depthWrite: false });
+-  // Alternating warp/weft and broad folds, so a closed cabinet reads as linen.
+-  const weave = new Uint8Array(64 * 32 * 4);
+-  for (let y = 0; y < 32; y += 1) {
+-    for (let x = 0; x < 64; x += 1) {
+-      const i = 4 * (y * 64 + x);
+-      const fold = Math.round(12 * Math.cos(x * Math.PI / 8)) + ((x + y) % 2 ? 6 : -6);
+-      weave.set([166 + fold, 128 + fold, 89 + fold, 255], i);
+-    }
+-  }
+-  const fabric = new THREE.DataTexture(weave, 64, 32);
+-  fabric.colorSpace = THREE.SRGBColorSpace;
+-  fabric.magFilter = THREE.LinearFilter;
+-  fabric.needsUpdate = true;
+-  const blindMaterial = new THREE.MeshBasicMaterial({ map: fabric });
+   const tableMaterial = texturedToon(woodGrainTexture(colour('#B07A4A'), colour('#8A5A3B')), '#ffffff');
+   // The cupboard front is a big flat plane, so it takes whatever the rig throws
+   // at it as a smear. Unlit wood reads as wood and leaves the light to the room.
+@@ -535,8 +519,7 @@ export function buildShopScene(
+   const cabinetGroup = new THREE.Group();
+   cabinetGroup.name = 'shop-cabinets';
+   for (const cabinet of CABINETS) {
+-    const active = (options.activeFormats ?? DEFAULT_SHOP_FORMATS).includes(cabinet.format);
+-    cabinetGroup.add(buildCabinet(cabinet, active, carcassMaterial, shelfMaterial, blindMaterial, counterMaterial));
++    cabinetGroup.add(buildCabinet(cabinet, carcassMaterial, shelfMaterial, counterMaterial));
+   }
+   group.add(cabinetGroup);
+ 
+@@ -577,7 +560,6 @@ export function buildShopScene(
+         shelfMaterial,
+         trimMaterial,
+         glassMaterial,
+-        blindMaterial,
+         tableMaterial,
+         benchMaterial,
+         plantMaterial,
+diff --git a/threejs/tests/e2e/shop-editor.spec.ts b/threejs/tests/e2e/shop-editor.spec.ts
+index 71069c6..98f0e47 100644
+--- a/threejs/tests/e2e/shop-editor.spec.ts
++++ b/threejs/tests/e2e/shop-editor.spec.ts
+@@ -17,14 +17,17 @@ test('local editor saves, rejects stale data, and opens the shop in either stock
+     await page.goto('/editor.html');
+     const cabinet=page.locator('[data-item="cab:transparent"]');
+     await cabinet.click();
+-    await expect(page.getByText('4 columns × 8 shelves', {exact:false})).toBeVisible();
++    const capacity = page.locator('#inspector').getByText(/tape slots ·/);
++    await expect(capacity).toBeVisible();
++    const originalCapacity = await capacity.innerText();
+     await expect(page.getByText('wall-clock · planned',{exact:true})).toBeVisible();
+     await page.keyboard.press('r');
+-    await expect(page.getByText('32 rows do not fit.',{exact:true})).toBeVisible();
++    await expect(page.getByRole('button',{name:'Facing +z · rotate'})).toBeVisible();
++    await expect(capacity).toHaveText(originalCapacity);
+     await page.getByRole('button',{name:'Undo',exact:true}).click();
+-    await expect(page.getByText('4 columns × 8 shelves',{exact:false})).toBeVisible();
++    await expect(capacity).toHaveText(originalCapacity);
+     await page.getByRole('button',{name:'Redo',exact:true}).click();
+-    await expect(page.getByText('32 rows do not fit.',{exact:true})).toBeVisible();
++    await expect(page.getByRole('button',{name:'Facing +z · rotate'})).toBeVisible();
+     await page.getByRole('button',{name:'Reset',exact:true}).click();
+     await page.locator('[data-item="door"]').click();
+     await page.getByLabel('centre',{exact:true}).fill('0.1');
+diff --git a/threejs/tests/e2e/shop-lod.spec.ts b/threejs/tests/e2e/shop-lod.spec.ts
+index 6b600f1..2548a74 100644
+--- a/threejs/tests/e2e/shop-lod.spec.ts
++++ b/threejs/tests/e2e/shop-lod.spec.ts
+@@ -8,9 +8,9 @@ test('the transparent cabinet submits only the current LOD', async ({ page }, in
+   await page.goto('/?shop=1&capture=1&rig=1&formats=transparent&camera=06_overview');
+   const read = () => page.evaluate(() => {
+     const shop = (window as unknown as { __SHOP__: import('../../src/shop-view').ShopHandle }).__SHOP__;
+-    return { ...shop.lod(), triangles: shop.triangles() };
++    return { ...shop.lod(), triangles: shop.triangles(), slots: shop.board().slots };
+   });
+-  await expect.poll(async () => (await read()).far, { timeout: 20000 }).toBe(256);
++  await expect.poll(async () => { const r = await read(); return r.far - r.slots; }, { timeout: 20000 }).toBe(0);
+   const distant = await read();
+   expect(distant.near).toBe(0);
+   expect(distant.proxyTrianglesPerTape).toBe(62);
+@@ -18,7 +18,7 @@ test('the transparent cabinet submits only the current LOD', async ({ page }, in
+   await page.keyboard.press('4');
+   await expect.poll(async () => (await read()).near, { timeout: 20000 }).toBeGreaterThan(0);
+   const close = await read();
+-  expect(close.near + close.far).toBe(256);
++  expect(close.near + close.far).toBe(close.slots);
+   expect(close.triangles).toBeGreaterThan(distant.triangles);
+   expect(errors).toEqual([]);
+   console.log('SHOP LOD', { distant, close });
+@@ -32,11 +32,11 @@ for (const [configuration, cabinetCount] of [['', 3], ['&formats=all', 5]] as co
+     await page.waitForFunction(() => (window as unknown as { __SHOP__?: { ready(): boolean } }).__SHOP__?.ready());
+     const result = await page.evaluate(() => {
+       const shop = (window as unknown as { __SHOP__: import('../../src/shop-view').ShopHandle }).__SHOP__;
+-      return { board: shop.board(), lod: shop.lod(), active: shop.cabinets().filter((c) => c.active).length };
++      return { board: shop.board(), lod: shop.lod(), active: shop.cabinets().filter((c) => c.active) };
+     });
+-    expect(result.active).toBe(cabinetCount);
+-    expect(result.board.tapes).toBe(cabinetCount * 256);
++    expect(result.active).toHaveLength(cabinetCount);
++    expect(result.board.tapes).toBe(result.active.reduce((n, c) => n + c.slots, 0));
+     expect(result.board.problems).toEqual([]);
+-    expect(result.lod).toMatchObject({ near: 0, far: 256 });
++    expect(result.lod).toMatchObject({ near: 0, far: result.active.filter(c => c.format === 'transparent').reduce((n,c) => n+c.slots,0) });
+   });
+ }
+diff --git a/threejs/tests/e2e/shop.spec.ts b/threejs/tests/e2e/shop.spec.ts
+index 634c8bc..2f6cc7c 100644
+--- a/threejs/tests/e2e/shop.spec.ts
++++ b/threejs/tests/e2e/shop.spec.ts
+@@ -67,15 +67,12 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
+   const room = await read<{ halfX: number; halfZ: number; height: number }>(page, 'room');
+   expect(room).toEqual({ halfX: 4.2, halfZ: 5.5, height: 3.5 });
+ 
+-  // The derived table: every cabinet closes at 32 rows and 256 slots, and the
+-  // three cabinets the user chose are the active ones.
++  // The stocked tapes follow the capacity derived for each cabinet.
+   const cabinets = await read<ShopProbe['cabinets'] extends () => infer R ? R : never>(page, 'cabinets');
+   expect(cabinets).toHaveLength(5);
+   for (const cabinet of cabinets) {
+-    expect(cabinet.rows).toBe(32);
+-    expect(cabinet.slots).toBe(256);
+-    expect(cabinet.columns * cabinet.shelves).toBe(32);
+-    expect(cabinet.shelfPitch).toBeGreaterThan(0.15);
++    expect(cabinet.rows).toBe(cabinet.columns * cabinet.shelves);
++    expect(cabinet.slots).toBeGreaterThanOrEqual(cabinet.rows);
+   }
+   expect(cabinets.filter((cabinet) => cabinet.active).map((cabinet) => cabinet.format)).toEqual(['standard']);
+ 
+@@ -115,9 +112,10 @@ test('the shop, phase 1: six frames and the derived table', async ({ page }, tes
+   });
+   testInfo.annotations.push({ type: 'board', description: JSON.stringify(board) });
+   expect(board.problems).toEqual([]);
+-  expect(board.tapes).toBe(256);
+-  expect(board.slots).toBe(256);
+-  expect(board.placards).toBe(32);
++  const stocked = cabinets.filter(cabinet => cabinet.active);
++  expect(board.tapes).toBe(stocked.reduce((n, c) => n + c.slots, 0));
++  expect(board.slots).toBe(board.tapes);
++  expect(board.placards).toBe(stocked.reduce((n, c) => n + c.rows, 0));
+ 
+   const drawCalls = await read<number>(page, 'drawCalls');
+   const triangles = await read<number>(page, 'triangles');
+diff --git a/threejs/tests/unit/cabinets.spec.ts b/threejs/tests/unit/cabinets.spec.ts
+index b7b52ca..a195f65 100644
+--- a/threejs/tests/unit/cabinets.spec.ts
++++ b/threejs/tests/unit/cabinets.spec.ts
+@@ -1,66 +1,69 @@
+ import { describe, expect, it } from 'vitest';
+ import {
+   CABINETS,
++  CABINET_SHELF,
+   cabinetColliders,
+   cabinetOf,
++  deriveCabinet,
++  minimumCabinetFootprint,
++  minimumShelfSectionHeight,
+   rowChannels,
+   slotWorld,
+   type Cabinet,
+ } from '../../src/three/cabinets';
++import { checkOneToOne, planCabinetSlots, tapesFromSlots } from '../../src/three/board';
+ import { formatOf, FORMAT_IDS } from '../../src/three/formats';
++import { approach } from '../../src/three/shop-layout-rules';
+ 
+-/**
+- * Step 2 phase 1: the cabinet table is derived, and every cabinet closes at 32
+- * rows and 256 slots. The numbers here are the ones the plan's section 4 table
+- * prints; if the derivation changes, this test and the document disagree out
+- * loud rather than silently.
+- */
+-describe('the five cabinets', () => {
+-  it('declares one cabinet per format', () => {
+-    expect([...CABINETS.map((cabinet) => cabinet.format)].sort()).toEqual([...FORMAT_IDS].sort());
+-  });
+-
+-  it('holds 32 rows and 256 slots in every cabinet', () => {
++describe('cabinet capacity', () => {
++  it('packs tapes into each compartment without sharing space with its dividers', () => {
+     for (const cabinet of CABINETS) {
+-      expect(cabinet.rows).toBe(32);
+-      expect(cabinet.slotsPerRow).toBe(8);
+-      expect(cabinet.columns * cabinet.shelves).toBe(32);
+-      expect(cabinet.rows * cabinet.slotsPerRow).toBe(256);
++      const format = formatOf(cabinet.format);
++      expect(cabinet.rows).toBe(cabinet.columns * cabinet.shelves);
++      expect(cabinet.slotsPerRow).toBeGreaterThan(0);
++      expect(cabinet.rowLength).toBeLessThan(cabinet.bayWidth);
++      expect(cabinet.rowLength + cabinet.slotPitch).toBeGreaterThan(cabinet.bayWidth - .008 - 1e-9);
++      expect(cabinet.shelfPitch - CABINET_SHELF).toBeGreaterThan(format.widthM);
+     }
+   });
+ 
+-  it('derives the counts and pitches the plan prints', () => {
+-    const table = Object.fromEntries(
+-      CABINETS.map((cabinet) => [
+-        cabinet.format,
+-        {
+-          columns: cabinet.columns,
+-          shelves: cabinet.shelves,
+-          columnPitch: Number(cabinet.columnPitch.toFixed(4)),
+-          shelfPitch: Number(cabinet.shelfPitch.toFixed(4)),
+-        },
+-      ]),
+-    );
+-    expect(table).toEqual({
+-      standard: { columns: 4, shelves: 8, columnPitch: 0.8, shelfPitch: 0.2225 },
+-      double_wide: { columns: 4, shelves: 8, columnPitch: 0.775, shelfPitch: 0.2225 },
+-      transparent: { columns: 4, shelves: 8, columnPitch: 0.725, shelfPitch: 0.2188 },
+-      slipcase: { columns: 8, shelves: 4, columnPitch: 0.3375, shelfPitch: 0.25 },
+-      micro: { columns: 4, shelves: 8, columnPitch: 0.6, shelfPitch: 0.21 },
+-    });
+-  });
+-
+-  it('keeps every shelf band above the tape it holds', () => {
+-    for (const cabinet of CABINETS) {
+-      const format = formatOf(cabinet.format);
+-      expect(cabinet.shelfPitch).toBeGreaterThanOrEqual(format.widthM + 0.0749);
++  it('fits a tape at the format minimums and rejects a shallower or narrower cabinet', () => {
++    for (const format of FORMAT_IDS) {
++      const base = cabinetOf(format);
++      const spec = { ...base, facing: '+z' as const, compartments: 1, shelfHeight: undefined };
++      const { width, depth } = minimumCabinetFootprint(spec);
++      spec.box = {
++        min: { x: 0, y: 0, z: 0 },
++        max: { x: width, y: spec.cupboard + minimumShelfSectionHeight(spec), z: depth },
++      };
++      const cabinet = deriveCabinet(spec);
++      expect(cabinet.rows).toBe(1);
++      expect(cabinet.slotsPerRow).toBe(1);
++      spec.box.max.z -= .001;
++      expect(() => deriveCabinet(spec)).toThrow('footprint');
++      spec.box.max.z = depth;
++      spec.box.max.x -= .001;
++      expect(() => deriveCabinet(spec)).toThrow('footprint');
+     }
+   });
+ 
+-  it('keeps every column wide enough for its row', () => {
+-    for (const cabinet of CABINETS) {
+-      expect(cabinet.columnPitch).toBeGreaterThanOrEqual(cabinet.rowLength - 1e-9);
+-    }
++  it('adds width and height capacity, including for a second cabinet of the same format', () => {
++    const first = cabinetOf('standard');
++    const spec = { ...first, compartments: first.columns, shelfHeight: first.shelfPitch - CABINET_SHELF };
++    const axis = spec.facing.endsWith('x') ? 'z' : 'x';
++    const second = deriveCabinet({
++      ...spec, id: 'another-standard',
++      box: { min: spec.box.min, max: {
++        ...spec.box.max,
++        [axis]: spec.box.max[axis] + first.columns * first.slotPitch * 2,
++        y: spec.box.max.y + first.shelfPitch,
++      } },
++    });
++    expect(second.slotsPerRow).toBe(first.slotsPerRow + 2);
++    expect(second.shelves).toBe(first.shelves + 1);
++    const plan = planCabinetSlots([first, second]);
++    expect(plan.slots.length).toBe(first.rows * first.slotsPerRow + second.rows * second.slotsPerRow);
++    expect(checkOneToOne(plan, tapesFromSlots(plan))).toEqual([]);
+   });
+ });
+ 
+@@ -69,17 +72,20 @@ describe('slotWorld', () => {
+   const insideCarcass = (cabinet: Cabinet, point: { x: number; y: number; z: number }): boolean => {
+     const format = formatOf(cabinet.format);
+     const { min, max } = cabinet.box;
++    const faceIsX = cabinet.facing.endsWith('x');
++    const halfX = (faceIsX ? format.depthM : format.thicknessM) / 2;
++    const halfZ = (faceIsX ? format.thicknessM : format.depthM) / 2;
+     return (
+-      point.x > min.x + format.depthM / 2 - 1e-9 &&
+-      point.x < max.x - format.depthM / 2 + 1e-9 &&
++      point.x > min.x + halfX - 1e-9 &&
++      point.x < max.x - halfX + 1e-9 &&
+       point.y > min.y + format.widthM / 2 - 1e-9 &&
+       point.y < max.y - format.widthM / 2 + 1e-9 &&
+-      point.z > min.z - 1e-9 &&
+-      point.z < max.z + 1e-9
++      point.z > min.z + halfZ - 1e-9 &&
++      point.z < max.z - halfZ + 1e-9
+     );
+   };
+ 
+-  it('places all 256 slots of every cabinet inside its carcass', () => {
++  it('places every slot inside its carcass', () => {
+     for (const cabinet of CABINETS) {
+       for (let row = 0; row < cabinet.rows; row += 1) {
+         for (let slot = 0; slot < cabinet.slotsPerRow; slot += 1) {
+@@ -118,7 +124,7 @@ describe('slotWorld', () => {
+     expect(nextShelf.z).toBeCloseTo(first.z, 6);
+   });
+ 
+-  it('gives each row eight distinct slot positions, in order', () => {
++  it('gives each row distinct slot positions, in order', () => {
+     const cabinet = cabinetOf('transparent');
+     const channel = rowChannels(cabinet)[0];
+     for (let slot = 1; slot < cabinet.slotsPerRow; slot += 1) {
+@@ -143,34 +149,24 @@ describe('the room the cabinets stand in', () => {
+     }
+   });
+ 
+-  it('keeps the service aisle between the -X bank and the islands at 1.50 m or more', () => {
+-    const bankFace = Math.max(cabinetOf('standard').box.max.x, cabinetOf('double_wide').box.max.x);
+-    const islandBack = Math.min(cabinetOf('transparent').box.min.x, cabinetOf('slipcase').box.min.x);
+-    expect(islandBack - bankFace).toBeGreaterThanOrEqual(1.5 - 1e-9);
+-  });
+-
+   it('keeps every cabinet face reachable', () => {
+     for (const cabinet of CABINETS) {
+-      const reach = 0.3;
+-      const corridor =
+-        cabinet.facing === '+x'
+-          ? { minX: cabinet.box.max.x, maxX: cabinet.box.max.x + reach, minZ: cabinet.box.min.z, maxZ: cabinet.box.max.z }
+-          : { minX: cabinet.box.min.x, maxX: cabinet.box.max.x, minZ: cabinet.box.max.z, maxZ: cabinet.box.max.z + reach };
++      const corridor = approach(cabinet);
+       for (const other of CABINETS) {
+-        if (other.format === cabinet.format) continue;
++        if (other === cabinet) continue;
+         const overlaps =
+-          corridor.minX < other.box.max.x &&
+-          corridor.maxX > other.box.min.x &&
+-          corridor.minZ < other.box.max.z &&
+-          corridor.maxZ > other.box.min.z;
++          corridor.x - corridor.w / 2 < other.box.max.x - 1e-6 &&
++          corridor.x + corridor.w / 2 > other.box.min.x + 1e-6 &&
++          corridor.z - corridor.d / 2 < other.box.max.z - 1e-6 &&
++          corridor.z + corridor.d / 2 > other.box.min.z + 1e-6;
+         expect(overlaps, `${cabinet.format}'s corridor runs into ${other.format}`).toBe(false);
+       }
+     }
+   });
+ 
+-  it('collides the five carcasses', () => {
++  it('adds a walk collider for each carcass', () => {
+     const colliders = cabinetColliders();
+-    expect(colliders).toHaveLength(5);
++    expect(colliders).toHaveLength(CABINETS.length);
+     for (const collider of colliders) {
+       expect(collider.max.x).toBeGreaterThan(collider.min.x);
+       expect(collider.max.z).toBeGreaterThan(collider.min.z);
+diff --git a/threejs/tests/unit/shop-layout.spec.ts b/threejs/tests/unit/shop-layout.spec.ts
+index dd84984..dfef846 100644
+--- a/threejs/tests/unit/shop-layout.spec.ts
++++ b/threejs/tests/unit/shop-layout.spec.ts
+@@ -1,8 +1,25 @@
+ import { describe, expect, it } from 'vitest';
+ import { SHOP_LAYOUT } from '../../src/three/shop-layout';
+-import { approach, inspectLayout, resizeRoom } from '../../src/three/shop-layout-rules';
++import { approach, inspectLayout, resizeCabinetShelfSection, resizeRoom } from '../../src/three/shop-layout-rules';
++import { deriveCabinet, minimumShelfSectionHeight } from '../../src/three/cabinets';
+ 
+ describe('shop layout editor rules', () => {
++  it('keeps the cabinet on the floor and its closed base fixed when resizing shelves', () => {
++    const layout = structuredClone(SHOP_LAYOUT);
++    const cabinet = layout.cabinets[0];
++    const base = cabinet.cupboard;
++    cabinet.box.min.y = .2;
++    resizeCabinetShelfSection(cabinet, -.5, layout.room.height);
++    expect(cabinet.box.min.y).toBe(0);
++    expect(cabinet.cupboard).toBe(base);
++    expect(cabinet.box.max.y - base).toBeCloseTo(minimumShelfSectionHeight(cabinet));
++    const short = deriveCabinet(cabinet);
++
++    resizeCabinetShelfSection(cabinet, 100, layout.room.height);
++    expect(cabinet.box.max.y).toBe(layout.room.height);
++    expect(cabinet.cupboard).toBe(base);
++    expect(deriveCabinet(cabinet).shelves).toBeGreaterThan(short.shelves);
++  });
+   it('migrates the current layout without blocking a save',()=>{
+     expect(inspectLayout(SHOP_LAYOUT).issues.filter(i=>!i.warning)).toEqual([]);
+   });
