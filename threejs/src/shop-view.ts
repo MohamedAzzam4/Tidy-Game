@@ -23,8 +23,9 @@ import { SHOP_SPAWN } from './three/shop-room';
 import { createShopScene, createTapeIndex } from './three/shop-scene';
 import { createModel } from './game/model';
 import { shopBoard, shopModelOptions } from './game/shop-worldgen';
-import { arrive, emptyInventory, pickUp, seat as seatTape, seatsOf, unseat } from './game/shop-inventory';
-import { jobProgress } from './game/shop-job';
+import { arrive, emptyInventory, locationOf, pickUp, seat as seatTape, seatsOf, unseat } from './game/shop-inventory';
+import { commitDelivery, initialDeliveryState, jobProgress, planDelivery, rowComplete, type DeliveryState } from './game/shop-job';
+import { outstandingIn, seatedIn } from './game/shop-inventory';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
@@ -79,6 +80,12 @@ export interface ShopHandle {
     place(homeKey: string, destinationKey: string): boolean;
     /** Where a tape is: seated, held, or absent. */
     where(homeKey: string): string | null;
+    /** Bring the next delivery, if the shop owes one. Answers what arrived. */
+    deliver(): readonly string[];
+    /** How many cabinets are open and what has been issued. */
+    delivery(): { openCount: number; issued: number[] };
+    /** The tapes waiting on the intake table, in delivery order. */
+    pending(): string[];
   };
   /** P03b: the frame instrumentation the evidence run reads. */
   instrument?: {
@@ -253,27 +260,38 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   // the job, so a pick and a placement are counted by the same rules the tests
   // have held since P02 - the render follows the model rather than being a
   // picture of it.
+  //
+  // The room starts empty. The first batch arrives from the first cabinet's
+  // queue and everything else stays queued until the player has filed it, which
+  // is the delivery flow the plan asks for rather than a room stocked up front.
   const game = (() => {
     if (!options.job) return null;
     const built = shopBoard(options.job);
     const model = createModel(built.board, shopModelOptions(options.job));
     const inventory = emptyInventory();
-    // Every tape starts in its slot: this is the stocked room P03b proved, with
-    // the delivery flow arriving in the next increment.
-    const cells = new Map<string, number>();
-    let cell = 0;
-    for (const key of options.job.homeKeys) {
-      cells.set(key, cell);
-      cell += 1;
-    }
-    arrive(inventory, cells);
-    for (const row of options.job.rows) {
-      for (const key of row.homeKeys) {
-        pickUp(inventory, key);
-        seatTape(inventory, key, key);
-      }
-    }
-    return { built, model, inventory };
+    let delivery: DeliveryState = initialDeliveryState(options.job);
+    const groupOf = (key: string): number | undefined =>
+      options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+    const view = {
+      seated: (cabinetId: string) => seatedIn(inventory, cabinetId),
+      outstanding: (cabinetId: string) => outstandingIn(inventory, cabinetId),
+      rowsMatch: (cabinetId: string) => {
+        const cabinet = options.job!.cabinets.find((candidate) => candidate.id === cabinetId);
+        if (!cabinet) return false;
+        const seats = seatsOf(inventory, groupOf);
+        return cabinet.rows.every((row) => rowComplete(row, seats));
+      },
+      settled: () => true,
+    };
+    const deliver = (): readonly string[] => {
+      const proposal = planDelivery(options.job!, delivery, view);
+      if (proposal.kind === 'none') return [];
+      const cells = new Map(proposal.keys.map((key, index) => [key, index]));
+      if (!arrive(inventory, cells)) return [];
+      delivery = commitDelivery(options.job!, delivery, proposal);
+      return proposal.keys;
+    };
+    return { built, model, inventory, deliver, delivery: () => delivery, view };
   })();
   let seated = 0;
   const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number }[] = [];
@@ -294,6 +312,14 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, facingYaw[cabinet.facing] - Math.PI / 2, 0));
     matrix.compose(at, quaternion, new THREE.Vector3(1, 1, 1));
     const id = slot.index;
+    const seatedNow = game && slot.homeKey ? locationOf(game.inventory, slot.homeKey)?.kind === 'seated' : true;
+    if (!seatedNow) {
+      // Not in the room yet: the instance keeps its identity and loses its size,
+      // which is how a queued tape stays out of the way without a second pool.
+      const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+      pools.writeMatrix(id, hidden);
+      continue;
+    }
     pools.writeMatrix(id, matrix);
     // Without these two the decal's atlas cell is whatever the attribute was
     // born with, which draws stripes on the face instead of a label.
@@ -302,6 +328,44 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group });
     if (index && slot.homeKey) index.place(slot.homeKey, id);
     seated += 1;
+  }
+
+  // P03c: the first delivery, then the pending tapes laid out on the intake
+  // table so there is something to pick up.
+  const syncIntake = (): void => {
+    if (!game) return;
+    const surface = shop.surfaces.get('table-1');
+    if (!surface) return;
+    const margin = 0.01;
+    const startX = surface.min.x + 0.08;
+    const startZ = surface.min.z + 0.08;
+    const width = surface.max.x - surface.min.x - 0.12;
+    let cursorX = startX;
+    let cursorZ = startZ;
+    let lineDepth = 0;
+    for (const [key, place] of game.inventory.places) {
+      if (place.kind !== 'pending') continue;
+      const id = game.built.idOfKey.get(key);
+      if (id === undefined) continue;
+      const format = pools.formatOfTape(id);
+      const stepX = format.widthM + margin;
+      const stepZ = format.depthM + margin;
+      if (cursorX + stepX > startX + width) {
+        cursorX = startX;
+        cursorZ += lineDepth + margin;
+        lineDepth = 0;
+      }
+      const at = new THREE.Vector3(cursorX + format.widthM / 2, surface.max.y + format.thicknessM / 2, cursorZ + format.depthM / 2);
+      pools.writeMatrix(id, new THREE.Matrix4().makeTranslation(at.x, at.y, at.z));
+      const row = options.job!.rows.find((candidate) => key.startsWith(`${candidate.rowKey}/`));
+      pools.writeColor(id, shellColor(row?.group ?? 0));
+      cursorX += stepX;
+      lineDepth = Math.max(lineDepth, stepZ);
+    }
+  };
+  if (game) {
+    game.deliver();
+    syncIntake();
   }
 
   // What the first tape actually occupies, so the placard's height is measured
@@ -631,11 +695,16 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       milestones: () => game.model.milestones(),
       pick: (homeKey) => {
         const before = game.inventory.places.get(homeKey);
-        if (!before || before.kind !== 'seated') return false;
-        if (!unseat(game.inventory, homeKey)) return false;
-        const id = game.built.idOfKey.get(homeKey);
-        if (id !== undefined) game.model.unfile(id);
-        return true;
+        if (!before) return false;
+        if (before.kind === 'seated') {
+          if (!unseat(game.inventory, homeKey)) return false;
+          const id = game.built.idOfKey.get(homeKey);
+          if (id !== undefined) game.model.unfile(id);
+          return true;
+        }
+        // A pending or loose tape is picked up the same way a seated one is:
+        // the hand does not care where the tape came from.
+        return pickUp(game.inventory, homeKey);
       },
       place: (homeKey, destinationKey) => {
         const place = game.inventory.places.get(homeKey);
@@ -653,6 +722,17 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         return true;
       },
       where: (homeKey) => game.inventory.places.get(homeKey)?.kind ?? null,
+      deliver: () => {
+        const arrived = game.deliver();
+        syncIntake();
+        return arrived;
+      },
+      delivery: () => ({ openCount: game.delivery().openCount, issued: [...game.delivery().issued] }),
+      pending: () => {
+        const keys: string[] = [];
+        for (const [key, place] of game.inventory.places) if (place.kind === 'pending') keys.push(key);
+        return keys;
+      },
     };
   }
 

@@ -1004,3 +1004,21 @@ Not built yet: the delivery flow (an empty board, batches arriving, the advance 
 Last good checkpoint, rollback and next executable check: commit for P03c-1 on cb88efc; rollback =
   revert src/shop-view.ts to the P03b state (the game handle is additive); next check = the delivery
   flow, so a fresh profile starts with its first batch rather than a full room
+
+**The delivery flow (P03c, second increment) - DONE 2026-12-14.** The play route now starts with an
+  **empty room** and takes its stock from the job's queue through the same rule the tests have held
+  since P02b: `planDelivery` -> `arrive` -> `commitDelivery`, with `seated`/`outstanding`/`rowsMatch`
+  read from the inventory. Queued tapes keep their instance and are drawn at zero scale, so a tape
+  that has not arrived is neither visible nor a second pool; arrived tapes are laid out on the
+  `table-1` surface so there is something to pick up. `__SHOP_PLAY__.game` gains `deliver()`,
+  `delivery()` and `pending()`.
+
+Browser probe on the real route (480x270, capture mode, zero page errors): a fresh profile reads
+  **0/3240**, the first delivery issues 24 with one cabinet open, 24 tapes wait on the intake table;
+  picking one and filing it into its own slot gives **1/3240** with the tape reading `seated`; asking
+  for another delivery returns nothing while 23 tapes are still outstanding, which is the advance
+  predicate doing its job rather than a shortcut. `npm run build` -> 0; `tsc --noEmit` -> 0.
+
+Not built yet: real input (raycast pick against the front planes with the 1.05 m reach, B to file
+  from carry slots, Q throw, Esc release), the repair loop, the notebook and unlocks, the shop-mini
+  fixture and the journey evidence.
