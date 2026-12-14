@@ -744,10 +744,22 @@ What the tests pin: a round trip; oversize refused at encode and at decode; trun
   version, wrong rules, bad revision; a non-unit quaternion; one tape in two places; an unknown key;
   an over-issued cabinet; a foreign `jobHash`; the job hash stable per seed and moving with the seed;
   the layout hash ignoring order and noticing a change.
-Not built yet: the `acts` and per-placement facts the badges read (path enum, carry-load ids,
-  distance, prior mistakes), the original-stack membership and load ids, the `pendingDelivery`
-  recheck on restore, the writer's generation and dirty-flush discipline, the recovery view, and the
-  route wiring with its size preflight.
+**The acts, the loads and the pending token (P03a, second increment) - DONE 2026-12-14.**
+  `run.acts` carries `everMisfiled` (cumulative), `misfileRecovered` and `longCarryFiled` as
+  non-negative integers, unique row-key lists for By Hand, One Trip and One Stack, per-cabinet
+  top/bottom flags, and per-placement facts (`path` hand|carry|batch, nullable `carryLoadId`, finite
+  non-negative `distanceM`) with the keys that still carry an uncorrected mistake - current
+  placement only, which is why they are cleared on removal. `run.loads` is the monotonic ledger:
+  `nextLoadId`, the active load or null, and each load's ordered keys and frozen credited row.
+  Validation refuses a negative distance, a reused load id, an active load that is not in the
+  ledger, and a load id at or past `nextLoadId`. `recheckPendingDelivery` applies a token only when
+  the cabinet still exists and the expected issued count still holds (an advance must also still be
+  the current cabinet); otherwise it is dropped as stale, never replayed. Three tests. `npm test` →
+  0, **576 passed / 576** (45 files).
+
+Not built yet: the writer's generation and dirty-flush discipline, the recovery view with its
+  Export original / Retry / confirmed fresh job, the boot order and size preflight, and the route
+  wiring - which is where `src/main.ts` enters the allowlist.
 Last good checkpoint, rollback and next executable check: commit for P03a-1 on cdf7af9; rollback =
   delete the two new source files and the two specs (nothing imports them); next check = the acts
   and placement facts, then the pending-delivery recheck

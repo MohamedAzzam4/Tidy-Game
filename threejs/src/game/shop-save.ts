@@ -88,6 +88,56 @@ export interface ShopMilestoneRecord {
   job: boolean;
 }
 
+/**
+ * Where a seated tape came from, and how far it was carried: the facts the
+ * badges read. `path` is how it reached the row - in hand, from a carry load, or
+ * in a batch; `carryLoadId` names the load it came out of, null when it came by
+ * hand; `distanceM` is what the player actually carried it, in metres.
+ */
+export type PlacementPath = 'hand' | 'carry' | 'batch';
+
+export interface PlacementFact {
+  key: string;
+  path: PlacementPath;
+  carryLoadId: number | null;
+  distanceM: number;
+}
+
+/**
+ * The run's acts. `everMisfiled` is cumulative on purpose - it is what makes
+ * Clean Finish something he did rather than a free ride - while `placements` and
+ * `priorMistakes` describe the *current* placement only and are cleared when a
+ * tape leaves.
+ */
+export interface ShopActs {
+  everMisfiled: boolean;
+  misfileRecovered: number;
+  longCarryFiled: number;
+  handFiledRows: string[];
+  batchRows: string[];
+  stackRows: string[];
+  /** Per cabinet: has its highest row, its lowest row, or both, been filed into. */
+  cabinetExtremes: Record<string, { top: boolean; bottom: boolean }>;
+  placements: PlacementFact[];
+  /** Keys that have a mistake on record and have not yet been corrected. */
+  priorMistakes: string[];
+}
+
+export interface CarryLoad {
+  id: number;
+  /** The keys the load started with, in the order they were picked up. */
+  keys: string[];
+  /** The row the load is credited to, frozen on the first filing. */
+  creditedRow: string | null;
+}
+
+export interface LoadLedger {
+  /** Monotonic: never reused, never rewound. */
+  nextLoadId: number;
+  activeLoadId: number | null;
+  loads: CarryLoad[];
+}
+
 export interface PendingDelivery {
   kind: 'refill' | 'advance';
   cabinetId: string;
@@ -108,6 +158,8 @@ export interface ShopRun {
   camera: ShopCamera;
   milestones: ShopMilestoneRecord;
   pendingDelivery: PendingDelivery | null;
+  acts: ShopActs;
+  loads: LoadLedger;
 }
 
 export interface ShopRecord {
@@ -237,6 +289,45 @@ function checkShape(record: Record<string, unknown>): RecoveryReason | null {
   if (!milestones || !isStringArray(milestones.rows) || !isStringArray(milestones.cabinets)) return 'bad-structure';
   if (!Array.isArray(milestones.combos) || !milestones.combos.every(isInteger)) return 'bad-number';
   if (typeof milestones.job !== 'boolean') return 'bad-structure';
+
+  const acts = run.acts;
+  if (!acts || typeof acts.everMisfiled !== 'boolean') return 'bad-structure';
+  if (!isInteger(acts.misfileRecovered) || acts.misfileRecovered < 0) return 'bad-number';
+  if (!isInteger(acts.longCarryFiled) || acts.longCarryFiled < 0) return 'bad-number';
+  for (const list of [acts.handFiledRows, acts.batchRows, acts.stackRows, acts.priorMistakes]) {
+    if (!isStringArray(list) || !unique(list)) return 'duplicate-key';
+  }
+  if (!acts.cabinetExtremes || typeof acts.cabinetExtremes !== 'object') return 'bad-structure';
+  for (const flags of Object.values(acts.cabinetExtremes)) {
+    if (!flags || typeof flags.top !== 'boolean' || typeof flags.bottom !== 'boolean') return 'bad-structure';
+  }
+  if (!Array.isArray(acts.placements)) return 'bad-structure';
+  const placed = acts.placements.map((fact) => fact?.key);
+  if (placed.some((key) => typeof key !== 'string')) return 'bad-structure';
+  if (!unique(placed as string[])) return 'duplicate-key';
+  for (const fact of acts.placements) {
+    if (fact.path !== 'hand' && fact.path !== 'carry' && fact.path !== 'batch') return 'bad-structure';
+    if (fact.carryLoadId !== null && (!isInteger(fact.carryLoadId) || fact.carryLoadId < 0)) return 'bad-number';
+    if (!isFiniteNumber(fact.distanceM) || fact.distanceM < 0) return 'bad-number';
+  }
+
+  const loads = run.loads;
+  if (!loads || !isInteger(loads.nextLoadId) || loads.nextLoadId < 1) return 'bad-number';
+  if (loads.activeLoadId !== null) {
+    if (!isInteger(loads.activeLoadId) || loads.activeLoadId >= loads.nextLoadId) return 'bad-number';
+    if (!Array.isArray(loads.loads) || !loads.loads.some((load) => load?.id === loads.activeLoadId)) {
+      return 'bad-structure';
+    }
+  }
+  if (!Array.isArray(loads.loads)) return 'bad-structure';
+  const loadIds = loads.loads.map((load) => load?.id);
+  if (loadIds.some((id) => !isInteger(id) || (id as number) >= loads.nextLoadId)) return 'bad-number';
+  if (!unique(loadIds.map(String))) return 'duplicate-key';
+  const loadedKeys = loads.loads.flatMap((load) => (Array.isArray(load?.keys) ? load.keys : []));
+  if (!unique(loadedKeys)) return 'duplicate-key';
+  for (const load of loads.loads) {
+    if (load.creditedRow !== null && typeof load.creditedRow !== 'string') return 'bad-structure';
+  }
 
   if (run.pendingDelivery !== null) {
     const pending = run.pendingDelivery;
@@ -385,4 +476,29 @@ export function layoutHashOf(layout: LayoutHashInput): string {
     cabinets: [...layout.cabinets].sort(byId),
     props: [...layout.props].sort(byId),
   });
+}
+
+/**
+ * The pending delivery token, rechecked against the state it was written
+ * against. The plan's rule: apply once and clear, and a stale token never
+ * overwrites an applied delivery - so the authoritative cursors decide, not the
+ * token. A token whose cabinet is gone or whose expected count no longer holds
+ * is dropped, not replayed.
+ */
+export type PendingDeliveryCheck =
+  | { kind: 'apply'; delivery: PendingDelivery }
+  | { kind: 'drop'; reason: 'none' | 'unknown-cabinet' | 'stale' };
+
+export function recheckPendingDelivery(
+  record: ShopRecord,
+  job: ShopJob,
+): PendingDeliveryCheck {
+  const pending = record.run.pendingDelivery;
+  if (!pending) return { kind: 'drop', reason: 'none' };
+  const index = job.cabinets.findIndex((cabinet) => cabinet.id === pending.cabinetId);
+  if (index < 0) return { kind: 'drop', reason: 'unknown-cabinet' };
+  const issued = record.run.issued[pending.cabinetId] ?? 0;
+  if (issued !== pending.expectedIssued) return { kind: 'drop', reason: 'stale' };
+  if (pending.kind === 'advance' && record.run.openCount !== index + 1) return { kind: 'drop', reason: 'stale' };
+  return { kind: 'apply', delivery: pending };
 }

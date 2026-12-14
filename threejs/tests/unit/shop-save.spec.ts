@@ -8,6 +8,7 @@ import {
   encodeShopRecord,
   jobHashOf,
   layoutHashOf,
+  recheckPendingDelivery,
   type ShopRecord,
 } from '../../src/game/shop-save';
 
@@ -61,6 +62,18 @@ const recordFor = (built = job()): ShopRecord => {
       camera: { x: 0, y: 1.6, z: 2, yaw: 0, pitch: 0 },
       milestones: { rows: [], combos: [], cabinets: [], job: false },
       pendingDelivery: null,
+      acts: {
+        everMisfiled: false,
+        misfileRecovered: 0,
+        longCarryFiled: 0,
+        handFiledRows: [],
+        batchRows: [],
+        stackRows: [],
+        cabinetExtremes: {},
+        placements: [],
+        priorMistakes: [],
+      },
+      loads: { nextLoadId: 1, activeLoadId: null, loads: [] },
     },
   };
 };
@@ -161,5 +174,74 @@ describe('the v3 record (P03a)', () => {
     const moved = layoutHashOf({ cabinets: [{ id: 'c1', x: 1 }, { id: 'c0', x: 3 }], props: [{ id: 'p0', y: 1 }] });
     expect(one).toBe(two);
     expect(one).not.toBe(moved);
+  });
+});
+
+describe('the acts, the loads and the pending token (P03a)', () => {
+  it('carries placement facts and a monotonic load ledger', () => {
+    const built = job();
+    const record = recordFor(built);
+    record.run.acts.placements = [
+      { key: record.run.seated[0].homeKey, path: 'carry', carryLoadId: 1, distanceM: 6.2 },
+      { key: record.run.seated[1].homeKey, path: 'hand', carryLoadId: null, distanceM: 0.4 },
+    ];
+    record.run.loads = { nextLoadId: 2, activeLoadId: null, loads: [{ id: 1, keys: [record.run.seated[0].homeKey], creditedRow: 'c0/0' }] };
+    const decoded = decodeShopRecord(roundTrip(record).text, { job: built });
+    expect(decoded.kind).toBe('ok');
+    if (decoded.kind !== 'ok') return;
+    expect(decoded.record.run.acts.placements).toHaveLength(2);
+    expect(decoded.record.run.loads.nextLoadId).toBe(2);
+  });
+
+  it('refuses a negative distance, a reused load id and an active load that is not there', () => {
+    const built = job();
+    const negative = recordFor(built);
+    negative.run.acts.placements = [{ key: negative.run.seated[0].homeKey, path: 'hand', carryLoadId: null, distanceM: -1 }];
+    expect(decodeShopRecord(roundTrip(negative).text, { job: built })).toMatchObject({
+      kind: 'recovery',
+      reason: 'bad-number',
+    });
+
+    const reused = recordFor(built);
+    reused.run.loads = {
+      nextLoadId: 3,
+      activeLoadId: null,
+      loads: [
+        { id: 1, keys: [], creditedRow: null },
+        { id: 1, keys: [], creditedRow: null },
+      ],
+    };
+    expect(decodeShopRecord(roundTrip(reused).text, { job: built })).toMatchObject({
+      kind: 'recovery',
+      reason: 'duplicate-key',
+    });
+
+    const ghost = recordFor(built);
+    ghost.run.loads = { nextLoadId: 4, activeLoadId: 3, loads: [{ id: 1, keys: [], creditedRow: null }] };
+    expect(decodeShopRecord(roundTrip(ghost).text, { job: built })).toMatchObject({
+      kind: 'recovery',
+      reason: 'bad-structure',
+    });
+  });
+
+  it('applies a pending delivery only when it still matches the cursors', () => {
+    const built = job();
+    const record = recordFor(built);
+    const cabinetId = built.cabinets[0].id;
+    record.run.pendingDelivery = { kind: 'refill', cabinetId, expectedIssued: 2 };
+    expect(recheckPendingDelivery(record, built)).toMatchObject({ kind: 'apply' });
+
+    record.run.pendingDelivery = { kind: 'refill', cabinetId, expectedIssued: 1 };
+    expect(recheckPendingDelivery(record, built)).toEqual({ kind: 'drop', reason: 'stale' });
+
+    record.run.pendingDelivery = { kind: 'refill', cabinetId: 'no-such', expectedIssued: 0 };
+    expect(recheckPendingDelivery(record, built)).toEqual({ kind: 'drop', reason: 'unknown-cabinet' });
+
+    record.run.pendingDelivery = { kind: 'advance', cabinetId, expectedIssued: 2 };
+    record.run.openCount = 2;
+    expect(recheckPendingDelivery(record, built)).toEqual({ kind: 'drop', reason: 'stale' });
+
+    record.run.pendingDelivery = null;
+    expect(recheckPendingDelivery(record, built)).toEqual({ kind: 'drop', reason: 'none' });
   });
 });
