@@ -1445,3 +1445,14 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   difference is in how the probe looked, not yet a finding about the game. Next run: use the spec's
   `readBox` helper verbatim in a probe, print `lastScale` beside the height, and settle whether the
   height grows by 5% at all.
+
+  Hover, what the numbers actually say (2026-12-14): the gate on `lastScale` is in place and the
+  shortfall is unchanged, so the nudge really does reach 1.05 before the box is read. A seated tape
+  is 0.092 m tall, so the expected top rise is 0.015 + 0.0023 = 0.0173 m, and the measured rise is
+  0.00115 m short - exactly half of 0.0023. In other words the box's height grew by 2.5% where the
+  scale says 5%. That points at the box, not the nudge: `tapeBox` almost certainly returns the
+  axis-aligned box of a *rotated* instance, and an AABB grows by less than the scale on a rotated
+  cassette. The next check is one read of `tapeBox` on a deliberately rotated instance, or a
+  comparison of the box's height before and after with the instance's own scale printed beside it.
+
+  `readingsurface.spec` passed, 2/2.
