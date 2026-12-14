@@ -1293,3 +1293,18 @@ tsc --noEmit -> 0; e2e shop-mini 3/3; unit 612/612.
   Still owed: the earned-balance purchase journey. The mini fixture completes at 4 spools and the
   cheapest purchase is 6, so that journey belongs on the full 200-row job (six completed rows, then
   `far-tray` at 6), as the plan says.
+
+**The picture follows the rules through either path (P03c, thirteenth increment) - DONE 2026-12-14.**
+  Reading the completion shot rather than trusting the log caught a real gap: the shots showed two
+  bays full and two empty while the model said four rows complete. The cause was that `syncSeated`
+  was called by the real-click path at its call site, so a placement through the handle moved the
+  model and the record but not the instance. `handle.game.place` now calls `syncSeated` itself, so a
+  handle placement and a real click are the same placement. The re-run at both resolutions shows all
+  four bays full in the completion shot, and the state is unchanged: `arrived 10` at the unlock,
+  `milestones {rows: 4, combos: 2, cabinets: 2, jobComplete: true}`, final reload `correct 20, filed
+  20, rows 4, combos 2, cabinets 2, ledger {rows:4, ceiling:4, available:4}`, zero page errors.
+
+  Seven shots at each of 1280x800 and 1920x1080 in `/downloads/evidence/P03c/`, with the step logs
+  beside them. Framing is `standAt`/`lookAtPoint` only; the placements are the handle's own functions,
+  the same ones the real pointer path calls, and the real-click path is proved separately in
+  `shop-play.spec.ts`.

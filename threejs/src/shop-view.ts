@@ -970,6 +970,10 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
           unseat(game.inventory, homeKey);
           return false;
         }
+        // The picture follows the rules, here rather than at the call site: a
+        // placement through the handle and a placement through a real click are
+        // the same placement, and only one of them was moving the instance.
+        syncSeated(destinationKey);
         settle();
         return true;
       },
