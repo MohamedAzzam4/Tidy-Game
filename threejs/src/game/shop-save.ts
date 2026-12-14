@@ -638,8 +638,8 @@ export interface BootInput {
   v1Present?: boolean;
   /** The layout's own size range, as a predicate the page supplies. */
   isValidSize: (sizePercent: number) => boolean;
-  /** The job for a size, or null when the size cannot produce one. */
-  jobForSize: (sizePercent: number) => ShopJob | null;
+  /** The job a record's size and seed produce, or null when they cannot. */
+  jobForSize: (sizePercent: number, seed: number) => ShopJob | null;
   limit?: number;
 }
 
@@ -672,7 +672,7 @@ export function planShopBoot(input: BootInput): BootPlan {
 
   const record = decoded.record;
   const saved = sizeOf(record);
-  const job = saved === null ? null : input.jobForSize(saved);
+  const job = saved === null ? null : input.jobForSize(saved, record.seed);
   if (saved === null || job === null || !input.isValidSize(saved)) {
     return {
       kind: 'recovery',

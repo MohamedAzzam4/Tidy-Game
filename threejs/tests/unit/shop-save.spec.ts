@@ -317,7 +317,7 @@ describe('the boot order (P03a)', () => {
     requestedSize: null as number | null,
     v1Present: false,
     isValidSize: (size: number) => sizes.has(size),
-    jobForSize: (size: number) => (sizes.has(size) ? built : null),
+    jobForSize: (size: number, seed: number) => (sizes.has(size) && seed === built.seed ? built : null),
     ...patch,
   });
 

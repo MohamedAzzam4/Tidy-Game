@@ -18,6 +18,9 @@ import {
   type SaveStorage,
 } from './game/save';
 import { TAPE_SIZE } from './three/layout';
+import { CABINETS } from './three/cabinets';
+import { createShopJob } from './game/shop-job';
+import { SHOP_SAVE_KEY, planShopBoot, type BootPlan } from './game/shop-save';
 
 /**
  * Boot the app: one renderer, one scene, one requestAnimationFrame loop.
@@ -128,6 +131,18 @@ const urlForSize = (percent: number): string => {
   if (percent === TAPE_SIZE.defaultPercent) url.searchParams.delete('tapeSize');
   else url.searchParams.set('tapeSize', String(percent));
   return url.toString();
+};
+
+const exportBytesAs = (raw: string, name: string): void => {
+  const blob = new Blob([raw], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${name}.json`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 const exportBytes = (raw: string): void => {
@@ -376,6 +391,136 @@ const bootRoom = (): void => {
   attempt();
 };
 
+// --- P03a: the shop's storage boundary, behind ?playShop=1 ------------------
+//
+// The order the plan asks for, and the reason it is one function rather than a
+// few lines at the bottom of this file: select the route, guard the storage
+// getters, read the v3 envelope, decide the size, and only then say what the
+// page is. Nothing on this path writes. The shop's own gameplay arrives in
+// P03c; what this proves is that the boundary is real through the real entry -
+// a fresh profile, a resumable one, a v1 record explained, and a broken one
+// held in recovery with every automatic write suppressed.
+const bootPlayShop = (): void => {
+  const probe = probeStorage(() => window.localStorage);
+  if (probe.status === 'blocked') {
+    showRecovery({
+      heading: 'The shop cannot reach its save',
+      reasons: probe.problems,
+      bytes: null,
+      actions: [{ label: 'Retry', primary: true, run: bootPlayShop }],
+    });
+    return;
+  }
+
+  const storage = probe.storage;
+  let stored: string | null = null;
+  let v1Present = false;
+  try {
+    stored = storage.getItem(SHOP_SAVE_KEY);
+  } catch {
+    stored = null;
+  }
+  try {
+    v1Present = storage.getItem(SAVE_KEY) !== null;
+  } catch {
+    v1Present = false;
+  }
+
+  const requestedRaw = params.get('tapeSize');
+  const requestedSize = requestedRaw === null ? null : Number(requestedRaw);
+
+  const plan: BootPlan = planShopBoot({
+    stored,
+    requestedSize,
+    v1Present,
+    isValidSize: (sizePercent) =>
+      Number.isInteger(sizePercent) && sizePercent >= TAPE_SIZE.min && sizePercent <= TAPE_SIZE.max,
+    // The job comes from the catalogue this build ships, so the hash it makes
+    // is the hash a record written by this build carries. P03b makes the job
+    // size-specific; until then a size is a range check.
+    jobForSize: (_sizePercent, seed) => createShopJob(CABINETS, seed),
+  });
+
+  if (plan.kind === 'recovery') {
+    const resumeAt = plan.offerResumeAt;
+    showRecovery({
+      heading: "The shop's saved run could not be read",
+      reasons: [
+        `${plan.detail} (${plan.reason}).`,
+        'Nothing has been changed, and the shop will not write while this screen is open.',
+        ...(resumeAt === null ? [] : [`The file was saved at ${resumeAt}%, so resuming is offered at that size.`]),
+      ],
+      bytes: stored,
+      actions: [
+        { label: 'Retry', primary: true, run: bootPlayShop },
+        { label: 'Export the original', run: () => exportBytesAs(stored ?? '', SHOP_SAVE_KEY) },
+        ...(resumeAt === null
+          ? []
+          : [{ label: `Resume at ${resumeAt}%`, run: () => window.location.assign(urlForSize(resumeAt)) }]),
+        { label: 'Open the original room', run: () => window.location.assign(roomUrl()) },
+      ],
+    });
+    return;
+  }
+
+  showShopBoundary(plan);
+};
+
+/** The shop boundary's own screen: what was found, and the way back to the room. */
+const showShopBoundary = (plan: Exclude<BootPlan, { kind: 'recovery' }>): void => {
+  clearRecovery();
+  const panel = document.createElement('section');
+  panel.dataset.shopBoundary = '';
+  panel.style.cssText = [
+    'position:fixed', 'inset:0', 'z-index:9999', 'display:flex', 'flex-direction:column',
+    'gap:.75rem', 'padding:2.5rem', 'background:#f6ecd8', 'color:#2c1b15',
+    'font:16px/1.5 system-ui, sans-serif', 'overflow:auto',
+  ].join(';');
+
+  const heading = document.createElement('h1');
+  heading.textContent = plan.kind === 'resume' ? 'The shop found your run' : 'The shop is ready for a new run';
+  heading.style.cssText = 'margin:0;font-size:1.5rem';
+  panel.append(heading);
+
+  const lines: string[] = [];
+  if (plan.kind === 'resume') {
+    lines.push(`Read revision ${plan.record.revision} at ${plan.sizePercent}%.`);
+    lines.push(`${plan.record.lifetime.paidRowKeys.length} row spools paid, ${plan.record.run.seated.length} tapes seated.`);
+  } else {
+    lines.push(`A new profile at ${plan.sizePercent}%${plan.source === 'requested' ? ', from the address' : ''}.`);
+    if (plan.v1Present) {
+      lines.push(
+        "The original room keeps its own save under its own key. This profile is separate, starts empty, and leaves that file exactly as it is.",
+      );
+    }
+  }
+  lines.push("The shop's own screen arrives in P03c. Nothing on this page writes.");
+
+  const list = document.createElement('ul');
+  list.dataset.shopBoundaryLines = '';
+  list.style.cssText = 'margin:0;padding-left:1.25rem;max-width:60ch';
+  for (const line of lines) {
+    const item = document.createElement('li');
+    item.textContent = line;
+    list.append(item);
+  }
+  panel.append(list);
+
+  const room = document.createElement('button');
+  room.textContent = 'Open the original room';
+  room.style.cssText = 'align-self:flex-start;padding:.6rem 1rem;font:inherit;cursor:pointer';
+  room.addEventListener('click', () => window.location.assign(roomUrl()));
+  panel.append(room);
+
+  document.body.append(panel);
+};
+
+const roomUrl = (): string => {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('playShop');
+  return url.toString();
+};
+
 const params = new URLSearchParams(window.location.search);
 if (params.has('factory')) {
   // Step 1: the five-format factory sheet, on the real game page.
@@ -383,6 +528,9 @@ if (params.has('factory')) {
 } else if (params.has('shop')) {
   // Step 2, phase 1: the shop beside the old room, on the real page.
   bootShop(document.body);
+} else if (params.has('playShop')) {
+  // P03a: the shop's storage boundary, through its real entry.
+  bootPlayShop();
 } else if (params.has('probe')) {
   bootProbe(document.body);
 } else {

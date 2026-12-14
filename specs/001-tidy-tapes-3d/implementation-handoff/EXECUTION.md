@@ -33,7 +33,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
 | P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing, the advance predicate, the inventory, the zone order and both prompts are in and tested (33 tests across `shop-job.spec.ts` and `shop-inventory.spec.ts`); the worldgen extraction into the shop board is not |
 | P02c | All rewards and counts | ACTIVE | the rules over what is seated, the milestone ladder, One Trip's reservation and a job-shaped `createModel` are in and tested (20 tests); achievements, combo streak, paid-key totals and B01 through the real model are not |
-| P03a | Save schema and conflict protection | ACTIVE | v3 record, canonical SHA-256, the reader's refusals and both hashes are in and tested (12 tests in `shop-save.spec.ts` and `sha256.spec.ts`); the acts and placement facts, the pending-delivery recheck, the writer's generation discipline and the route wiring are not |
+| P03a | Save schema and conflict protection | PASS | v3 record with its refusals, both hashes, acts and load ledger, pending-token recheck, writer discipline and boot order, all unit tested (24 tests), and the route wired behind `?playShop=1` with six browser scenarios in `evidence/P03a/` |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
 | P03c | Playable shop, purchases and repair | TODO | — |
 | P03d | Level of detail, measured budget | TODO | — |
@@ -785,3 +785,33 @@ Not built yet: the v1 explanation on first shop visit as page copy, the guarded 
 Last good checkpoint, rollback and next executable check: commit for P03a-1 on cdf7af9; rollback =
   delete the two new source files and the two specs (nothing imports them); next check = the acts
   and placement facts, then the pending-delivery recheck
+
+**The route, wired and verified through its real entry (P03a, fifth increment) - DONE 2026-12-14.**
+  `src/main.ts` gains a `?playShop=1` branch that takes the plan's order: select the route, guard the
+  storage getters with the existing probe, read the v3 envelope, decide the size through
+  `planShopBoot`, and only then render. Nothing on the path writes. A fresh profile gets a boundary
+  screen that names its size and explains, when a v1 record exists, that the room keeps its own save
+  under its own key and that this profile starts empty; a resumable profile gets its revision, size,
+  paid spools and seated count; anything broken goes to the existing recovery screen with Retry,
+  Export the original, Resume at the saved size when there is one, and Open the original room. The
+  room's own route, its key and its recovery are untouched, and the branch sits before `probe` so no
+  other route's behaviour changes.
+
+Browser evidence, `evidence/P03a/` (six scenarios, 1280x800, DPR 1, real dev entry, zero page
+  errors in every one, and localStorage byte counts unchanged in every one):
+
+| scenario | address | shown | actions |
+|---|---|---|---|
+| shop-fresh | `?playShop=1` | The shop is ready for a new run, at 150% | Open the original room |
+| shop-v1-explained | `?playShop=1`, v1 key present | the same, plus the separate-profiles explanation | Open the original room |
+| shop-resume | `?playShop=1`, valid v3 | The shop found your run: revision 4 at 100%, 1 spool, 0 seated | Open the original room |
+| shop-broken | `?playShop=1`, truncated v3 | recovery, `truncated`, file unchanged | Retry, Export the original, Open the original room |
+| shop-conflict | `?playShop=1&tapeSize=150`, v3 saved at 100% | recovery, `size-conflict`, offers Resume at 100% | Retry, Export, Resume at 100%, Open the room |
+| room-still-boots | `/` with a v3 record present | the room, ready | — |
+
+  The room's only console output is the known r186 `PCFSoftShadowMap` downgrade recorded in P00
+  (P04, his eyes). `npm test` → 0, **584 passed / 584**; build 0; `tsc --noEmit` 0.
+
+**P03a is complete.** What is deliberately absent is the shop's own screen: the plan puts it in
+  P03c, and this increment proves the storage boundary rather than the shop. Next: P03b's real
+  scene, controls and collisions.
