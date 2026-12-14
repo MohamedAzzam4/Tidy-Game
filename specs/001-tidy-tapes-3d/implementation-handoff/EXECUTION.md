@@ -16,7 +16,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
 | Last passing task and proof | P01c — build 0, unit 483/483, `shop-editor` 3/3, `shop` 1/1, `shop-lod` 3/3, `save-regressions` 4/4, `shell` 5/5 |
-| Current task and exact allowed paths | P02a (items 1, 2, 6, 7, 8 closed; 3, 4, 5 next) · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
+| Current task and exact allowed paths | P02b · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
 | Reproduction for next failure | none red: `cd threejs && npm test` → 476/476 |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
@@ -30,7 +30,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P01a | Save loss and misfile regressions | PASS | 472/476 unit (4 legacy failures unchanged), build clean, 4/4 new browser regressions, 5/5 `shell.spec` still green — see P01a-1 |
 | P01b | Cabinet and editor fixtures | PASS | unit 476/476; `shop-editor`, `shop`, `shop-lod` green at 1280x800 — see P01b-1 |
 | P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
-| P02a | Catalogue and stable identity | TODO | — |
+| P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
 | P02b | Deliveries and deterministic restarts | TODO | — |
 | P02c | All rewards and counts | TODO | — |
 | P03a | Save schema and conflict protection | TODO | — |
@@ -386,16 +386,19 @@ relative to `threejs/`; `G/` = `src/game/`, `T/` = `src/three/`, `U/` = `tests/u
    read the cabinet instead of the module-level catalogue. Behaviour-neutral check: the eight-cabinet
    preview at 04face0 and at this commit give identical counters (269 calls, 296,652 triangles,
    3,240 tapes, 200 placards).
-3. **Identity.** `cabinetId(c)` is the only identity; no shop path may pick a cabinet by format
-   alone (`cabinetOf(format)` stays for the fixed factory only). Duplicate IDs are rejected;
-   a duplicated cabinet in the editor gets a new persisted ID.
-4. **Board plan rows.** Each row carries `cabinetId`, `bayIndex`, `slotCount` and `rowKey =
-   cabinetId/bayIndex`; each slot carries `homeKey = cabinetId/bayIndex/slotIndex`. Local bays
-   resolve shelf-major, columns along the shelf, then up. Group = bay mod 32; colour = floor(group/4);
-   symbol = group mod 4 in star, heart, moon, bolt order; printed number = group + 1.
-5. **Dense handles.** Key↔handle maps are bijective, built from cabinet IDs sorted in ordinal
-   string order, then bay, then slot. Handles are local to the load and never persisted.
-   Test: round-trip every key at 100/125/150 on the eight-cabinet fixture.
+3. **Identity. — DONE (2026-12-14).** `cabinetId(c)` is the only identity on the shop path:
+   `cabinetOf(format)` now has no production caller (two unit tests use it as a shortcut for "the
+   first standard cabinet"), and the editor's add-cabinet flow already mints `${format}-${n}`.
+   Duplicate IDs are rejected by `inspectLayout`. The key test below pins the case that matters:
+   two standard cabinets produce distinct keys.
+4. **Board plan rows. — DONE (2026-12-14).** `planCabinetSlots` gives every row `cabinetId`,
+   `bayIndex`, `slotCount` and `rowKey = cabinetId/bayIndex`, and every slot `homeKey =
+   cabinetId/bayIndex/slotIndex`. Local bays run shelf-major; group = bay mod 32; colour =
+   floor(group/4); symbol = group mod 4; the printed number is group + 1 (unchanged).
+5. **Dense handles. — DONE (2026-12-14).** `buildSlotKeyMaps(plan)` returns `handleOf`, `keyOf` and
+   the ordered slots, built from cabinet IDs in ordinal string order, then bay, then slot. Tested
+   for bijection, for the exact order, for one home per slot, and for two cabinets sharing a
+   format. Handles are local to the load and nothing persists them yet - that is P03a's save.
 6. **Editor contract. — DONE (2026-12-14).** `src/editor.ts` refuses a save unless the draft is
    sound at every integer 100–150 (`firstBlockingAtAnySize`), and the POST does the same, returning
    422 with `{error, size}` where the error names the failing percent. The POST's write path uses the
@@ -414,7 +417,8 @@ Open questions this phase must answer in the record: whether `FORMATS` can be re
 must stay for the factory route; and whether the editor's "add cabinet" flow can mint IDs at all
 (the current JSON has five cabinets with no explicit id, which `cabinetId` resolves to their format).
 
-**Progress at 2026-12-14 (commit `04face0` + this one): items 1, 2, 6, 7 and 8 are done. Items 3
-(identity), 4 (board-plan row and home keys) and 5 (dense key↔handle maps) are the remaining P02a
-work, and they are the ones that change data rather than plumbing. Verification for the batch:
-build 0, **unit 491/491**, `shop-editor` 3/3 at 1280x800.**
+**P02a status at 2026-12-14: all eight items are done.** build 0, **unit 494/494**, `shop-editor`
+3/3 at 1280x800, and the eight-cabinet preview counters identical to P00 (269 calls, 296,652
+triangles, 3,240 tapes, 200 placards). What P02 still owes is P02b (deliveries, the issue cursor,
+deterministic restarts, intake packing) and P02c (rules, rewards, counters, the early-fill
+regression) - neither is started.

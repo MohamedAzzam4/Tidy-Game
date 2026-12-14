@@ -14,7 +14,7 @@ import {
   type Cabinet,
   type CabinetSpec,
 } from '../../src/three/cabinets';
-import { checkOneToOne, planCabinetSlots, tapesFromSlots } from '../../src/three/board';
+import { buildSlotKeyMaps, checkOneToOne, planCabinetSlots, tapesFromSlots } from '../../src/three/board';
 import { createFormatCatalogue, formatOf, FORMAT_IDS } from '../../src/three/formats';
 import { TAPE_SIZE } from '../../src/three/layout';
 import { approach } from '../../src/three/shop-layout-rules';
@@ -255,5 +255,49 @@ describe('the cabinet capacity at each supported size (P02a)', () => {
     for (const spec of CABINET_SPECS) {
       expect(deriveCabinet(spec, explicit)).toEqual(deriveCabinet(spec));
     }
+  });
+});
+
+describe('stable slot keys for a cabinet plan (P02a)', () => {
+  const plan = planCabinetSlots(CABINETS);
+
+  it('names every row by cabinet and bay, and every slot by its home', () => {
+    for (const row of plan.rows) {
+      expect(row.cabinetId, `row ${row.index}`).toBeTruthy();
+      expect(row.rowKey).toBe(`${row.cabinetId}/${row.bayIndex}`);
+      expect(row.slotCount).toBeGreaterThan(0);
+    }
+    for (const slot of plan.slots) {
+      const row = plan.rows[slot.row];
+      expect(slot.homeKey).toBe(`${row.rowKey}/${slot.slot}`);
+    }
+    const keys = plan.slots.map((slot) => slot.homeKey!);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(plan.slots.length).toBe(CABINETS.reduce((n, c) => n + c.rows * c.slotsPerRow, 0));
+  });
+
+  it('maps every key to exactly one handle, and back, in a fixed order', () => {
+    const maps = buildSlotKeyMaps(plan);
+    expect(maps.keyOf).toHaveLength(plan.slots.length);
+    expect(maps.handleOf.size).toBe(plan.slots.length);
+    maps.keyOf.forEach((key, handle) => {
+      expect(maps.handleOf.get(key)).toBe(handle);
+      expect(maps.order[handle].homeKey).toBe(key);
+    });
+    const expected = [...plan.slots].sort((a, b) => {
+      const one = plan.rows[a.row], two = plan.rows[b.row];
+      const byCabinet = (one.cabinetId ?? '').localeCompare(two.cabinetId ?? '', 'en');
+      if (byCabinet !== 0) return byCabinet;
+      const byBay = (one.bayIndex ?? 0) - (two.bayIndex ?? 0);
+      return byBay !== 0 ? byBay : a.slot - b.slot;
+    });
+    expect(maps.keyOf).toEqual(expected.map((slot) => slot.homeKey));
+  });
+
+  it('gives a cabinet its own keys even when two cabinets share a format', () => {
+    const keys = plan.slots.filter((slot) => slot.format === 'standard').map((slot) => slot.homeKey!);
+    expect(keys.some((key) => key.startsWith('standard-2/'))).toBe(true);
+    expect(keys.some((key) => key.startsWith('standard/'))).toBe(true);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

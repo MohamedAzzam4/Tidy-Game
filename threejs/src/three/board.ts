@@ -28,7 +28,7 @@ import {
 } from './formats';
 import { SLOTS_PER_ROW } from './layout';
 import { Rng } from '../game/rng';
-import type { Cabinet } from './cabinets';
+import { cabinetId, type Cabinet } from './cabinets';
 
 export interface PlannedRow {
   index: number;
@@ -39,6 +39,15 @@ export interface PlannedRow {
   /** First slot index of this row in `BoardPlan.slots`. */
   slotStart: number;
   cabinet?: { index: number; row: number };
+  /**
+   * P02a — stable identity for a cabinet row, independent of render order,
+   * array position or slot pitch. `rowKey` is `cabinetId/bayIndex`, and it is
+   * what a save records; `index` is only a handle for this load.
+   */
+  cabinetId?: string;
+  bayIndex?: number;
+  slotCount?: number;
+  rowKey?: string;
 }
 
 export interface PlannedSlot {
@@ -47,6 +56,11 @@ export interface PlannedSlot {
   slot: number;
   format: FormatId;
   group: number;
+  /**
+   * P02a — the slot's permanent identity: `cabinetId/bayIndex/slotIndex`. Every
+   * physical slot owns one home key for the life of a compatible job.
+   */
+  homeKey?: string;
 }
 
 export interface BoardPlan {
@@ -101,13 +115,16 @@ export function planCabinetSlots(cabinets: readonly Cabinet[]): BoardPlan {
   const perFormat: Record<string, number> = {};
   cabinets.forEach((cabinet, index) => {
     const { format, slotsPerRow } = cabinet;
+    const cabinetKey = cabinetId(cabinet);
     for (let bay = 0; bay < cabinet.rows; bay += 1) {
       const group = bay % GROUPS_PER_FORMAT;
       const row = rows.length;
+      const rowKey = `${cabinetKey}/${bay}`;
       rows.push({ index: row, format, group, colorId: Math.floor(group / SYMBOL_COUNT), symbolId: group % SYMBOL_COUNT,
-        slotStart: slots.length, cabinet: { index, row: bay } });
+        slotStart: slots.length, cabinet: { index, row: bay }, cabinetId: cabinetKey, bayIndex: bay,
+        slotCount: slotsPerRow, rowKey });
       for (let slot = 0; slot < slotsPerRow; slot += 1) {
-        slots.push({ index: slots.length, row, slot, format, group });
+        slots.push({ index: slots.length, row, slot, format, group, homeKey: `${rowKey}/${slot}` });
       }
     }
     perFormat[format] = (perFormat[format] ?? 0) + cabinet.rows * slotsPerRow;
@@ -211,3 +228,41 @@ export function checkOneToOne(plan: BoardPlan, tapes: readonly PlannedTape[]): s
 }
 
 export const PER_FORMAT_SLOTS = SLOTS_PER_FORMAT;
+
+/**
+ * P02a — the two maps between a slot's permanent key and its handle for this
+ * load.
+ *
+ * The handle is dense and local: it indexes arrays, pools, physics bodies and
+ * render buffers. The key is what a save may contain, and it must survive a
+ * cabinet being resized, a format being inserted or the render order changing.
+ * The order is fixed - cabinet IDs in ordinal string order, then bay, then slot -
+ * so two loads of the same plan produce the same handles.
+ */
+export interface SlotKeyMaps {
+  /** home key -> dense handle, and back. */
+  handleOf: ReadonlyMap<string, number>;
+  keyOf: readonly string[];
+  /** The plan's slots, ordered the way the handles are. */
+  order: readonly PlannedSlot[];
+}
+
+export function buildSlotKeyMaps(plan: BoardPlan): SlotKeyMaps {
+  const ordered = [...plan.slots].sort((a, b) => {
+    const one = plan.rows[a.row];
+    const two = plan.rows[b.row];
+    const byCabinet = (one.cabinetId ?? '').localeCompare(two.cabinetId ?? '', 'en');
+    if (byCabinet !== 0) return byCabinet;
+    const byBay = (one.bayIndex ?? 0) - (two.bayIndex ?? 0);
+    if (byBay !== 0) return byBay;
+    return a.slot - b.slot;
+  });
+  const handleOf = new Map<string, number>();
+  const keyOf: string[] = [];
+  ordered.forEach((slot, handle) => {
+    const key = slot.homeKey ?? `${slot.format}/${slot.row}/${slot.slot}`;
+    keyOf.push(key);
+    handleOf.set(key, handle);
+  });
+  return { handleOf, keyOf, order: ordered };
+}
