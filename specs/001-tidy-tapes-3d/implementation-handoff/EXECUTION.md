@@ -1170,3 +1170,18 @@ tsc --noEmit -> 0; npm run build -> 0; unit 612/612 (47 files); e2e shop-noteboo
   is `test.fixme`d with that reason so the gap cannot be forgotten and the suite stays honest.
 
 tsc --noEmit -> 0; npm run build -> 0; e2e shop-mini 1 passed, 1 skipped.
+
+**Where the cabinet list actually lives (found while scoping the fixture, 2026-12-14).** The next
+  increment is bigger than a parameter on `shop-view`: `CABINET_SPECS` is `SHOP_LAYOUT.cabinets` and
+  `CABINETS` is derived from it at module load, so the room, its colliders (`shop-room.ts:532` loops
+  `CABINETS`), `planFromJob`'s cabinet index and `slotWorld` all read one module-level constant that
+  comes from the layout file. A two-cabinet fixture therefore needs a two-cabinet layout as well as a
+  cabinet list, which means threading both through `shop-view`, `shop-room` and `shop-scene` (or
+  giving those modules a layout input instead of importing the constant). `planFromJob` is called
+  once, at `shop-view.ts:303`, so the call site is easy; the room build is the part to plan.
+
+  Recommended order for the next run: (1) give `shop-scene`/`shop-room` an optional cabinet list and
+  layout, defaulting to today's constants, so every existing route is unchanged and the tests prove
+  it; (2) pass the fixture's own two cabinets and layout through `bootShop`; (3) un-`fixme` the
+  fixture test and check 2 cabinets / 4 rows / 20 tapes / 10 pending; (4) the journey evidence at
+  both resolutions and the earned-balance purchase journey.
