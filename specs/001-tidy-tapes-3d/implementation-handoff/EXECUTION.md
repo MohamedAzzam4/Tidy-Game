@@ -1208,3 +1208,33 @@ tsc --noEmit -> 0; npm run build -> 0; e2e shop-mini 1 passed, 1 skipped.
   Next: the journey evidence at 1280x800 and 1920x1080 on this fixture (misfile, correction, repair,
   first unlock, reload, second cabinet, completion, counts before and after a final reload) and the
   separate earned-balance purchase journey, each shot labelled real input versus framing.
+
+**The run's board is saved and restored (P03c, tenth increment) - DONE 2026-12-14.** The record now
+  carries the room, not just the lifetime: `snapshot()` writes `run.openCount`, `run.issued` and
+  `run.seated` after every placement, pick, drop, release, delivery and repair, and `restore()` puts
+  them back at boot - seats through the model's own `file`, everything issued and not seated back on
+  the intake table in arrival order. A seat the job no longer has is skipped rather than thrown, so a
+  stale record can never stop the shop booting. The fixture route now also *reads* its own key
+  (`decodeShopRecord` against its job); before this it wrote a file it never read, which is why the
+  first reload journey proved nothing.
+
+  `handle.game.groupOf(homeKey)` and `handle.game.seats()` are new read-only accessors, so an
+  evidence run can file a tape into its own row instead of guessing by trial.
+
+  Evidence: `tests/e2e/shop-mini.spec.ts` 3/3 at 1280x800 - the new test files three tapes into
+  their own rows (`filed 3, correct 3, seats 3`), waits for the writer, reloads, and gets
+  `filed 3, correct 3, seats 3, pending 7` back. Unit 612/612 (47 files), `tsc --noEmit` 0, build 0.
+
+  Journey re-run at 1280x800 (`/downloads/evidence/P03c/journey-1280x800.json`, seven shots): the
+  misfile is `{correct:0, filed:1, misfiles:1}`, the correction `{correct:1, misfiles:0}`, the bench
+  mend is `standard-2/0/2` with `atBench()` true and `{ok:true}`, and the reload now matches:
+  `filed 1, pending 9` before and after, then `filed 10, correct 10, ledger {rows:1, available:1}`
+  before and after the final reload. That last pair is the plan's reload parity, and it holds.
+
+  NOT done, and the next thing to chase: the first unlock did not fire. With all ten of cabinet one's
+  tapes correct and filed, `deliver()` answered 0 arrived and `openCount` stayed 1, so
+  `planDelivery` refused the advance - the model reports `rows: 1` of 2 complete at that moment, which
+  does not agree with `correct: 10` on two rows of five, so the disagreement is between the model's
+  row state and the seats the delivery view reads. Instrumenting `rowsMatch`/`outstanding`/`settled`
+  inside the route is the next executable check; until it passes, the unlock, the second cabinet and
+  completion are not claimed, and the journey shots for those steps must not be shown.

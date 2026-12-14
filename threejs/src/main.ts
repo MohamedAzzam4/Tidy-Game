@@ -20,7 +20,15 @@ import {
 import { TAPE_SIZE } from './three/layout';
 import { CABINETS, deriveCabinet } from './three/cabinets';
 import { createShopJob } from './game/shop-job';
-import { SHOP_SAVE_KEY, createShopRecord, encodeShopRecord, planShopBoot, type BootPlan, type ShopRecord } from './game/shop-save';
+import {
+  SHOP_SAVE_KEY,
+  createShopRecord,
+  decodeShopRecord,
+  encodeShopRecord,
+  planShopBoot,
+  type BootPlan,
+  type ShopRecord,
+} from './game/shop-save';
 import { SHOP_LAYOUT } from './three/shop-layout';
 import type { LayoutHashInput } from './game/shop-save';
 
@@ -451,14 +459,26 @@ const bootPlayShop = (): void => {
     // the real route uses, so the fixture is a legal shop rather than a stub.
     const cabinets = fixture.specs.map((spec) => deriveCabinet(spec));
     const job = createShopJob(cabinets, fixture.seed);
-    let record: ShopRecord = createShopRecord({
-      sizePercent: fixture.sizePercent,
-      seed: job.seed,
-      job,
-      layout: SHOP_LAYOUT as unknown as LayoutHashInput,
-      nowMs: Date.now(),
-    });
     const fixtureKey = 'tidy-tapes-3d-shop-fixture-v3';
+    // A fixture reload resumes its own file, the same way the real route does.
+    // Without this the fixture would write a record it never reads, and a reload
+    // journey would prove nothing.
+    let storedFixture: string | null = null;
+    try {
+      storedFixture = storage.getItem(fixtureKey);
+    } catch {
+      storedFixture = null;
+    }
+    const decodedFixture = storedFixture === null ? null : decodeShopRecord(storedFixture, { job });
+    let record: ShopRecord = decodedFixture !== null && decodedFixture.kind === 'ok'
+      ? decodedFixture.record
+      : createShopRecord({
+        sizePercent: fixture.sizePercent,
+        seed: job.seed,
+        job,
+        layout: SHOP_LAYOUT as unknown as LayoutHashInput,
+        nowMs: Date.now(),
+      });
     let flushTimer: number | null = null;
     let firstDirtyAt = 0;
     const write = (): void => {

@@ -31,7 +31,7 @@ import { outstandingIn, seatedIn } from './game/shop-inventory';
 import { installNotebook } from './three/notebook-view';
 import { notebookPages, openingPage, type NotebookPage } from './game/notebook';
 import { buySkill, ledgerOf, noteOpenCabinets, payCompletedRows, sessionNotebook, type SessionBoard } from './game/shop-session';
-import type { ShopRecord } from './game/shop-save';
+import type { ShopRecord, ShopRun } from './game/shop-save';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
@@ -106,6 +106,10 @@ export interface ShopHandle {
     underPointer?(): string | null;
     /** P03c: pay what is finished and note what is open. Safe to call any time. */
     settle?(): void;
+    /** P03c: the label group a tape belongs to, for an evidence run that files it. */
+    groupOf?(homeKey: string): number | null;
+    /** P03c: where every tape in the world is, as the record stores it. */
+    seats?(): { homeKey: string; destinationKey: string }[];
     /** P03c: the notebook, the ledger and the unlocks, from the same record. */
     notebook?: {
       atNotebook(): boolean;
@@ -360,7 +364,58 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       delivery = commitDelivery(options.job!, delivery, proposal);
       return proposal.keys;
     };
-    return { built, model, inventory, deliver, delivery: () => delivery, view };
+    /**
+     * P03c: what the run has on the board, as the record stores it. The model
+     * owns which tape is where; this only says so in the record's own shape, so a
+     * reload can put the room back rather than starting it over.
+     */
+    const snapshot = (): Pick<ShopRun, 'openCount' | 'issued' | 'seated'> => ({
+      openCount: delivery.openCount,
+      issued: Object.fromEntries(options.job!.cabinets.map((cabinet, index) => [cabinet.id, delivery.issued[index] ?? 0])),
+      seated: [...inventory.places]
+        .filter(([, place]) => place.kind === 'seated')
+        .map(([key, place]) => ({ homeKey: key, destinationKey: (place as { homeKey: string }).homeKey })),
+    });
+    /**
+     * Put the room back from a record. Defensive on purpose: a seat the job no
+     * longer has is skipped rather than throwing, because a shop that refuses to
+     * boot is worse than one that forgets a tape.
+     */
+    const restore = (record: ShopRecord): void => {
+      const issued = options.job!.cabinets.map((cabinet) => record.run.issued[cabinet.id] ?? 0);
+      delivery = {
+        openCount: Math.min(Math.max(1, record.run.openCount), options.job!.cabinets.length),
+        issued,
+        pending: null,
+      };
+      const seatedKeys = new Set<string>();
+      for (const pair of record.run.seated) {
+        const id = built.idOfKey.get(pair.homeKey);
+        if (id === undefined) continue;
+        const rowIndex = options.job!.rows.findIndex((row) => pair.destinationKey.startsWith(`${row.rowKey}/`));
+        if (rowIndex < 0) continue;
+        const slot = Number(pair.destinationKey.split('/').pop());
+        if (!Number.isInteger(slot)) continue;
+        const result = model.file(id, rowIndex, slot);
+        if (!result.ok) continue;
+        inventory.places.set(pair.homeKey, { kind: 'seated', homeKey: pair.destinationKey });
+        seatedKeys.add(pair.homeKey);
+      }
+      // Everything issued and not seated is back on the intake table, in the
+      // same order it arrived.
+      const cells = new Map<string, number>();
+      let cell = 0;
+      options.job!.cabinets.forEach((cabinet, index) => {
+        for (const key of cabinet.issueOrder.slice(0, issued[index] ?? 0)) {
+          if (seatedKeys.has(key) || inventory.places.has(key)) continue;
+          cells.set(key, cell);
+          cell += 1;
+        }
+      });
+      if (cells.size > 0) arrive(inventory, cells);
+    };
+    if (options.record) restore(options.record);
+    return { built, model, inventory, deliver, delivery: () => delivery, view, snapshot, restore };
   })();
   let seated = 0;
   const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number }[] = [];
@@ -882,11 +937,14 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
           if (!unseat(game.inventory, homeKey)) return false;
           const id = game.built.idOfKey.get(homeKey);
           if (id !== undefined) game.model.unfile(id);
+          settle();
           return true;
         }
         // A pending or loose tape is picked up the same way a seated one is:
         // the hand does not care where the tape came from.
-        return pickUp(game.inventory, homeKey);
+        const picked = pickUp(game.inventory, homeKey);
+        if (picked) settle();
+        return picked;
       },
       place: (homeKey, destinationKey) => {
         const place = game.inventory.places.get(homeKey);
@@ -945,7 +1003,9 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     handle.game!.drop = (homeKey) => {
       const place = game.inventory.places.get(homeKey);
       if (!place || place.kind !== 'held') return false;
-      return dropTape(game.inventory, homeKey, 'floor');
+      const dropped = dropTape(game.inventory, homeKey, 'floor');
+      if (dropped) settle();
+      return dropped;
     };
     handle.game!.release = () => {
       const held = [...game.inventory.places.entries()].find(([, place]) => place.kind === 'held')?.[0];
@@ -1030,6 +1090,15 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       if (paid.changed) next = paid.record;
       const opened = noteOpenCabinets(next, game.delivery().openCount);
       if (opened.changed) next = opened.record;
+      // The board itself, so a reload puts the room back rather than starting it
+      // over. Compared by content, so a settle that changes nothing writes
+      // nothing.
+      const board = game.snapshot();
+      const sameSeats = JSON.stringify(board.seated) === JSON.stringify(next.run.seated);
+      const sameIssued = JSON.stringify(board.issued) === JSON.stringify(next.run.issued);
+      if (!sameSeats || !sameIssued || board.openCount !== next.run.openCount) {
+        next = { ...next, run: { ...next.run, ...board } };
+      }
       if (next !== record) change(next);
     };
     const pagesNow = (): NotebookPage[] => {
@@ -1118,6 +1187,9 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       owned: () => [...(record?.lifetime.ownedSkills ?? [])],
     };
     handle.game!.settle = () => settle();
+    handle.game!.groupOf = (homeKey) =>
+      options.job!.rows.find((row) => homeKey.startsWith(`${row.rowKey}/`))?.group ?? null;
+    handle.game!.seats = () => game.snapshot().seated;
   }
 
   handle.instrument = {
