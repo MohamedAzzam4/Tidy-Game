@@ -1521,3 +1521,20 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   ("a seeded number of each group's 16 tapes starts loose", weight 1..3 per group, every group
   keeping at least one filed). All 512 loose is neither. So the seating pass is not running on a
   fresh profile, and the fix direction is "seat the board at boot", not "decide how the room starts".
+
+  Correction, same day, and it is the more careful answer: the all-loose room is **not** a seating
+  regression. `generateBoard(seed, startOnFloor)` takes that flag, and the two settings differ
+  exactly as the room does - `startOnFloor: false` gives 143 loose and 369 shelved, `startOnFloor:
+  true` gives 512 loose. `shell.ts:188` resolves it as `options.startOnFloor ?? playerControls`, and
+  `main.ts:278` passes `startOnFloor: fromSave?.startOnFloor ?? playerCamera`, so the walkable player
+  route is deliberately started with every tape on the floor and the preset-camera route with the
+  board stocked. My probe used `/`, which is the player route.
+
+  So the three sweep failures are stale expectations, not a defect: `walk`'s pick-up test and both
+  `drag` tests look for a shelved tape on a route that deliberately has none. The right repair is to
+  open those tests on the stocked arrangement (the preset-camera route, or `startOnFloor: false`)
+  rather than to change the room.
+
+  What remains a genuine design question, and not mine to settle: the plan's §1 asks for "an open
+  sorting surface, a few short stacks, one available cabinet", which is neither 512 loose nor 369
+  shelved. That belongs with the look and the room's opening, i.e. P05/P07 and the owner.
