@@ -682,3 +682,21 @@ What is left in P02: the worldgen extraction proper - building the shop's `Board
   (rows sized by each row's capacity, one tape per home key with the job's defects, the job's
   groups) - which is the piece that lets P03c run the model on a real shop. Everything it needs now
   exists and is tested; the extraction is the next executable step.
+
+**The shop's board, built from the job (P02b, the worldgen extraction) - DONE 2026-12-14.**
+  `src/game/shop-worldgen.ts`: `shopBoard(job, {surface})` builds a `Board` with one row per planned
+  row at that row's own capacity, one tape per home key carrying the row's group and the job's
+  defect, every tape loose on the given surface, and a home-key <-> tape-id map. Ids are assigned in
+  job order, so a rebuild of the same seed lands on the same ids - the property a reload needs.
+  `shopModelOptions(job)` hands `createModel` the five shape options (capacity, rowsOfGroup,
+  cabinets, jobRows, total) from the job, which is what makes the model run a shop at all. Three
+  tests: rows and capacities; every key named once with the right group and defect (358 defects at
+  seed 424242); and two rebuilds producing identical maps. `npm test` → 0, **560 passed / 560** (43
+  files); build 0; `tsc --noEmit` 0.
+
+Known gap, recorded rather than hidden: the end-to-end test that files a whole cabinet through
+  `shopBoard` + `createModel` + the inventory was written and then withdrawn because its own row
+  lookup was wrong (several rows share a cabinet id, so a cabinet-id prefix finds the first row of
+  the cabinet rather than the row a key belongs to). The fix is a `rowKey` prefix, as the passing
+  naming test now does. That integration test is the next executable step; the source it exercises
+  is covered by `shop-b01.spec.ts`, which files three 25-slot rows through the same three pieces.
