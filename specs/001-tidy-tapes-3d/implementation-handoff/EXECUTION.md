@@ -355,3 +355,43 @@ New risk, unverified claim or deviation and disposition:
     `space` is optional.
 Last good checkpoint, rollback and next executable check: commit for P01c on 0d16345; rollback =
   revert it (the layout file is untouched, so no data is involved); next check = P02a's catalogue
+
+---
+
+## P02a • Compute one catalogue — working checklist
+
+Converted from PLAN.md P02a and the governing decisions. Each item records its own test, the
+outcome and where the evidence is; nothing here is closed until that is filled in. Files are
+relative to `threejs/`; `G/` = `src/game/`, `T/` = `src/three/`, `U/` = `tests/unit/`.
+
+1. **Size-explicit catalogue.** `T/formats.ts` gains `createFormatCatalogue(percent)`, built from
+   the *unscaled* base constants (`TAPE_W`/`TAPE_D`/`TAPE_H` before the page's size is applied), so
+   the same percent always gives the same numbers whatever the URL says. `FORMATS` stays as the
+   page-size convenience and must equal `createFormatCatalogue(TAPE_SIZE.percent)`.
+   Test: `U/formats.spec.ts` — equality at 75/100/125/150, and monotonic pitch.
+2. **Thread it.** `deriveCabinet`, `minimumCabinetFootprint`, `minimumShelfSectionHeight`,
+   `inspectLayout`, the editor's preview and the shop view take the catalogue (defaulting to the
+   page's) instead of reading the module-level `FORMATS`. No caller changes behaviour at the
+   current size: the P00 frames must be reproducible byte for byte.
+3. **Identity.** `cabinetId(c)` is the only identity; no shop path may pick a cabinet by format
+   alone (`cabinetOf(format)` stays for the fixed factory only). Duplicate IDs are rejected;
+   a duplicated cabinet in the editor gets a new persisted ID.
+4. **Board plan rows.** Each row carries `cabinetId`, `bayIndex`, `slotCount` and `rowKey =
+   cabinetId/bayIndex`; each slot carries `homeKey = cabinetId/bayIndex/slotIndex`. Local bays
+   resolve shelf-major, columns along the shelf, then up. Group = bay mod 32; colour = floor(group/4);
+   symbol = group mod 4 in star, heart, moon, bolt order; printed number = group + 1.
+5. **Dense handles.** Key↔handle maps are bijective, built from cabinet IDs sorted in ordinal
+   string order, then bay, then slot. Handles are local to the load and never persisted.
+   Test: round-trip every key at 100/125/150 on the eight-cabinet fixture.
+6. **Editor contract.** `src/editor.ts` and the `/__dev/shop-layout` POST validate every integer
+   100–150; a blocking issue returns 422 with the size and the cause, and the current revision is
+   preserved. Preview draws at the selected percent.
+7. **Frozen fixture counts.** The plan's table (per cabinet at 150/125/100, six-cabinet 2,120 /
+   2,600 / 3,264, eight-cabinet 3,240 / 3,944 / 4,960) becomes an independent test that does not
+   read the implementation's formula.
+8. **All 51 sizes.** `inspectLayout` reports no blocking issue at any integer percent from 100 to
+   150 on the current JSON, with the new rules.
+
+Open questions this phase must answer in the record: whether `FORMATS` can be removed outright or
+must stay for the factory route; and whether the editor's "add cabinet" flow can mint IDs at all
+(the current JSON has five cabinets with no explicit id, which `cabinetId` resolves to their format).
