@@ -20,11 +20,108 @@ import { ACCELERATION, LOOK_SENSITIVITY, MAX_STEP_MS, WALK_SPEED } from '../game
 /** A room footprint, optionally passable above its top. */
 export interface Collider {
   name: string;
+  /** World axis-aligned bounds. Broad phase only - the real shape is below. */
   min: { x: number; z: number };
   max: { x: number; z: number };
+  /**
+   * P03b: the box's own frame. A shop's furniture is turned - a table at 45
+   * degrees, a cabinet against a wall - and a circle pushed out of its bounding
+   * box would stop a player a hand's width away from the corner it can see. So
+   * contact is resolved in the box's local frame, and only the broad phase is
+   * axis-aligned. Absent means the box is axis-aligned and `min`/`max` are its
+   * true shape.
+   */
+  centre?: { x: number; z: number };
+  half?: { x: number; z: number };
+  /** Rotation about the centre, radians. */
+  yaw?: number;
   top?: number;
   landable?: boolean;
 }
+
+/**
+ * A point in a collider's own frame: the world point rotated back about the
+ * box's centre. Exported because the tape physics and the pick rays have to use
+ * the same frame as the walker, and three copies of this rotation would drift.
+ */
+export const toColliderLocal = (
+  box: Pick<Collider, 'centre' | 'yaw'>,
+  x: number,
+  z: number,
+): { x: number; z: number } => {
+  const centre = box.centre;
+  if (!centre || !box.yaw) return { x, z };
+  const cos = Math.cos(-box.yaw);
+  const sin = Math.sin(-box.yaw);
+  const dx = x - centre.x;
+  const dz = z - centre.z;
+  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+};
+
+/** The inverse: a point in the box's frame, back in the world. */
+export const fromColliderLocal = (
+  box: Pick<Collider, 'centre' | 'yaw'>,
+  x: number,
+  z: number,
+): { x: number; z: number } => {
+  const centre = box.centre;
+  if (!centre || !box.yaw) return { x, z };
+  const cos = Math.cos(box.yaw);
+  const sin = Math.sin(box.yaw);
+  return { x: centre.x + x * cos - z * sin, z: centre.z + x * sin + z * cos };
+};
+
+/**
+ * Push a circle out of a box, in the box's own frame, and answer where it now
+ * is. A point inside the box leaves by the shorter way out, which is what keeps
+ * a player from being launched across a table they clipped a corner of.
+ */
+export const resolveCircle = (
+  box: Collider,
+  x: number,
+  z: number,
+  radius: number,
+): { x: number; z: number; hit: boolean } => {
+  const local = toColliderLocal(box, x, z);
+  const half = box.half ?? {
+    x: (box.max.x - box.min.x) / 2,
+    z: (box.max.z - box.min.z) / 2,
+  };
+  const centreLocal = box.half && box.centre ? { x: 0, z: 0 } : toColliderLocal(box, (box.min.x + box.max.x) / 2, (box.min.z + box.max.z) / 2);
+  const lx = local.x - centreLocal.x;
+  const lz = local.z - centreLocal.z;
+  const clampedX = Math.max(-half.x, Math.min(half.x, lx));
+  const clampedZ = Math.max(-half.z, Math.min(half.z, lz));
+  const inside = clampedX === lx && clampedZ === lz;
+  let outX = lx;
+  let outZ = lz;
+  let hit = false;
+  if (inside) {
+    // The shorter way out, along the box's own axes.
+    const penX = half.x - Math.abs(lx);
+    const penZ = half.z - Math.abs(lz);
+    if (penX < penZ) outX = Math.sign(lx || 1) * (half.x + radius);
+    else outZ = Math.sign(lz || 1) * (half.z + radius);
+    hit = true;
+  } else {
+    const dx = lx - clampedX;
+    const dz = lz - clampedZ;
+    const distance = Math.hypot(dx, dz);
+    if (distance < radius) {
+      hit = true;
+      if (distance === 0) {
+        outX = clampedX;
+        outZ = clampedZ;
+      } else {
+        outX = clampedX + (dx / distance) * radius;
+        outZ = clampedZ + (dz / distance) * radius;
+      }
+    }
+  }
+  if (!hit) return { x, z, hit: false };
+  const world = fromColliderLocal(box, outX + centreLocal.x, outZ + centreLocal.z);
+  return { x: world.x, z: world.z, hit: true };
+};
 
 /** One frame's movement intent: forward/back and strafe, each -1, 0 or 1. */
 export interface Move {
@@ -96,13 +193,20 @@ export function createWalker(options: {
   const maxFeetY = ROOM.height - PLAYER_EYE - 0.12;
   let platforms = colliders.filter((box) => box.landable && box.top !== undefined);
 
-  /** Does a circle of PLAYER_RADIUS at (px, pz) overlap this box? */
+  /** Does a circle of PLAYER_RADIUS at (px, pz) touch this box? */
   const overlaps = (box: Collider, px: number, pz: number): boolean => {
-    const nx = clamp(px, box.min.x, box.max.x);
-    const nz = clamp(pz, box.min.z, box.max.z);
-    const dx = px - nx;
-    const dz = pz - nz;
-    return dx * dx + dz * dz < PLAYER_RADIUS * PLAYER_RADIUS;
+    // Broad phase first: an oriented box can only be touched inside its own
+    // bounding box grown by the radius.
+    if (px < box.min.x - PLAYER_RADIUS || px > box.max.x + PLAYER_RADIUS) return false;
+    if (pz < box.min.z - PLAYER_RADIUS || pz > box.max.z + PLAYER_RADIUS) return false;
+    if (!box.half || !box.centre || !box.yaw) {
+      const nx = clamp(px, box.min.x, box.max.x);
+      const nz = clamp(pz, box.min.z, box.max.z);
+      const dx = px - nx;
+      const dz = pz - nz;
+      return dx * dx + dz * dz < PLAYER_RADIUS * PLAYER_RADIUS;
+    }
+    return resolveCircle(box, px, pz, PLAYER_RADIUS).hit;
   };
 
   /**
@@ -115,14 +219,21 @@ export function createWalker(options: {
     if (axis === 'x') x += delta;
     else z += delta;
     for (const box of colliders) {
-      if ((box.top !== undefined && y >= box.top) || !overlaps(box, x, z)) continue;
-      if (axis === 'x') {
+      if (box.top !== undefined && y >= box.top) continue;
+      if (!overlaps(box, x, z)) continue;
+      if (box.half && box.centre && box.yaw) {
+        // The box's own frame decides where the player stops, then the
+        // separation vector comes back to the world.
+        const resolved = resolveCircle(box, x, z, PLAYER_RADIUS);
+        x = resolved.x;
+        z = resolved.z;
+      } else if (axis === 'x') {
         x = delta > 0 ? box.min.x - PLAYER_RADIUS : box.max.x + PLAYER_RADIUS;
-        vx = 0;
       } else {
         z = delta > 0 ? box.min.z - PLAYER_RADIUS : box.max.z + PLAYER_RADIUS;
-        vz = 0;
       }
+      if (axis === 'x') vx = 0;
+      else vz = 0;
     }
   };
 

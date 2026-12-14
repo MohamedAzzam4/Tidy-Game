@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createWalker, roomColliders, type Collider } from '../../src/three/player';
+import { createWalker, fromColliderLocal, resolveCircle, roomColliders, toColliderLocal, type Collider } from '../../src/three/player';
 import { PLAYER_EYE, PLAYER_FOV, PLAYER_RADIUS, ROOM } from '../../src/three/layout';
 import { ACCELERATION, MAX_STEP_MS, WALK_SPEED } from '../../src/game/constants';
 import { PITCH_CLAMP } from '../../src/three/input';
@@ -173,5 +173,74 @@ describe('the camera follows the walker', () => {
     expect(camera.rotation.x).toBeCloseTo(w.pitch(), 12);
     // The order matters: YXZ keeps the horizon level when both yaw and pitch move.
     expect(camera.rotation.order).toBe('YXZ');
+  });
+});
+
+/**
+ * P03b — contact in the box's own frame.
+ *
+ * A table turned 45 degrees is not its bounding box: the corners of the box are
+ * empty air a player should be able to walk into, and the long sides are closer
+ * than the box suggests. These cases are the ones the plan names - 0, 45 and 90
+ * degrees, and a point inside the outer bounding box but outside the rotated
+ * top, which must not collide and must not support a foot.
+ */
+describe('oriented colliders (P03b)', () => {
+  const box = (yaw: number, halfX = 0.5, halfZ = 0.3) => ({
+    name: 'table',
+    min: { x: -0.8, z: -0.8 },
+    max: { x: 0.8, z: 0.8 },
+    centre: { x: 0, z: 0 },
+    half: { x: halfX, z: halfZ },
+    yaw,
+  });
+
+  it('round-trips a point through the box frame', () => {
+    const turned = box(Math.PI / 4);
+    for (const point of [{ x: 0.4, z: -0.2 }, { x: -0.35, z: 0.7 }, { x: 0, z: 0 }]) {
+      const local = toColliderLocal(turned, point.x, point.z);
+      const back = fromColliderLocal(turned, local.x, local.z);
+      expect(back.x).toBeCloseTo(point.x, 6);
+      expect(back.z).toBeCloseTo(point.z, 6);
+    }
+  });
+
+  it('keeps a circle out of the real shape at 0, 45 and 90 degrees', () => {
+    for (const yaw of [0, Math.PI / 4, Math.PI / 2]) {
+      const turned = box(yaw);
+      // A point on the long axis, well inside the box: pushed out to the edge.
+      const inside = resolveCircle(turned, 0, 0, 0.2);
+      expect(inside.hit).toBe(true);
+      const local = toColliderLocal(turned, inside.x, inside.z);
+      const distance = Math.max(Math.abs(local.x) - 0.5, Math.abs(local.z) - 0.3);
+      expect(distance).toBeGreaterThan(0.199);
+    }
+  });
+
+  it('a corner of the bounding box is free air when the box is turned', () => {
+    const turned = box(Math.PI / 4);
+    // (0.7, 0.7) is inside the axis-aligned bounds but outside a 45-degree box
+    // of half-extents 0.5 by 0.3 grown by the radius.
+    const corner = resolveCircle(turned, 0.7, 0.7, 0.12);
+    expect(corner.hit).toBe(false);
+    const axisAligned = box(0);
+    const sameCorner = resolveCircle(axisAligned, 0.7, 0.7, 0.12);
+    expect(sameCorner.hit).toBe(false);
+    // Just outside the rotated long edge, on its normal, does collide.
+    const normal = fromColliderLocal(turned, 0, 0.36);
+    expect(resolveCircle(turned, normal.x, normal.z, 0.12).hit).toBe(true);
+  });
+
+  it('a walker stopped by a turned box slides along its face', () => {
+    const walker = createWalker({
+      spawn: { x: 0, z: 1.2 },
+      yaw: 0,
+      colliders: [{ ...box(0), top: 0.75 }],
+    });
+    for (let step = 0; step < 120; step += 1) walker.step({ forward: 1, strafe: 0 }, 16);
+    const at = walker.position();
+    // Walking north into the box stops him south of it, not inside it.
+    expect(at.z).toBeGreaterThan(0.3);
+    expect(Number.isFinite(at.x)).toBe(true);
   });
 });

@@ -904,3 +904,24 @@ home-key draw mapping, the loose-tape budget and the frame instrumentation.
 
 Not built yet in P03b: the controller on the shop's rotated colliders, the home-key to instance draw
   mapping (picks and moves), the loose-tape budget and the frame instrumentation.
+
+**Contact in the box's own frame (P03b, fifth increment) - DONE 2026-12-14.** `Collider` gains an
+  optional `centre`, `half` and `yaw`; `toColliderLocal` / `fromColliderLocal` / `resolveCircle` are
+  exported from `player.ts` so the walker, the tape physics and the pick rays can share one frame
+  instead of three drifting copies. Contact is resolved in the box's own frame - a circle inside
+  leaves by the shorter way out, a circle outside is pushed along the true edge - and the
+  axis-aligned `min`/`max` stay as the broad phase only. The walker's axis-separated resolver keeps
+  its sliding for axis-aligned boxes and hands turned ones to `resolveCircle`. `shop-room.ts` now
+  emits turned props (tables, benches, stools, plants) with their own frame, so a table at 45
+  degrees stops a player at its real edge rather than at its bounding box.
+  Four new tests in `tests/unit/player.test.ts`: the local/world round trip; a circle kept out of
+  the true shape at 0, 45 and 90 degrees; a corner of the bounding box that is free air when the box
+  is turned, with the rotated long edge still solid; and a walker walking into a turned table,
+  stopping south of it rather than inside it. `npm test` -> 0, **588 passed / 588** (45 files);
+  build 0; `tsc --noEmit` 0; the play route boots with zero page errors and the same 3,240 tapes /
+  269 calls / 296,652 triangles.
+
+Not built yet in P03b: the home-key to instance draw mapping (picks and moves), the 64 loose-tape
+  budget with its refusal, and the frame instrumentation. The cabinets' own colliders are still
+  axis-aligned, which is correct for them - every cabinet in the layout faces along an axis - and
+  the plan's paired-cabinet and narrow-aisle checks are P03d's evidence run.

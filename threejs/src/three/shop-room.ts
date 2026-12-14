@@ -424,11 +424,22 @@ function buildProps(
     model.position.set(x,y,z);
     model.rotation.y = THREE.MathUtils.degToRad(prop.rotation);
     group.add(model);
+    // P03b: the prop's collider carries the prop's own frame, so a turned table
+    // stops a player at its real edge rather than at its bounding box. The
+    // axis-aligned bounds stay as the broad phase.
     const c = Math.abs(Math.cos(model.rotation.y)), sn = Math.abs(Math.sin(model.rotation.y));
     const dx = (c*w + sn*d)/2, dz = (sn*w + c*d)/2;
     const min = { x: x-dx, z: z-dz }, max = { x:x+dx, z:z+dz };
     const landable = prop.kind === 'table' || prop.kind === 'bench';
-    colliders.push({name:prop.id,min,max,...(landable ? {top:y+h,landable:true} : {})});
+    colliders.push({
+      name: prop.id,
+      min,
+      max,
+      centre: { x, z },
+      half: { x: w / 2, z: d / 2 },
+      yaw: model.rotation.y,
+      ...(landable ? { top: y + h, landable: true } : {}),
+    });
     if (landable) surfaces.set(prop.id,new THREE.Box3(new THREE.Vector3(min.x,y,min.z),new THREE.Vector3(max.x,y+h,max.z)));
   }
 
