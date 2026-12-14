@@ -302,3 +302,118 @@ export function packIntake(
   }
   return { placements, overflow: keys.slice(index) };
 }
+
+// --- The delivery state ------------------------------------------------------
+//
+// P02b items 2 and 3: when the next batch comes out, and when the next cabinet
+// opens. The state below is data - a count per cabinet and one open prefix - so
+// it can be saved, reloaded and re-checked without replaying anything. The model
+// owns the tapes; this decides only what the player is owed next.
+//
+// The predicate is deliberately strict, because the failure it prevents is
+// silent: if a cabinet opened while a tape from the last one was still in his
+// hand, the row would never complete and the run would stall with no message.
+
+export interface DeliveryView {
+  /** Issued tapes of this cabinet that are seated, matching or not. */
+  seated(cabinetId: string): number;
+  /** Issued tapes of this cabinet that are not seated anywhere yet. */
+  outstanding(cabinetId: string): number;
+  /** Every row of this cabinet is full of the right group. */
+  rowsMatch(cabinetId: string): boolean;
+  /** No arrival animation, insertion or physics settle is still running. */
+  settled(): boolean;
+}
+
+export interface DeliveryState {
+  /** How many cabinets are open. One at the start, never past the last. */
+  openCount: number;
+  /** Issued count per cabinet, by campaign index. */
+  issued: number[];
+  /**
+   * A delivery the player is owed but has not received yet. It survives a
+   * reload and is applied at most once: the token names the cabinet and the
+   * issued count it was planned against, so a stale one can be recognised.
+   */
+  pending: { kind: 'refill' | 'advance'; cabinetIndex: number; expectedIssued: number } | null;
+}
+
+export type DeliveryProposal =
+  | { kind: 'none' }
+  | { kind: 'refill' | 'advance'; cabinetIndex: number; keys: readonly string[]; issued: number[]; openCount: number };
+
+export const initialDeliveryState = (job: ShopJob): DeliveryState => ({
+  openCount: Math.min(1, job.cabinets.length),
+  issued: job.cabinets.map(() => 0),
+  pending: null,
+});
+
+/** The cabinet the player is working on: the last one opened. */
+export const currentCabinet = (state: DeliveryState): number => Math.max(0, state.openCount - 1);
+
+/**
+ * What the player is owed right now, if anything.
+ *
+ * A refill comes first and is allowed whenever the current cabinet still has
+ * queued stock - a full but misfiled cabinet keeps its queue. The next cabinet
+ * opens only when the current one has issued everything, every row in it
+ * matches, every issued tape is seated and nothing is still settling.
+ */
+const proposal = (
+  kind: 'refill' | 'advance',
+  cabinetIndex: number,
+  keys: readonly string[],
+  state: DeliveryState,
+): DeliveryProposal => {
+  const issued = [...state.issued];
+  issued[cabinetIndex] = state.issued[cabinetIndex] + keys.length;
+  return { kind, cabinetIndex, keys, issued, openCount: state.openCount };
+};
+
+export function planDelivery(
+  job: ShopJob,
+  state: DeliveryState,
+  view: DeliveryView,
+  limit = DELIVERY_BATCH,
+): DeliveryProposal {
+  const cabinetIndex = currentCabinet(state);
+  const cabinet = job.cabinets[cabinetIndex];
+  if (!cabinet) return { kind: 'none' };
+
+  // A pending delivery is re-checked against the world, not trusted: a token
+  // planned against a different issued count is stale and is dropped.
+  if (state.pending) {
+    const token = state.pending;
+    const stillOwed = token.cabinetIndex === cabinetIndex
+      && state.issued[token.cabinetIndex] === token.expectedIssued;
+    if (!stillOwed) return { kind: 'none' };
+  }
+
+  // Never issue into a hand that is still full of the last batch.
+  if (view.outstanding(cabinet.id) > 0 || !view.settled()) return { kind: 'none' };
+
+  if (state.issued[cabinetIndex] < cabinet.issueOrder.length) {
+    const keys = nextDelivery(cabinet, state.issued[cabinetIndex], limit);
+    return keys.length > 0 ? proposal('refill', cabinetIndex, keys, state) : { kind: 'none' };
+  }
+
+  const nextIndex = cabinetIndex + 1;
+  const next = job.cabinets[nextIndex];
+  if (!next) return { kind: 'none' };
+  if (!view.rowsMatch(cabinet.id)) return { kind: 'none' };
+
+  const keys = nextDelivery(next, 0, limit);
+  const issued = [...state.issued];
+  issued[nextIndex] = keys.length;
+  return { kind: 'advance', cabinetIndex: nextIndex, keys, issued, openCount: Math.min(state.openCount + 1, job.cabinets.length) };
+}
+
+/** Commit a proposal. The caller then places the keys; the state is already right. */
+export function commitDelivery(job: ShopJob, state: DeliveryState, proposalToApply: DeliveryProposal): DeliveryState {
+  if (proposalToApply.kind === 'none') return state;
+  return {
+    openCount: Math.min(proposalToApply.openCount, job.cabinets.length),
+    issued: [...proposalToApply.issued],
+    pending: null,
+  };
+}

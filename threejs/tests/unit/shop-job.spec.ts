@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, createShopJob, intakeCapacity, intakeCells, nextDelivery, packIntake, remaining } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, nextDelivery, packIntake, planDelivery, remaining } from '../../src/game/shop-job';
 
 /**
  * P02b — the job is fixed when it starts, and the same seed always builds the
@@ -188,5 +188,135 @@ describe('the intake a delivery lands on (P02b item 4)', () => {
   it('fits fewer tapes of a bigger format on the same table', () => {
     const double = { widthM: 0.145, depthM: 0.097, thicknessM: 0.047 };
     expect(intakeCells(table, double).length).toBeLessThan(intakeCells(table, standard).length);
+  });
+});
+
+describe('what the player is owed next (P02b items 2 and 3)', () => {
+  const built = () => createShopJob(CABINETS, 123);
+  const world = () => {
+    const state = { outstanding: new Map<string, number>(), seated: new Map<string, number>(), rows: new Map<string, boolean>(), settled: true };
+    return {
+      view: {
+        seated: (id: string) => state.seated.get(id) ?? 0,
+        outstanding: (id: string) => state.outstanding.get(id) ?? 0,
+        rowsMatch: (id: string) => state.rows.get(id) ?? false,
+        settled: () => state.settled,
+      },
+      set: (id: string, outstanding: number, seated: number, rows: boolean) => {
+        state.outstanding.set(id, outstanding);
+        state.seated.set(id, seated);
+        state.rows.set(id, rows);
+      },
+      settle: (value: boolean) => { state.settled = value; },
+    };
+  };
+
+  it('opens with one cabinet and issues nothing until it is asked', () => {
+    const job = built();
+    const state = initialDeliveryState(job);
+    expect(state.openCount).toBe(1);
+    expect(currentCabinet(state)).toBe(0);
+    expect(state.issued.every((count) => count === 0)).toBe(true);
+  });
+
+  it('issues the first batch, then waits for it to be seated before the next', () => {
+    const job = built();
+    let state = initialDeliveryState(job);
+    const driven = world();
+    const cabinet = job.cabinets[0];
+
+    driven.set(cabinet.id, 0, 0, false);
+    const first = planDelivery(job, state, driven.view);
+    expect(first.kind).toBe('refill');
+    if (first.kind === 'none') return;
+    expect(first.keys).toHaveLength(DELIVERY_BATCH);
+    state = commitDelivery(job, state, first);
+    expect(state.issued[0]).toBe(DELIVERY_BATCH);
+
+    driven.set(cabinet.id, DELIVERY_BATCH, 0, false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+
+    driven.set(cabinet.id, 0, DELIVERY_BATCH, false);
+    driven.settle(false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+
+    driven.settle(true);
+    const second = planDelivery(job, state, driven.view);
+    expect(second.kind).toBe('refill');
+    if (second.kind === 'none') return;
+    expect(second.keys[0]).toBe(cabinet.issueOrder[DELIVERY_BATCH]);
+  });
+
+  it('keeps refilling a full cabinet that is not yet all issued', () => {
+    const job = built();
+    const driven = world();
+    const cabinet = job.cabinets[0];
+    const first = planDelivery(job, initialDeliveryState(job), driven.view);
+    const state = commitDelivery(job, initialDeliveryState(job), first);
+    driven.set(cabinet.id, 0, DELIVERY_BATCH, false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('refill');
+  });
+
+  it('opens the next cabinet exactly once, and only when everything is true', () => {
+    const job = built();
+    const driven = world();
+    const first = job.cabinets[0];
+    const second = job.cabinets[1];
+    const issued = first.issueOrder.length;
+    let state: ReturnType<typeof initialDeliveryState> = {
+      openCount: 1,
+      issued: [issued, ...job.cabinets.slice(1).map(() => 0)],
+      pending: null,
+    };
+    driven.set(first.id, 0, issued, true);
+    const advance = planDelivery(job, state, driven.view);
+    expect(advance.kind).toBe('advance');
+    if (advance.kind === 'none') return;
+    expect(advance.cabinetIndex).toBe(1);
+    expect(advance.keys).toHaveLength(Math.min(DELIVERY_BATCH, second.issueOrder.length));
+    state = commitDelivery(job, state, advance);
+    expect(state.openCount).toBe(2);
+    expect(currentCabinet(state)).toBe(1);
+    expect(state.issued[1]).toBe(advance.keys.length);
+
+    driven.set(second.id, advance.keys.length, 0, false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+  });
+
+  it('will not advance while a row is short or a tape is outstanding', () => {
+    const job = built();
+    const driven = world();
+    const first = job.cabinets[0];
+    const issued = first.issueOrder.length;
+    const state = { openCount: 1, issued: [issued, ...job.cabinets.slice(1).map(() => 0)], pending: null };
+    driven.set(first.id, 0, issued, false);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+    driven.set(first.id, 1, issued, true);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+    driven.set(first.id, 0, issued, true);
+    expect(planDelivery(job, state, driven.view).kind).toBe('advance');
+  });
+
+  it('does not open a cabinet that is not there', () => {
+    const job = built();
+    const driven = world();
+    const lastIndex = job.cabinets.length - 1;
+    const last = job.cabinets[lastIndex];
+    const state = {
+      openCount: job.cabinets.length,
+      issued: job.cabinets.map((cabinet, index) => (index === lastIndex ? cabinet.issueOrder.length : 0)),
+      pending: null,
+    };
+    driven.set(last.id, 0, last.issueOrder.length, true);
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
+  });
+
+  it('drops a stale pending token instead of replaying it', () => {
+    const job = built();
+    const driven = world();
+    const first = job.cabinets[0];
+    driven.set(first.id, 0, 0, false);
+    const state = { openCount: 1, issued: [48, ...job.cabinets.slice(1).map(() => 0)], pending: { kind: 'refill' as const, cabinetIndex: 0, expectedIssued: 24 } };
+    expect(planDelivery(job, state, driven.view).kind).toBe('none');
   });
 });

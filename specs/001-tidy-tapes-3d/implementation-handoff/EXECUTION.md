@@ -441,7 +441,7 @@ Path allowlist, actual changed paths and user changes preserved: +src/game/shop-
   +tests/unit/shop-job.spec.ts. No existing file changed; nothing wired into the live game yet.
 Command, working directory, exit status (all in threejs/):
   - `npm run build` → 0
-  - `npm test` → 0, **510 passed / 510** (39 files; 16 new)
+  - `npm test` → 0, **517 passed / 517** (39 files; 23 new)
   - `npx vitest run tests/unit/shop-job.spec.ts` → 0, 10/10
 Evidence paths: /tmp/b6.log, /tmp/u7.log
 What is built:
@@ -467,10 +467,22 @@ batch spread over 24 cells on the bottom layer, four layers at one thickness eac
 list returning 10 keys. Not yet: choosing *which* zone (table-1, table-2, other tables, then floor
 zones in ordinal id order), which needs the layout's zones and the support frames - P03b.
 
-Not built yet (the rest of P02b): the model-side delivery state (pending, loose, seated, held,
-  carried, bench, with exactly one durable location per tape), the zone choice above, the
-  reveal-and-advance predicate with its rechecks, the "return outstanding tapes" and "check cabinet
-  labels" states, and the worldgen extraction. Those need `model.ts` changes and are the next step.
+**Delivery state and the advance predicate (P02b items 2 and 3) - DONE 2026-12-14.**
+`initialDeliveryState`, `planDelivery(job, state, view, limit)` and `commitDelivery` are the whole
+rule as data: an open prefix plus an issued count per cabinet plus one pending token. A refill comes
+first and is allowed while the cabinet still has queued stock (a full but misfiled cabinet keeps its
+queue); the next cabinet opens only when the queue is exhausted, every row matches, every issued
+tape is seated and nothing is settling. The token names the cabinet and the issued count it was
+planned against, so a stale one is dropped rather than replayed. Seven tests drive it through a
+hand-controlled view: first batch then wait, a full-but-unissued cabinet still refilling, exactly
+one advance, no advance on a short row or an outstanding tape, no cabinet past the end, and a stale
+token.
+
+Not built yet (the rest of P02b): the model-side inventory state (pending, loose, seated, held,
+  carried, bench, with exactly one durable location per tape) - the `DeliveryView` above is the
+  interface the model will implement in P03c - the zone choice (table-1, table-2, other tables,
+  then floor zones in id order), the "return outstanding tapes" and "check cabinet labels" states,
+  and the worldgen extraction.
 Last good checkpoint, rollback and next executable check: commit for P02b-1 on a72d168; rollback =
   delete the two new files (nothing imports them); next check = the model's delivery state, then
   the early-fill regression from B01
