@@ -162,6 +162,12 @@ export class CassettePools {
         : toonMaterial({ color: '#ffffff', vertexColors: true });
       const shell = new THREE.InstancedMesh(art.shell, shellMaterial, Math.max(1, count));
       shell.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      // The pool's instances move, and an InstancedMesh's bounding sphere is
+      // computed once from where they started. A camera close to a row then
+      // culls the whole pool and the tapes vanish from the picture while the
+      // model still has them seated. The pools are a handful of meshes in one
+      // room, so they are simply never culled.
+      shell.frustumCulled = false;
       shell.name = `cassette-shell-${format.id}`;
       shell.count = count;
 
@@ -171,6 +177,7 @@ export class CassettePools {
         : new THREE.MeshBasicMaterial({ color: '#f6ecd8' });
       const decal = new THREE.InstancedMesh(decalGeometry, decalMat, Math.max(1, count));
       decal.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      decal.frustumCulled = false;
       decal.name = `cassette-decal-${format.id}`;
       decal.count = count;
       if (atlas) {

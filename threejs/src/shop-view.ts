@@ -162,6 +162,12 @@ export interface ShopHandle {
      * real pointer event through the real raycast.
      */
     lookAtPoint(x: number, y: number, z: number): void;
+    /**
+     * Frame one row at its own height, level with it, from `distance` in front.
+     * The walker's eye is 1.62 m, which looks down into a low cabinet and hides a
+     * half-filled row behind its lip; this is the capture camera for that.
+     */
+    frameRow(homeKey: string, distance?: number): boolean;
   };
   /** P03b: the home key to instance mapping, in the game only. */
   tapeIndex?: {
@@ -285,6 +291,24 @@ export interface BootShopOptions {
 export function bootShop(container: HTMLElement, options: BootShopOptions = {}): ShopHandle {
   const play = options.play === true;
   const bootedAt = performance.now();
+  /**
+   * The job row a slot key belongs to.
+   *
+   * By equality on the key's own row part, never by prefix: `standard/3/0`
+   * starts with `standard/3`, and it also starts with `standard/3` of a row
+   * called `standard/31` if you ask the wrong way round. A prefix match put
+   * tapes in the wrong row and stopped twelve finished rows from paying.
+   */
+  const rowOfKey = (key: string): ShopJob['rows'][number] | undefined => {
+    const cut = key.lastIndexOf('/');
+    if (cut <= 0) return undefined;
+    const rowKey = key.slice(0, cut);
+    return options.job?.rows.find((row) => row.rowKey === rowKey);
+  };
+  const rowIndexOfKey = (key: string): number => {
+    const row = rowOfKey(key);
+    return row === undefined ? -1 : options.job!.rows.indexOf(row);
+  };
   // Counted so the evidence run can prove a route that is rebuilt ten times does
   // not leave ten sets of listeners behind.
   let listenerCount = 0;
@@ -355,7 +379,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     const inventory = emptyInventory();
     let delivery: DeliveryState = initialDeliveryState(options.job);
     const groupOf = (key: string): number | undefined =>
-      options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+      rowOfKey(key)?.group;
     const view = {
       seated: (cabinetId: string) => seatedIn(inventory, cabinetId),
       outstanding: (cabinetId: string) => outstandingIn(inventory, cabinetId),
@@ -403,7 +427,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       for (const pair of record.run.seated) {
         const id = built.idOfKey.get(pair.homeKey);
         if (id === undefined) continue;
-        const rowIndex = options.job!.rows.findIndex((row) => pair.destinationKey.startsWith(`${row.rowKey}/`));
+        const rowIndex = rowIndexOfKey(pair.destinationKey);
         if (rowIndex < 0) continue;
         const slot = Number(pair.destinationKey.split('/').pop());
         if (!Number.isInteger(slot)) continue;
@@ -494,7 +518,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       }
       const at = new THREE.Vector3(cursorX + format.widthM / 2, surface.max.y + format.thicknessM / 2, cursorZ + format.depthM / 2);
       pools.writeMatrix(id, new THREE.Matrix4().makeTranslation(at.x, at.y, at.z));
-      const row = options.job!.rows.find((candidate) => key.startsWith(`${candidate.rowKey}/`));
+      const row = rowOfKey(key);
       pools.writeColor(id, shellColor(row?.group ?? 0));
       cursorX += stepX;
       lineDepth = Math.max(lineDepth, stepZ);
@@ -749,10 +773,8 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       return;
     }
     const slot = aimedSlot();
-    if (slot && handle.game.place(held, slot)) {
-      syncSeated(slot);
-      return;
-    }
+    // `place` moves the instance itself, so the click path does not repeat it.
+    if (slot && handle.game.place(held, slot)) return;
     handle.game.drop?.(held);
   };
 
@@ -764,9 +786,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       .filter(([, place]) => place.kind === 'carried')
       .sort((a, b) => (a[1] as { slot: number }).slot - (b[1] as { slot: number }).slot)
       .map(([key]) => key);
-    for (const key of carried) {
-      if (handle.game.place(key, slot)) syncSeated(slot);
-    }
+    for (const key of carried) handle.game.place(key, slot);
   };
 
   const applyPreset = (view: ShopCamera): void => {
@@ -933,7 +953,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   let settle: () => void = () => {};
   if (game) {
     const groupOf = (key: string): number | undefined =>
-      options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+      rowOfKey(key)?.group;
     handle.game = {
       progress: () => {
         const p = jobProgress(options.job!, seatsOf(game.inventory, groupOf));
@@ -963,7 +983,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         if (!seatTape(game.inventory, homeKey, destinationKey)) return false;
         const id = game.built.idOfKey.get(homeKey);
         if (id === undefined) return false;
-        const rowIndex = options.job!.rows.findIndex((row) => destinationKey.startsWith(`${row.rowKey}/`));
+        const rowIndex = rowIndexOfKey(destinationKey);
         const slot = Number(destinationKey.split('/').pop());
         const result = game.model.file(id, rowIndex, slot);
         if (!result.ok) {
@@ -973,7 +993,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         // The picture follows the rules, here rather than at the call site: a
         // placement through the handle and a placement through a real click are
         // the same placement, and only one of them was moving the instance.
-        syncSeated(destinationKey);
+        syncSeated(homeKey, destinationKey);
         settle();
         return true;
       },
@@ -995,15 +1015,23 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
 
   // P03c: the render follows a placement. One helper, called after the model has
   // accepted a filing, so the picture cannot move before the rules did.
-  const syncSeated = (homeKey: string): void => {
+  /**
+   * Put a tape's instance where it now sits.
+   *
+   * `tapeKey` names the tape, `destinationKey` the slot: they are the same only
+   * when a tape is filed into its own home. Taking the slot's key alone drew the
+   * tape that *belongs* in that slot, so a tape filed anywhere else moved the
+   * model and the record and left the picture showing an empty row.
+   */
+  const syncSeated = (tapeKey: string, destinationKey: string = tapeKey): void => {
     if (!index || !game) return;
-    const id = game.built.idOfKey.get(homeKey);
+    const id = game.built.idOfKey.get(tapeKey);
     if (id === undefined) return;
-    const row = options.job!.rows.find((candidate) => homeKey.startsWith(`${candidate.rowKey}/`));
+    const row = rowOfKey(destinationKey);
     if (!row) return;
     const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
     if (!cabinet) return;
-    const slot = Number(homeKey.split('/').pop());
+    const slot = Number(destinationKey.split('/').pop());
     const at = slotWorld(cabinet, row.bayIndex, slot);
     const quaternion = new THREE.Quaternion().setFromEuler(
       new THREE.Euler(0, facingYaw[cabinet.facing] - Math.PI / 2, 0),
@@ -1011,7 +1039,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     pools.writeMatrix(id, new THREE.Matrix4().compose(at, quaternion, new THREE.Vector3(1, 1, 1)));
     pools.writeColor(id, shellColor(row.group));
     pools.writeLabelIndex(id, row.group);
-    index.place(homeKey, id);
+    index.place(destinationKey, id);
   };
 
   if (game) {
@@ -1028,7 +1056,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       const origin = origins.get(held);
       if (origin !== undefined) {
         if (!seatTape(game.inventory, held, origin)) return false;
-        syncSeated(origin);
+        syncSeated(held, origin);
         return true;
       }
       return dropTape(game.inventory, held, 'floor');
@@ -1119,7 +1147,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     const pagesNow = (): NotebookPage[] => {
       if (!record) return [];
       const groupOfKey = (key: string): number | undefined =>
-        options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+        rowOfKey(key)?.group;
       const progress = jobProgress(options.job!, seatsOf(game.inventory, groupOfKey));
       const rowsWithTab = options.job!.rows.reduce(
         (total, _row, index) => (game.model.rowState(index).unsound > 0 ? total + 1 : total),
@@ -1209,11 +1237,11 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       return tape !== null && tape !== undefined && tape.defect !== null && !tape.repaired;
     };
     handle.game!.groupOf = (homeKey) =>
-      options.job!.rows.find((row) => homeKey.startsWith(`${row.rowKey}/`))?.group ?? null;
+      rowOfKey(homeKey)?.group ?? null;
     handle.game!.seats = () => game.snapshot().seated;
     handle.game!.deliveryDebug = () => {
       const groupOfKey = (key: string): number | undefined =>
-        options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+        rowOfKey(key)?.group;
       const state = game.delivery();
       const index = Math.max(0, state.openCount - 1);
       const cabinet = options.job!.cabinets[index];
@@ -1271,7 +1299,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       camera.updateMatrixWorld(true);
     },
     slotPointOf: (homeKey) => {
-      const row = options.job?.rows.find((candidate) => homeKey.startsWith(`${candidate.rowKey}/`));
+      const row = rowOfKey(homeKey);
       if (!row) return null;
       const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
       if (!cabinet) return null;
@@ -1280,7 +1308,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       return { x: at.x, y: at.y, z: at.z };
     },
     slotScreenPointOf: (homeKey) => {
-      const row = options.job?.rows.find((candidate) => homeKey.startsWith(`${candidate.rowKey}/`));
+      const row = rowOfKey(homeKey);
       if (!row) return null;
       const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
       if (!cabinet) return null;
@@ -1290,6 +1318,22 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
         x: ((point.x + 1) / 2) * renderer.domElement.clientWidth,
         y: ((1 - point.y) / 2) * renderer.domElement.clientHeight,
       };
+    },
+    frameRow: (homeKey, distance = 0.9) => {
+      const row = rowOfKey(homeKey);
+      if (!row) return false;
+      const cabinet = activeCabinets.find((entry) => cabinetId(entry) === row.cabinetId);
+      if (!cabinet) return false;
+      const slot = Number(homeKey.split('/').pop());
+      const point = slotWorld(cabinet, row.bayIndex, slot);
+      preset = {
+        name: 'capture-row',
+        position: [point.x, point.y + 0.06, point.z + distance],
+        lookAt: [point.x, point.y, point.z],
+        fov: 55,
+      };
+      applyPreset(preset);
+      return true;
     },
     lookAtPoint: (x, y, z) => {
       // The framing is the player's own eye, wherever the body is standing.

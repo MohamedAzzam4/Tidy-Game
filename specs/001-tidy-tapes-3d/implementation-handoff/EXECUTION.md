@@ -1308,3 +1308,35 @@ tsc --noEmit -> 0; e2e shop-mini 3/3; unit 612/612.
   beside them. Framing is `standAt`/`lookAtPoint` only; the placements are the handle's own functions,
   the same ones the real pointer path calls, and the real-click path is proved separately in
   `shop-play.spec.ts`.
+
+**The tapes were being culled (P03c, fourteenth increment) - DONE 2026-12-14.** The evidence frames
+  showed empty compartments while the model had tapes seated. Three faults, all in the picture path,
+  found by reading the pixels rather than the counters:
+
+  1. `syncSeated` took the *slot's* key and drew the tape that belongs in that slot, so a tape filed
+     anywhere but its own home moved the model and the record and left the row empty. It now takes
+     the tape key and the destination key separately.
+  2. `handle.game.place` did not move the instance at all - the real-click path did that at its call
+     site - so a handle placement and a click drew differently. `place` now owns it.
+  3. The pools were frustum-culled. An `InstancedMesh`'s bounding sphere is computed once, from where
+     its instances started, and a camera close to a row culled the whole pool: draw calls fell from
+     94 to 38 and every tape vanished. `shell` and `decal` now set `frustumCulled = false`, with the
+     reason in a comment.
+
+  A fourth, smaller fix: `rowOfKey` matches a slot key's row by equality on the key's own row part,
+  never by prefix, because `standard/3/0` also starts with `standard/31`. The prefix match had put
+  tapes in the wrong row and was why twelve finished rows never paid.
+
+  Evidence: the journey re-shot at 1280x800 and 1920x1080 and read frame by frame - the misfile frame
+  now shows five tapes in one compartment with the wrong-group one among them, the first-unlock frame
+  shows the ten arrived tapes on the intake table, and the completion frame shows all four bays full.
+  `instrument.frameRow(homeKey, distance)` is new: a capture camera level with a row, because the
+  walker's 1.62 m eye looks down into a low cabinet and hides a half-filled row behind its lip.
+
+  The purchase journey is done on the full 200-row job (`/downloads/evidence/P03c/purchase-1280x800.json`
+  and `purchase-1280x800-01-notebook.png`): 22 batches to six paid rows (528 tapes, the job's rows are
+  16 slots), the notebook reading "6 spools to spend, 6 earned, 0 spent", `buy('far-tray')` answering
+  `bought`, the page then "0 spools to spend, 6 earned, 6 spent", a repeat buy answering `owned`, the
+  cart answering `short` at 0 available, and after a reload the same rows, spend and owned list.
+
+tsc --noEmit -> 0; build 0; unit 612/612.
