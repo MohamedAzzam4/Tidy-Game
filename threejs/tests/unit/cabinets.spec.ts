@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CABINETS,
+  CABINET_SPECS,
   CABINET_SHELF,
   cabinetColliders,
   cabinetId,
@@ -11,9 +12,11 @@ import {
   rowChannels,
   slotWorld,
   type Cabinet,
+  type CabinetSpec,
 } from '../../src/three/cabinets';
 import { checkOneToOne, planCabinetSlots, tapesFromSlots } from '../../src/three/board';
-import { formatOf, FORMAT_IDS } from '../../src/three/formats';
+import { createFormatCatalogue, formatOf, FORMAT_IDS } from '../../src/three/formats';
+import { TAPE_SIZE } from '../../src/three/layout';
 import { approach } from '../../src/three/shop-layout-rules';
 
 describe('cabinet capacity', () => {
@@ -199,6 +202,58 @@ describe('the room the cabinets stand in', () => {
     for (const collider of colliders) {
       expect(collider.max.x).toBeGreaterThan(collider.min.x);
       expect(collider.max.z).toBeGreaterThan(collider.min.z);
+    }
+  });
+});
+
+describe('the cabinet capacity at each supported size (P02a)', () => {
+  /**
+   * The plan's frozen table, transcribed from PLAN.md P02a. It is the one place
+   * the numbers are allowed to live: the test must not recompute them from the
+   * implementation, or it would agree with whatever the implementation did.
+   */
+  const TABLE: Record<string, [number, number, number]> = {
+    'standard-2': [18, 22, 28],
+    double_wide: [9, 11, 14],
+    'transparent-2': [17, 21, 26],
+    standard: [18, 22, 28],
+    'double_wide-2': [19, 23, 28],
+    transparent: [17, 21, 26],
+    slipcase: [9, 11, 14],
+    micro: [26, 31, 39],
+  };
+
+  it('matches the plan at 150, 125 and 100 percent', () => {
+    for (const [column, percent] of [[0, 150], [1, 125], [2, 100]] as const) {
+      const catalogue = createFormatCatalogue(percent);
+      for (const spec of CABINET_SPECS) {
+        const derived = deriveCabinet(spec, catalogue);
+        expect(derived.slotsPerRow, `${cabinetId(spec)} at ${percent}%`).toBe(TABLE[cabinetId(spec)][column]);
+        expect(derived.rows, `${cabinetId(spec)} rows at ${percent}%`).toBe(derived.columns * derived.shelves);
+      }
+    }
+  });
+
+  it('totals the six-cabinet preview and all eight, as the plan does', () => {
+    const preview = ['standard', 'double_wide', 'transparent'];
+    const totals = (percent: number, only: (spec: CabinetSpec) => boolean) => {
+      const catalogue = createFormatCatalogue(percent);
+      return CABINET_SPECS.filter(only)
+        .map((spec) => deriveCabinet(spec, catalogue))
+        .reduce((sum, cabinet) => sum + cabinet.rows * cabinet.slotsPerRow, 0);
+    };
+    expect(totals(150, (spec) => preview.includes(spec.format))).toBe(2120);
+    expect(totals(125, (spec) => preview.includes(spec.format))).toBe(2600);
+    expect(totals(100, (spec) => preview.includes(spec.format))).toBe(3264);
+    expect(totals(150, () => true)).toBe(3240);
+    expect(totals(125, () => true)).toBe(3944);
+    expect(totals(100, () => true)).toBe(4960);
+  });
+
+  it('reads the same capacity whether the page is at that size or the catalogue is passed in', () => {
+    const explicit = createFormatCatalogue(TAPE_SIZE.percent);
+    for (const spec of CABINET_SPECS) {
+      expect(deriveCabinet(spec, explicit)).toEqual(deriveCabinet(spec));
     }
   });
 });

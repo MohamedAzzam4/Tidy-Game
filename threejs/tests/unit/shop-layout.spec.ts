@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SHOP_LAYOUT } from '../../src/three/shop-layout';
+import { createFormatCatalogue } from '../../src/three/formats';
 import { approach, attachZone, inspectLayout, resizeAttachedZones, resizeCabinetShelfSection, resizeRoom, rotateXZ, zoneCorners, zoneFrame } from '../../src/three/shop-layout-rules';
 import { cabinetId, deriveCabinet, minimumShelfSectionHeight } from '../../src/three/cabinets';
 
@@ -199,5 +200,24 @@ describe('a scatter zone that belongs to a support (P01c)', () => {
     resizeAttachedZones(layout, host, 2, 1);
     expect(zone.position).toEqual(before.position);
     expect(zone.size).toEqual(before.size);
+  });
+});
+
+describe('the layout at every size the shop supports (P02a)', () => {
+  it('has no blocking issue at any integer percent from 100 to 150', () => {
+    // P02a item 8. The old planning check ran at three sizes; this runs all 51,
+    // each with its own catalogue, and reports the size in the failure message.
+    const failures: string[] = [];
+    for (let percent = 100; percent <= 150; percent += 1) {
+      const checked = inspectLayout(SHOP_LAYOUT, createFormatCatalogue(percent));
+      if (!checked.layout) {
+        failures.push(`${percent}%: the layout was rejected`);
+        continue;
+      }
+      for (const issue of checked.issues) {
+        if (!issue.warning) failures.push(`${percent}%: ${issue.text}`);
+      }
+    }
+    expect(failures).toEqual([]);
   });
 });

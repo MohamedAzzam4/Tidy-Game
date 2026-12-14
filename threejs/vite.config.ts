@@ -3,6 +3,7 @@ import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { inspectLayout } from './src/three/shop-layout-rules';
+import { createFormatCatalogue } from './src/three/formats';
 
 function shopEditor(): Plugin {
   return {
@@ -44,12 +45,25 @@ function shopEditor(): Plugin {
           for await (const chunk of req) { length+=chunk.length; if(length>max)return send(413,{error:'Layout is too large.'}); chunks.push(chunk); }
           let input:unknown;
           try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return send(400,{error:'Invalid JSON.'});}
-          const checked=inspectLayout(input), invalid=checked.issues.find(i=>!i.warning);
-          if(!checked.layout||invalid)return send(422,{error:invalid?.text ?? 'Invalid layout.'});
+          // P02a: a layout has to be sound at *every* size the shop can run at,
+          // not only at the one this page happens to be showing. A save that
+          // breaks at 100% is a save that breaks when he changes the size.
+          const checkAt = (percent: number) => {
+            const checked = inspectLayout(input, createFormatCatalogue(percent));
+            const invalid = checked.issues.find((issue) => !issue.warning);
+            return { checked, invalid };
+          };
+          const atDefault = checkAt(150);
+          if (!atDefault.checked.layout || atDefault.invalid) return send(422, { error: atDefault.invalid?.text ?? 'Invalid layout.', size: 150 });
+          for (let percent = 100; percent < 150; percent += 1) {
+            const { checked, invalid } = checkAt(percent);
+            if (!checked.layout || invalid) return send(422, { error: `At ${percent}%: ${invalid?.text ?? 'the layout is invalid'}`, size: percent });
+          }
+          const validated = atDefault.checked.layout;
           const run=writes.then(async()=>{
             const previous=await readFile(file,'utf8');
             if(req.headers['if-match']!==digest(previous))return send(409,{error:'The file changed. Export your draft, then reload before saving.'});
-            const text=JSON.stringify(checked.layout,null,2)+'\n';
+            const text=JSON.stringify(validated,null,2)+'\n';
             if (text!==previous) {
               const tmp=`${file}.${randomUUID()}.tmp`;
               try{await writeFile(tmp,text,{flag:'wx'});await rename(tmp,file);}
@@ -58,7 +72,8 @@ function shopEditor(): Plugin {
             send(200,{revision:digest(text)});
           });
           writes=run.catch(()=>{}); await run;
-        } catch {
+        } catch (error) {
+          console.error('[shop-editor]', error);
           if(!res.headersSent)send(500,{error:'The layout file could not be read or saved.'});
         }
       });

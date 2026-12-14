@@ -16,7 +16,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
 | Last passing task and proof | P01c — build 0, unit 483/483, `shop-editor` 3/3, `shop` 1/1, `shop-lod` 3/3, `save-regressions` 4/4, `shell` 5/5 |
-| Current task and exact allowed paths | P02a (item 1 of the checklist closed; item 2 next) · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
+| Current task and exact allowed paths | P02a (items 1, 2, 6, 7, 8 closed; 3, 4, 5 next) · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
 | Reproduction for next failure | none red: `cd threejs && npm test` → 476/476 |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
@@ -379,10 +379,13 @@ relative to `threejs/`; `G/` = `src/game/`, `T/` = `src/three/`, `U/` = `tests/u
    **Behaviour-neutral check:** `/?shop=1&formats=all&tapeSize=150` re-captured at 04face0 gives
    exactly the P00 numbers - 269 draw calls, 296,652 triangles, 3,240 tapes, 200 placards, and the
    same per-cabinet slot counts. Evidence: `/downloads/evidence/P02a/04face0/`.
-2. **Thread it.** `deriveCabinet`, `minimumCabinetFootprint`, `minimumShelfSectionHeight`,
-   `inspectLayout`, the editor's preview and the shop view take the catalogue (defaulting to the
-   page's) instead of reading the module-level `FORMATS`. No caller changes behaviour at the
-   current size: the P00 frames must be reproducible byte for byte.
+2. **Thread it. — DONE (2026-12-14).** `deriveCabinet`, `minimumCabinetFootprint`,
+   `maximumCompartments`, `minimumShelfSectionHeight`, `resizeCabinetShelfSection` and
+   `inspectLayout` take an optional catalogue (defaulting to the page's), and each derived
+   `Cabinet` now carries `formatMetrics`, so `slotWorld`, `rowChannel` and everything downstream
+   read the cabinet instead of the module-level catalogue. Behaviour-neutral check: the eight-cabinet
+   preview at 04face0 and at this commit give identical counters (269 calls, 296,652 triangles,
+   3,240 tapes, 200 placards).
 3. **Identity.** `cabinetId(c)` is the only identity; no shop path may pick a cabinet by format
    alone (`cabinetOf(format)` stays for the fixed factory only). Duplicate IDs are rejected;
    a duplicated cabinet in the editor gets a new persisted ID.
@@ -393,15 +396,25 @@ relative to `threejs/`; `G/` = `src/game/`, `T/` = `src/three/`, `U/` = `tests/u
 5. **Dense handles.** Key↔handle maps are bijective, built from cabinet IDs sorted in ordinal
    string order, then bay, then slot. Handles are local to the load and never persisted.
    Test: round-trip every key at 100/125/150 on the eight-cabinet fixture.
-6. **Editor contract.** `src/editor.ts` and the `/__dev/shop-layout` POST validate every integer
-   100–150; a blocking issue returns 422 with the size and the cause, and the current revision is
-   preserved. Preview draws at the selected percent.
-7. **Frozen fixture counts.** The plan's table (per cabinet at 150/125/100, six-cabinet 2,120 /
-   2,600 / 3,264, eight-cabinet 3,240 / 3,944 / 4,960) becomes an independent test that does not
-   read the implementation's formula.
-8. **All 51 sizes.** `inspectLayout` reports no blocking issue at any integer percent from 100 to
-   150 on the current JSON, with the new rules.
+6. **Editor contract. — DONE (2026-12-14).** `src/editor.ts` refuses a save unless the draft is
+   sound at every integer 100–150 (`firstBlockingAtAnySize`), and the POST does the same, returning
+   422 with `{error, size}` where the error names the failing percent. The POST's write path uses the
+   layout validated at 150 (it is re-validated at every other size before that). Also fixed while
+   here: a save attempted while the first read had lost a race with the dev server restarting left
+   the save button dead; the editor now re-reads before refusing.
+7. **Frozen fixture counts. — DONE (2026-12-14).** `U/cabinets.spec.ts` carries the plan's table
+   transcribed by hand and asserts every cabinet's slots-per-row at 150/125/100 and the two totals
+   (2,120 / 2,600 / 3,264 preview, 3,240 / 3,944 / 4,960 all eight). **All six totals and all 24
+   per-cabinet numbers match.**
+8. **All 51 sizes. — DONE (2026-12-14).** `U/shop-layout.spec.ts` runs `inspectLayout` with its own
+   catalogue at every integer percent 100–150 on the current JSON and collects any blocking issue;
+   the list is empty.
 
 Open questions this phase must answer in the record: whether `FORMATS` can be removed outright or
 must stay for the factory route; and whether the editor's "add cabinet" flow can mint IDs at all
 (the current JSON has five cabinets with no explicit id, which `cabinetId` resolves to their format).
+
+**Progress at 2026-12-14 (commit `04face0` + this one): items 1, 2, 6, 7 and 8 are done. Items 3
+(identity), 4 (board-plan row and home keys) and 5 (dense key↔handle maps) are the remaining P02a
+work, and they are the ones that change data rather than plumbing. Verification for the batch:
+build 0, **unit 491/491**, `shop-editor` 3/3 at 1280x800.**

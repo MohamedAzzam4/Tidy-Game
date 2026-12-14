@@ -1,10 +1,26 @@
 import { SHOP_LAYOUT, type ShopLayout, type ShopProp, type Vec3 } from './three/shop-layout';
 import { CABINET_PANEL, CABINET_SHELF, CABINET_TOP, MIN_CABINET_BASE_HEIGHT, cabinetId, deriveCabinet,
   maximumCompartments, minimumCabinetFootprint, minimumShelfSectionHeight, type CabinetSpec, type Facing } from './three/cabinets';
-import { FORMATS, type FormatId } from './three/formats';
+import { FORMATS, createFormatCatalogue, type FormatId } from './three/formats';
 import { approach, attachAllZones, cabinetRect, inspectLayout, PROP_KINDS, propFootprint, propRect, resizeAttachedZones, resizeCabinetShelfSection, resizeRoom, setZoneWorldCentre, zoneRect, zoneSpace, zoneYawDeg } from './three/shop-layout-rules';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/**
+ * P02a: the save is refused unless the draft is sound at every size the shop can
+ * run at. The editor previews one size, but a layout that only works at that one
+ * breaks the moment he changes the tape size, and the file is the thing that
+ * outlives the page.
+ */
+const firstBlockingAtAnySize = (draft: ShopLayout): string | undefined => {
+  for (let percent = 100; percent <= 150; percent += 1) {
+    const checked = inspectLayout(draft, createFormatCatalogue(percent));
+    const invalid = checked.issues.find((issue) => !issue.warning);
+    if (!checked.layout) return `At ${percent}%: the layout is invalid`;
+    if (invalid) return `At ${percent}%: ${invalid.text}`;
+  }
+  return undefined;
+};
 const svg = document.querySelector('svg')!;
 const status = (text: string) => { el('status').textContent = text; };
 const clone = (s: ShopLayout) => structuredClone(s);
@@ -450,8 +466,14 @@ el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());sta
 const file=el<HTMLInputElement>('file');el('import').onclick=()=>file.click();
 file.onchange=async()=>{try{const input=file.files?.[0];if(!input)return;const parsed=inspectLayout(JSON.parse(await input.text()));if(!parsed.layout){status(parsed.issues[0].text);return;}const next=attachAllZones(parsed.layout);edit(()=>{layout=next;selection='room';});status('Imported as an unsaved draft.');}catch{status('Could not read the JSON.');}finally{file.value='';}};
 el('preview').onclick=async()=>{
-  const fail=inspectLayout(layout).issues.find(i=>!i.warning);if(fail){status(`Not saved: ${fail.text}`);return;}
-  if(!revision){status('The save connection is not ready. Reload the editor.');return;}
+  const fail=firstBlockingAtAnySize(layout);if(fail){status(`Not saved: ${fail}`);return;}
+  // P02a: the first read can lose a race with the dev server restarting (a
+  // layout write restarts it), which left the save button dead until a manual
+  // reload. Ask again before giving up.
+  if(!revision){
+    try{await loadLayout();}catch{/* reported below */}
+    if(!revision){status('The save connection is not ready. Reload the editor.');return;}
+  }
   const draft=clone(attachAllZones(layout));
   const stock=el<HTMLSelectElement>('stock').value;
   const saveButton=el<HTMLButtonElement>('preview');
@@ -465,7 +487,12 @@ el('preview').onclick=async()=>{
   }catch(e){status(`Not saved: ${e instanceof Error?e.message:String(e)}`);}
   finally{saveButton.disabled=false;}
 };
+async function loadLayout(){
+  const res=await fetch('/__dev/shop-layout');
+  if(!res.ok)throw new Error('Layout endpoint is unavailable.');
+  const data=await res.json();const decoded=inspectLayout(data.layout);
+  if(!decoded.layout)throw new Error(decoded.issues[0].text);
+  revision=data.revision;saved=attachAllZones(clone(decoded.layout));if(!undo.length)layout=clone(saved);refresh();
+}
 refresh();
-void fetch('/__dev/shop-layout').then(async res=>{
-  if(!res.ok)throw new Error('Layout endpoint is unavailable.');const data=await res.json();const decoded=inspectLayout(data.layout);if(!decoded.layout)throw new Error(decoded.issues[0].text);revision=data.revision;saved=attachAllZones(clone(decoded.layout));if(!undo.length)layout=clone(saved);refresh();
-}).catch(e=>status(String(e)));
+void loadLayout().catch(e=>status(String(e)));

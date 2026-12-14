@@ -1,4 +1,5 @@
 import { cabinetId, deriveCabinet, minimumShelfSectionHeight, MIN_CABINET_BASE_HEIGHT, type CabinetSpec } from './cabinets';
+import { FORMATS, type Format } from './formats';
 import { FORMAT_IDS } from './formats';
 import type { ScatterZone, ShopLayout, ShopProp, View, Wall } from './shop-layout';
 
@@ -25,10 +26,10 @@ const overlap = (a:Rect,b:Rect) => Math.abs(a.x-b.x)<(a.w+b.w)/2-1e-6 && Math.ab
 const inside = (a:Rect,b:Rect) => Math.abs(a.x-b.x)+a.w/2<=b.w/2+1e-6 && Math.abs(a.z-b.z)+a.d/2<=b.d/2+1e-6;
 const clamp = (v:number,low:number,high:number)=>Math.max(low,Math.min(v,high));
 
-export function resizeCabinetShelfSection(cabinet: CabinetSpec, height: number, roomHeight: number) {
+export function resizeCabinetShelfSection(cabinet: CabinetSpec, height: number, roomHeight: number, catalogue: readonly Format[] = FORMATS) {
   cabinet.box.min.y = 0;
   const available = Math.max(0, roomHeight - cabinet.cupboard);
-  const minimum = Math.min(available, minimumShelfSectionHeight(cabinet));
+  const minimum = Math.min(available, minimumShelfSectionHeight(cabinet, catalogue));
   cabinet.box.max.y = cabinet.cupboard + clamp(height, minimum, available);
 }
 
@@ -214,7 +215,7 @@ export function resizeAttachedZones(layout: ShopLayout, host: ShopProp, oldW: nu
 
 export type Issue = { ids:string[]; text:string; warning?:boolean };
 /** Validate the untrusted import/save before any mutation. */
-export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Issue[] } {
+export function inspectLayout(input: unknown, catalogue: readonly Format[] = FORMATS): { layout?: ShopLayout; issues: Issue[] } {
   const invalid = (text:string) => ({issues:[{ids:[],text}]});
   try {
     const l=input as ShopLayout;
@@ -279,7 +280,7 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
       if(!inside(cabinetRect(c),room)|| c.box.max.y>r.height) fail([id],`${id} cabinet is out of bounds.`);
       if(c.box.min.y!==0) fail([id],`${id} cabinet must sit on the floor.`);
       if(c.cupboard<MIN_CABINET_BASE_HEIGHT) fail([id],`${id} closed base needs at least ${MIN_CABINET_BASE_HEIGHT} m.`);
-      try { deriveCabinet(c); } catch (error) { fail([id],`${id}: ${(error as Error).message}`); }
+      try { deriveCabinet(c, catalogue); } catch (error) { fail([id],`${id}: ${(error as Error).message}`); }
       const corridor=approach(c);
       const blocker=objects.find(b=>b.id!==id&&overlap(corridor,b));
       if(blocker||!inside(corridor,room)) fail([`approach:${id}`,id],`${id}: approach blocked${blocker?` by ${blocker.id}`:''}.`);

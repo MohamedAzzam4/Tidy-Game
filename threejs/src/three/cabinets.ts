@@ -4,7 +4,7 @@ import { SHOP_LAYOUT } from './shop-layout';
  */
 
 import * as THREE from 'three';
-import { formatOf, type FormatId } from './formats';
+import { FORMATS, type Format, type FormatId } from './formats';
 import type { Collider } from './player';
 
 /** Air above a seated tape, inside its own shelf band. */
@@ -63,6 +63,12 @@ export interface Cabinet extends CabinetSpec {
   /** One row of tape slots per compartment and shelf level. */
   rows: number;
   slotsPerRow: number;
+  /**
+   * P02a: the format's own numbers at the size this cabinet was derived at, so
+   * everything downstream (slot positions, channels, physics, picking) reads the
+   * cabinet instead of the module-level catalogue the page happens to hold.
+   */
+  formatMetrics: { widthM: number; depthM: number; thicknessM: number; slotPitch: number };
 }
 
 export const CABINET_SPECS: readonly CabinetSpec[] = SHOP_LAYOUT.cabinets;
@@ -75,12 +81,19 @@ const cabinetLength = (spec: CabinetSpec): number => spec.facing.endsWith('x')
 
 export const cabinetId = (spec: CabinetSpec): string => spec.id ?? spec.format;
 
-export function minimumShelfSectionHeight(spec: CabinetSpec): number {
-  return Math.max(spec.shelfHeight ?? 0, formatOf(spec.format).widthM + SHELF_HEADROOM) + CABINET_TOP;
+/** The format `id` in a catalogue, or the page's own when none was given. */
+export const formatIn = (catalogue: readonly Format[], id: FormatId): Format => {
+  const found = catalogue.find((format) => format.id === id);
+  if (!found) throw new Error(`no format ${id} in this catalogue`);
+  return found;
+};
+
+export function minimumShelfSectionHeight(spec: CabinetSpec, catalogue: readonly Format[] = FORMATS): number {
+  return Math.max(spec.shelfHeight ?? 0, formatIn(catalogue, spec.format).widthM + SHELF_HEADROOM) + CABINET_TOP;
 }
 
-export function minimumCabinetFootprint(spec: CabinetSpec) {
-  const format = formatOf(spec.format);
+export function minimumCabinetFootprint(spec: CabinetSpec, catalogue: readonly Format[] = FORMATS) {
+  const format = formatIn(catalogue, spec.format);
   const compartments = Math.max(1, spec.compartments ?? 1);
   const width = CABINET_PANEL * (compartments + 1) + compartments * (format.thicknessM + BAY_CLEARANCE);
   const backClearance = spec.kind === 'tray' ? CABINET_TRAY_PANEL + 0.001 : 0;
@@ -88,15 +101,15 @@ export function minimumCabinetFootprint(spec: CabinetSpec) {
   return { width, depth };
 }
 
-export function maximumCompartments(spec: CabinetSpec): number {
-  const pitch = formatOf(spec.format).thicknessM + BAY_CLEARANCE + CABINET_PANEL;
+export function maximumCompartments(spec: CabinetSpec, catalogue: readonly Format[] = FORMATS): number {
+  const pitch = formatIn(catalogue, spec.format).thicknessM + BAY_CLEARANCE + CABINET_PANEL;
   return Math.floor((cabinetLength(spec) - CABINET_PANEL + 1e-9) / pitch);
 }
 
-export function deriveCabinet(spec: CabinetSpec): Cabinet {
-  const format = formatOf(spec.format);
+export function deriveCabinet(spec: CabinetSpec, catalogue: readonly Format[] = FORMATS): Cabinet {
+  const format = formatIn(catalogue, spec.format);
   const usableHeight = spec.box.max.y - spec.box.min.y - spec.cupboard - CABINET_TOP;
-  const minimum = minimumCabinetFootprint(spec);
+  const minimum = minimumCabinetFootprint(spec, catalogue);
   const length = cabinetLength(spec);
   const depth = spec.facing.endsWith('x') ? spec.box.max.x - spec.box.min.x : spec.box.max.z - spec.box.min.z;
   if (length + 1e-9 < minimum.width || depth + 1e-9 < minimum.depth) throw new Error('Tape does not fit the cabinet footprint.');
@@ -107,7 +120,7 @@ export function deriveCabinet(spec: CabinetSpec): Cabinet {
   const levelsThatFit = Math.floor((usableHeight + CABINET_SHELF + 1e-9) / (clear + CABINET_SHELF));
   const shelves = spec.shelfHeight === undefined ? Math.min(legacyShelves, levelsThatFit) : levelsThatFit;
   if (shelves < 1) throw new Error('Tape does not fit the shelf height.');
-  const maxColumns = maximumCompartments(spec);
+  const maxColumns = maximumCompartments(spec, catalogue);
   const columns = spec.compartments ?? Math.min(32 / legacyShelves, maxColumns);
   const bayWidth = (length - CABINET_PANEL * (columns + 1)) / columns;
   const slotsPerRow = Math.floor((bayWidth - BAY_CLEARANCE + format.slotPitch - format.thicknessM + 1e-9) / format.slotPitch);
@@ -126,11 +139,17 @@ export function deriveCabinet(spec: CabinetSpec): Cabinet {
     slotPitch: format.slotPitch,
     rows: shelves * columns,
     slotsPerRow,
+    formatMetrics: {
+      widthM: format.widthM,
+      depthM: format.depthM,
+      thicknessM: format.thicknessM,
+      slotPitch: format.slotPitch,
+    },
   };
 }
 
 /** All cabinets in the saved plan. */
-export const CABINETS: readonly Cabinet[] = CABINET_SPECS.map(deriveCabinet);
+export const CABINETS: readonly Cabinet[] = CABINET_SPECS.map((spec) => deriveCabinet(spec));
 
 export function cabinetOf(format: FormatId): Cabinet {
   const cabinet = CABINETS.find(cabinet => cabinet.format === format);
@@ -152,7 +171,7 @@ export const DEFAULT_SHOP_FORMATS: readonly FormatId[] = ['standard', 'transpare
  * first, then up the shelves, so row 0 is the leftmost bay of the bottom shelf.
  */
 export function slotWorld(cabinet: Cabinet, row: number, slot: number): THREE.Vector3 {
-  const format = formatOf(cabinet.format);
+  const format = cabinet.formatMetrics;
   const column = row % cabinet.columns;
   const shelf = Math.floor(row / cabinet.columns);
   const along = bayCentre(cabinet, column);
@@ -174,7 +193,7 @@ export function slotWorld(cabinet: Cabinet, row: number, slot: number): THREE.Ve
 
 /** One bay's grab volume: the box around its tape slots. */
 export function rowChannel(cabinet: Cabinet, row: number): THREE.Box3 {
-  const format = formatOf(cabinet.format);
+  const format = cabinet.formatMetrics;
   const centre = slotWorld(cabinet, row, (cabinet.slotsPerRow - 1) / 2);
   const halfAlong = cabinet.rowLength / 2 + format.thicknessM / 2;
   const halfUp = format.widthM / 2 + format.widthM / 2;
