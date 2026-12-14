@@ -14,7 +14,8 @@ import { SHOP_LAYOUT } from './three/shop-layout';
 
 import * as THREE from 'three';
 import { CABINETS, DEFAULT_SHOP_FORMATS, SHOP_ENABLED, SHOP_ROOM, cabinetId, slotWorld } from './three/cabinets';
-import { checkOneToOne, planCabinetSlots, tapesFromSlots } from './three/board';
+import { checkOneToOne, planCabinetSlots, tapesFromSlots, type BoardPlan, type PlannedRow, type PlannedSlot } from './three/board';
+import type { ShopJob } from './game/shop-job';
 import { CassettePools } from './three/cassettes';
 import { formatOf } from './three/formats';
 import { buildAtlas, labelCellOffset, labelMaterial, shellColor } from './three/materials';
@@ -106,6 +107,48 @@ export interface ShopHandle {
   room(): { halfX: number; halfZ: number; height: number };
 }
 
+/**
+ * P03b: the same plan shape, derived from the job instead of the catalogue.
+ *
+ * The preview stocks every slot of every cabinet it shows; the game stocks the
+ * job it was given, which is why its rows, their lengths and their groups come
+ * from `ShopJob` and not from the cabinets' own geometry. The shape is
+ * `BoardPlan` so the stocking loop below is one loop for both routes.
+ */
+export const planFromJob = (job: ShopJob): BoardPlan => {
+  const rows: BoardPlan['rows'] = [];
+  const slots: BoardPlan['slots'] = [];
+  job.rows.forEach((row, index) => {
+    const cabinetIndex = CABINETS.findIndex((cabinet) => cabinetId(cabinet) === row.cabinetId);
+    rows.push({
+      index,
+      format: row.format as PlannedRow['format'],
+      group: row.group,
+      colorId: row.colorId,
+      symbolId: row.symbolId,
+      slotStart: slots.length,
+      cabinet: { index: cabinetIndex, row: row.bayIndex },
+      cabinetId: row.cabinetId,
+      bayIndex: row.bayIndex,
+      slotCount: row.slotCount,
+      rowKey: row.rowKey,
+    });
+    for (let slot = 0; slot < row.slotCount; slot += 1) {
+      slots.push({
+        index: slots.length,
+        row: index,
+        slot,
+        format: row.format as PlannedSlot['format'],
+        group: row.group,
+        homeKey: `${row.rowKey}/${slot}`,
+      });
+    }
+  });
+  const perFormat: Record<string, number> = {};
+  for (const row of job.rows) perFormat[row.format] = (perFormat[row.format] ?? 0) + row.slotCount;
+  return { active: [...new Set(job.rows.map((row) => row.format))] as BoardPlan['active'], rows, slots, perFormat };
+};
+
 export interface BootShopOptions {
   /**
    * P03b: the game's route rather than the preview. Walking is on, the preview's
@@ -116,6 +159,8 @@ export interface BootShopOptions {
   play?: boolean;
   /** One line shown in the HUD, from the storage boundary. */
   note?: string;
+  /** The job the shop is stocking. Absent in the preview, which shows the catalogue. */
+  job?: ShopJob;
 }
 
 export function bootShop(container: HTMLElement, options: BootShopOptions = {}): ShopHandle {
@@ -150,8 +195,10 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   const requested = formatsParam?.split(',');
   const stocked = CABINETS.filter(c => formatsParam === 'all' ||
     (requested ? requested.includes(c.format) : Boolean(c.id) || DEFAULT_SHOP_FORMATS.includes(c.format)));
-  const activeCabinets = stocked.length ? stocked : CABINETS;
-  const plan = planCabinetSlots(activeCabinets);
+  // The game stocks the job, and the job's rows carry an index into the whole
+  // catalogue, so the whole catalogue is what the loop must index.
+  const activeCabinets = options.job ? CABINETS : stocked.length ? stocked : CABINETS;
+  const plan = options.job ? planFromJob(options.job) : planCabinetSlots(activeCabinets);
   const active = plan.active;
   const shop = sceneKit.room;
   const pools = new CassettePools({

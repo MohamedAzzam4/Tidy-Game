@@ -888,3 +888,19 @@ home-key draw mapping, the loose-tape budget and the frame instrumentation.
   with their tapes and placards, 167 draw calls and 1,030,736 triangles - the close-up count that
   P00 already recorded as over the 900k cap at `07_row`, which is P03d's problem and not a
   regression here.
+
+**The room stocks the job, not the catalogue (P03b, fourth increment) - DONE 2026-12-14.**
+  `planFromJob(job)` builds the same `BoardPlan` the preview's `planCabinetSlots` builds - rows with
+  their key, group, capacity and cabinet bay, slots with their home keys - from `ShopJob`, so the
+  stocking loop is one loop for both routes and the game shows exactly the rows the job has. The
+  play route builds the job from the record's seed on a resume and a fresh seed on a new profile.
+  Two things this caught: the loop indexes cabinets by their index in the whole catalogue, so the
+  play route must hand it the whole catalogue rather than a filtered subset (a filtered list gave an
+  undefined cabinet and a `formatMetrics` crash on first boot); and with the job covering all eight
+  cabinets the play route now stocks 3,240 tapes at 269 draw calls and 296,652 triangles - the same
+  numbers P00 recorded for the eight-cabinet preview, which is the check that the job path and the
+  catalogue path describe the same room. Browser: ready in one shot, zero page errors, board
+  problems 0. `npm run build` -> 0; `tsc --noEmit` -> 0.
+
+Not built yet in P03b: the controller on the shop's rotated colliders, the home-key to instance draw
+  mapping (picks and moves), the loose-tape budget and the frame instrumentation.

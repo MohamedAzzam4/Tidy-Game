@@ -473,7 +473,11 @@ const bootPlayShop = (): void => {
     plan.kind === 'resume'
       ? `shop profile · revision ${plan.record.revision} at ${plan.sizePercent}%${separate} · walk with WASD, click to look`
       : `shop profile · new at ${plan.sizePercent}%${separate} · walk with WASD, click to look`;
-  bootShop(document.body, { play: true, note });
+  // P03b: the room stocks the job, not the catalogue - the seed is the record's
+  // on a resume and a fresh one on a new profile.
+  const seed = plan.kind === 'resume' ? plan.record.seed : randomSeed();
+  const job = createShopJob(CABINETS, seed);
+  bootShop(document.body, { play: true, note, job });
 };
 
 const roomUrl = (): string => {
