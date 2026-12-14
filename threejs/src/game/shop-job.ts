@@ -587,3 +587,49 @@ export function evaluateMilestones(
 
   return { events, state };
 }
+
+// --- One Trip's five-slot opportunity --------------------------------------
+//
+// The shop's rows are not eight slots long, so the fixed-shape achievement has
+// to be given a shape the job actually has: the earliest cabinet in campaign
+// order with a row of at least five slots and two safe intake cells to lay the
+// load out on, ties broken by lowest local bay. Home slots 0-4 of that row are
+// reserved in ascending order and prefixed to that cabinet's shuffled queue
+// once, keeping the relative order of every other key - so the five tapes the
+// badge needs arrive together, and every other delivery stays ordinary.
+//
+// A job with no such row yields nothing at all: the badge is unavailable and
+// nothing about progression changes.
+
+export interface FiveSlotReservation {
+  cabinetId: string;
+  rowKey: string;
+  /** The five home keys, in ascending slot order. */
+  keys: string[];
+}
+
+export const chooseFiveSlot = (job: ShopJob, safeIntakeCells = 2): FiveSlotReservation | null => {
+  if (safeIntakeCells < 2) return null;
+  for (const cabinet of job.cabinets) {
+    const eligible = cabinet.rows
+      .filter((row) => row.slotCount >= 5 && row.homeKeys.length >= 5)
+      .sort((a, b) => a.bayIndex - b.bayIndex);
+    const row = eligible[0];
+    if (!row) continue;
+    return { cabinetId: cabinet.id, rowKey: row.rowKey, keys: row.homeKeys.slice(0, 5).map(String) };
+  }
+  return null;
+};
+
+/** The job with the reservation prefixed to its cabinet's queue, once. */
+export function withFiveSlotQueue(job: ShopJob, reservation: FiveSlotReservation | null): ShopJob {
+  if (!reservation) return job;
+  const reserved = new Set(reservation.keys);
+  const cabinets = job.cabinets.map((cabinet) => {
+    if (cabinet.id !== reservation.cabinetId) return cabinet;
+    const rest = cabinet.issueOrder.filter((key) => !reserved.has(key));
+    const present = reservation.keys.filter((key) => cabinet.issueOrder.includes(key));
+    return { ...cabinet, issueOrder: [...present, ...rest] };
+  });
+  return { ...job, cabinets };
+}

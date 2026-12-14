@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, cabinetProgress, comboComplete, emptyMilestones, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, cabinetProgress, chooseFiveSlot, comboComplete, emptyMilestones, withFiveSlotQueue, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
 import type { DeliveryState, ShopJob } from '../../src/game/shop-job';
 
 /**
@@ -556,5 +556,56 @@ describe('the milestone ladder, in order and once (P02c)', () => {
     const combo = whole.events.find((event) => event.kind === 'combo' && event.group === 16);
     expect(combo).toEqual({ kind: 'combo', group: 16 });
     expect(emptyMilestones().combos.size).toBe(0);
+  });
+});
+
+describe('One Trip gets a five-slot opportunity, once per job (P02c)', () => {
+  it('reserves the earliest cabinet in campaign order, lowest bay, slots 0-4 ascending', () => {
+    const built = job();
+    const reservation = chooseFiveSlot(built, 2);
+    expect(reservation).not.toBeNull();
+    if (!reservation) return;
+    const cabinet = built.cabinets.find((candidate) => candidate.id === reservation.cabinetId)!;
+    const row = cabinet.rows.find((candidate) => candidate.rowKey === reservation.rowKey)!;
+    expect(row.slotCount).toBeGreaterThanOrEqual(5);
+    expect(reservation.keys).toEqual(row.homeKeys.slice(0, 5).map(String));
+    const earlier = built.cabinets.filter((candidate) => candidate.order < cabinet.order);
+    expect(earlier.every((candidate) => candidate.rows.every((r) => r.slotCount < 5))).toBe(true);
+    expect(chooseFiveSlot(built, 1)).toBeNull();
+  });
+
+  it('prefixes the five keys once and leaves every other delivery in order', () => {
+    const built = job();
+    const reservation = chooseFiveSlot(built, 2)!;
+    const queued = withFiveSlotQueue(built, reservation);
+    const cabinet = queued.cabinets.find((candidate) => candidate.id === reservation.cabinetId)!;
+    expect(cabinet.issueOrder.slice(0, 5)).toEqual(reservation.keys);
+    const original = built.cabinets.find((candidate) => candidate.id === reservation.cabinetId)!;
+    const rest = original.issueOrder.filter((key) => !reservation.keys.includes(key));
+    expect(cabinet.issueOrder.slice(5)).toEqual(rest);
+    expect(cabinet.issueOrder).toHaveLength(original.issueOrder.length);
+    expect(new Set(cabinet.issueOrder).size).toBe(cabinet.issueOrder.length);
+
+    const again = withFiveSlotQueue(queued, reservation);
+    const twice = again.cabinets.find((candidate) => candidate.id === reservation.cabinetId)!;
+    expect(twice.issueOrder).toEqual(cabinet.issueOrder);
+
+    const other = queued.cabinets.find((candidate) => candidate.id !== reservation.cabinetId)!;
+    const untouched = built.cabinets.find((candidate) => candidate.id === other.id)!;
+    expect(other.issueOrder).toEqual(untouched.issueOrder);
+  });
+
+  it('a job with no five-slot row reserves nothing and changes nothing', () => {
+    const built = job();
+    const small = {
+      ...built,
+      cabinets: built.cabinets.map((cabinet) => ({
+        ...cabinet,
+        rows: cabinet.rows.map((row) => ({ ...row, slotCount: 4, homeKeys: row.homeKeys.slice(0, 4) })),
+        issueOrder: cabinet.issueOrder.slice(0, 4),
+      })),
+    };
+    expect(chooseFiveSlot(small, 2)).toBeNull();
+    expect(withFiveSlotQueue(small, null)).toBe(small);
   });
 });

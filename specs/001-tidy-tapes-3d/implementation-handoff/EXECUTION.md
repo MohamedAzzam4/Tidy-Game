@@ -552,3 +552,20 @@ Last good checkpoint, rollback and next executable check: commits for P02c-1 and
   and no combo it has not finished; seating the entire job produces exactly one job event, last,
   and one event per row, cabinet and group; re-evaluating the same seats is silent; emptying and
   refilling a row is silent too. `npm test` → 0, **526 passed / 526**; build 0; `tsc --noEmit` 0.
+
+**One Trip's five-slot opportunity (P02c item 4, first half) - DONE 2026-12-14.**
+  `chooseFiveSlot(job, safeIntakeCells)` takes the earliest cabinet in campaign order with a row of
+  at least five slots and two safe intake cells, lowest local bay on a tie, and reserves home slots
+  0-4 in ascending order; `withFiveSlotQueue` prefixes those five keys to that cabinet's shuffled
+  queue once, keeping every other key's relative order, and is idempotent. With fewer than two
+  intake cells, or a job with no such row, it reserves nothing and the badge is unavailable rather
+  than blocking progression. Three tests: the choice and its reservation; the prefix and the
+  untouched remainder, twice; and a four-slot job reserving nothing. `npm test` → 0,
+  **529 passed / 529**; build 0; `tsc --noEmit` 0.
+
+Not built yet (the rest of P02c): the model itself (`createModel` taking the job's membership, with
+  legacy callers keeping the old board), the other achievement adaptations (One Stack's four from
+  one original stack, Two Walls on two distinct cabinet IDs, Top/Bottom within one cabinet, Clear
+  Floor's floor-rooted condition, By Hand at the full row, Clean Finish disqualification), the
+  combo streak, the cart/tray/ceiling totals from paid keys, and B01 through the real model across
+  two reloads.
