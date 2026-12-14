@@ -1491,3 +1491,16 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   shelved tape more than 2.5 m away whose centre it could aim at in one frame. It is the legacy room
   route and it fails the same way twice, so it is not flake; the next check is to print how many
   shelved tapes are in range and what `hoverAt(0, 0)` returns after the aim.
+
+  More of the matrix at 1280x800: `input.spec` 3/3 passed, `shell.spec` 5/5 passed, `debug.spec`
+  2/2 after one fix - it asserted five pool meshes and the scene holds six, the sixth being the
+  outline pool the row ripple lights; the comment now names all six. `drag.spec` is 1 passed and 2
+  red, both with the same shape: the sweep found no tape to grab ("a desk tape is on screen and a
+  drag started on it", received null), one of them mid-resize.
+
+  That makes three reds of one shape today - `walk`'s pick-up test and both `drag` tests all fail to
+  find a tape where they expect one in the legacy room, while the shop route's own pick tests pass.
+  That is worth reading as a single lead rather than three coincidences: something about where the
+  legacy room puts its tapes (or how many it stocks) has moved since those sweeps were written. The
+  next check is to print the shelved/desk tape count and the first few world points on `/` and
+  compare them with what the sweep expects.

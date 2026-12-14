@@ -77,7 +77,10 @@ test('T-DEBUG: boxes read the rendered mesh, and the six presets render differen
   // defect pools are separate instanced meshes with their own instances, so a
   // surface pointed at "every instanced mesh" would report five boxes per tape.
   expect(report.boxCount, 'boxes() reads the shell pool alone').toBe(scene.shellCount);
-  expect(scene.poolMeshes, 'the scene really does hold five pool meshes').toBe(5);
+  // Five part pools - shell, label, flash, hull, proxy - plus the outline pool the
+  // row ripple lights. The count is asserted so a pool that stops being drawn is
+  // noticed, so it has to name the six that exist.
+  expect(scene.poolMeshes, 'the scene holds five part pools and the outline pool').toBe(6);
   expect(report.worstDrift, `worst box-centre drift from the instance matrix (${report.worstDrift} m)`).toBeLessThanOrEqual(0.0001);
   expect(report.state.total, 'state().total is the tape count').toBe(scene.tapes);
   expect(report.state.counts.instances, 'state().counts.instances is the tape count').toBe(scene.tapes);
