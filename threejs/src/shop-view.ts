@@ -23,7 +23,9 @@ import { SHOP_SPAWN } from './three/shop-room';
 import { createShopScene, createTapeIndex } from './three/shop-scene';
 import { createModel } from './game/model';
 import { shopBoard, shopModelOptions } from './game/shop-worldgen';
-import { arrive, drop as dropTape, emptyInventory, locationOf, pickUp, seat as seatTape, seatsOf, unseat } from './game/shop-inventory';
+import { arrive, drop as dropTape, emptyInventory, locationOf, pickUp, seat as seatTape, seatsOf, takeFromCarry, unseat } from './game/shop-inventory';
+import { beginBenchRepair, crankTurn, fetchAtBench } from './game/bench';
+import { isRepaired } from './game/repair';
 import { commitDelivery, initialDeliveryState, jobProgress, planDelivery, rowComplete, type DeliveryState } from './game/shop-job';
 import { outstandingIn, seatedIn } from './game/shop-inventory';
 import { createWalker } from './three/player';
@@ -92,6 +94,10 @@ export interface ShopHandle {
     release?(): boolean;
     /** Where the pointer is aiming, for the evidence run. */
     aim?(): string | null;
+    /** Is the player within the bench's own reach of the bench? */
+    atBench?(): boolean;
+    /** Mend the tape in hand at the bench. */
+    repair?(homeKey: string): { ok: boolean; reason?: string };
     /** The tape the pointer is over, for the evidence run. */
     underPointer?(): string | null;
   };
@@ -913,6 +919,46 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     };
     handle.game!.aim = () => aimedSlot();
     handle.game!.underPointer = () => tapeUnderPointer();
+
+    // P03c: the bench. The rules are the room's own - beginBenchRepair refuses a
+    // tape that is not at the bench, fetchAtBench refuses the wrong tool, and the
+    // winding gesture is still a full turn - so the shop cannot mend a tape from
+    // across the room or in half a gesture.
+    const benchSurface = shop.surfaces.get('shop-bench') ?? shop.surfaces.get('bench-top') ?? null;
+    const BENCH_REACH_M = 1.2;
+    const atBench = (): boolean => {
+      if (!benchSurface) return false;
+      const feet = walker.position();
+      const cx = (benchSurface.min.x + benchSurface.max.x) / 2;
+      const cz = (benchSurface.min.z + benchSurface.max.z) / 2;
+      return Math.hypot(feet.x - cx, feet.z - cz) <= BENCH_REACH_M;
+    };
+    handle.game!.atBench = () => atBench();
+    handle.game!.repair = (homeKey) => {
+      const place = game.inventory.places.get(homeKey);
+      if (!place || (place.kind !== 'held' && place.kind !== 'carried')) {
+        return { ok: false, reason: 'not-in-hand' };
+      }
+      const id = game.built.idOfKey.get(homeKey);
+      if (id === undefined) return { ok: false, reason: 'unknown-tape' };
+      const tape = game.model.tape(id);
+      if (!tape || tape.defect === null || tape.repaired) return { ok: false, reason: 'needs-nothing' };
+      const started = beginBenchRepair({ id, defect: tape.defect, repaired: tape.repaired, colourId: tape.colorId }, atBench());
+      if (!started) return { ok: false, reason: 'not-at-bench' };
+      let session = started;
+      if (session.needs === 'marker') {
+        session = fetchAtBench(session, { kind: 'marker', colourId: session.colourId ?? tape.colorId }).session;
+      } else if (session.needs !== null) {
+        session = fetchAtBench(session, { kind: session.needs }).session;
+      }
+      const radius = 0.08;
+      session = crankTurn(session, 2 * Math.PI * radius, radius);
+      if (!isRepaired(session)) return { ok: false, reason: 'unfinished' };
+      if (!game.model.markRepaired(id)) return { ok: false, reason: 'model-refused' };
+      pools.setDefect(id, null);
+      if (place.kind === 'carried') takeFromCarry(game.inventory, homeKey);
+      return { ok: true };
+    };
   }
 
   handle.instrument = {

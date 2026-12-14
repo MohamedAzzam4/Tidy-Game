@@ -86,3 +86,82 @@ test('one canvas, a moved instance, a resize, and ten cycles', async ({ page }, 
   expect(errors).toEqual([]);
   console.log('SHOP PLAY CYCLES', { counts, min, max, placed: first.placed });
 });
+
+/**
+ * P03c — the bench, through the real play route.
+ *
+ * Repair is a reward, not a gate (plan §1.4): the tape has to be in his hand, he
+ * has to be at the bench, and the rules refuse everything else. This proves the
+ * route honours those refusals and that mending changes the model rather than
+ * the filing count — a mend is not a point.
+ */
+test('the bench refuses a mend from across the room and takes it at the bench', async ({ page }, info) => {
+  test.skip(info.project.name !== '1280x800', 'one bench check');
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  await page.goto('/?playShop=1&capture=1');
+  await page.waitForFunction(ready, null, { timeout: 60000 });
+
+  const run = await page.evaluate(() => {
+    const shop = (window as unknown as { __SHOP_PLAY__: import('../../src/shop-view').ShopHandle }).__SHOP_PLAY__;
+    const game = shop.game!;
+    const instrument = shop.instrument!;
+    const pending = [...game.pending()];
+    const before = game.progress();
+
+    // Far from the bench: find a tape that still needs the bench. Sound tapes
+    // answer `needs-nothing`; the first damaged one answers `not-at-bench`, which
+    // is the refusal this test is about.
+    instrument.standAt(0.8, 4.3);
+    const farBench = game.atBench!();
+    let farKey: string | null = null;
+    for (const candidate of pending) {
+      if (!game.pick(candidate)) continue;
+      const result = game.repair!(candidate);
+      game.release!();
+      if (result.reason === 'not-at-bench') {
+        farKey = candidate;
+        break;
+      }
+    }
+    const inHand = farKey !== null && game.pick(farKey);
+    const away = farKey === null ? { ok: true } : game.repair!(farKey);
+    game.release!();
+
+    // At the bench, mend that tape.
+    instrument.standAt(1.1, -4.2);
+    const nearBench = game.atBench!();
+    let mended: string | null = null;
+    let tried = 0;
+    if (farKey !== null) {
+      tried += 1;
+      if (game.pick(farKey)) {
+        const result = game.repair!(farKey);
+        if (result.ok) mended = farKey;
+      }
+    }
+    // A second mend is refused: the tape is repaired, which is not the same as sound.
+    let twice: { ok: boolean; reason?: string } | null = null;
+    if (mended !== null) {
+      game.pick(mended);
+      twice = game.repair!(mended);
+      game.release!();
+    }
+    return { pendingCount: pending.length, farKey, inHand, farBench, away, nearBench, mended, tried, twice, before, after: game.progress() };
+  });
+
+  expect(run.pendingCount).toBeGreaterThan(0);
+  expect(run.farKey).not.toBeNull();
+  expect(run.inHand).toBe(true);
+  expect(run.farBench).toBe(false);
+  expect(run.away.ok).toBe(false);
+  expect(run.away.reason).toBe('not-at-bench');
+  expect(run.nearBench).toBe(true);
+  expect(run.mended).not.toBeNull();
+  expect(run.twice).toEqual({ ok: false, reason: 'needs-nothing' });
+  // A mend is not a point: the filing counts are untouched.
+  expect(run.after).toEqual(run.before);
+  expect(errors).toEqual([]);
+  console.log('SHOP BENCH', run);
+});

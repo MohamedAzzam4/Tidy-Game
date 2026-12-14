@@ -1067,3 +1067,27 @@ npm run build -> 0; tsc --noEmit -> 0; the delivery probe still passes (0/3240 -
   and clicks - and the tape is filed: `filed: 1, misfiles: 1, correct: 0`. That is the rule doing
   its job rather than a failure: the tape the click picked was from another group, so it seats, counts
   as filed, earns nothing and leaves the row incomplete. Zero page errors.
+
+**The bench, through the route (P03c, fifth increment) - DONE 2026-12-14.** `game.repair(homeKey)` now
+  runs the room's own rules rather than a shortcut: the tape has to be in his hand (`not-in-hand`),
+  he has to be inside the bench's reach (`not-at-bench`, 1.2 m from the bench surface's centre), and
+  a tape that is sound or already mended is refused (`needs-nothing`). The mend itself is the model's
+  own loop - `beginBenchRepair`, the fetch the defect wants (the tape's own end for a rewind, a
+  sticker, or a marker of the tape's colour), one full turn of the spool, `markRepaired` - and the
+  defect badge clears from the pool on success. Repair is a reward, not a point: the filing counts do
+  not move.
+
+  Evidence, `tests/e2e/shop-play.spec.ts` (2/2 at 1280x800, no page errors), on the real play route:
+  standing at the home spawn (0.8, 4.3) `atBench()` is false and a held damaged tape answers
+  `not-at-bench`; standing at (1.1, -4.2) `atBench()` is true and the same tape mends, `ok: true`;
+  a second attempt answers `needs-nothing`; `progress()` is `{correct:0,total:3240,misfiles:0,filed:0}`
+  before and after. The same run through the probe (`/tmp/probe-bench.mjs`, job seed default) mended
+  `standard/1/6` on the first damaged tape it met.
+
+  Not done, recorded rather than claimed: the bench view's own gesture and sound are P06 (hands/HUD),
+  so this increment proves the rules through the route, not the hand animation; and the damaged tape
+  reaching the board is still proved by the model's `rowState.tidy` unit tests (T8.1-T8.3) rather
+  than by a full row in the live route - that comes with the journey evidence, where a row completes
+  with a damaged tape in it and reads not tidy until the bench.
+
+npm run build -> 0; tsc --noEmit -> 0; e2e `shop-play.spec.ts` 2/2 (1280x800).
