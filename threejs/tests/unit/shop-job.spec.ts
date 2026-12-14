@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createModel } from '../../src/game/model';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
 import { DELIVERY_BATCH, cabinetProgress, chooseFiveSlot, comboComplete, emptyMilestones, withFiveSlotQueue, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
 import type { DeliveryState, ShopJob } from '../../src/game/shop-job';
@@ -607,5 +608,99 @@ describe('One Trip gets a five-slot opportunity, once per job (P02c)', () => {
     };
     expect(chooseFiveSlot(small, 2)).toBeNull();
     expect(withFiveSlotQueue(small, null)).toBe(small);
+  });
+});
+
+describe('a model whose shape comes from the job (P02c)', () => {
+  /** A shop-shaped board: two cabinets, rows of 24, 50 and 24 slots. */
+  const shopBoard = () => {
+    const makeRow = (index: number, group: number, slots: number) => ({
+      index,
+      group,
+      colorId: Math.floor(group / 4),
+      symbolId: group % 4,
+      wall: 'right' as const,
+      bayId: `b${index}-l0-w${index}`,
+      slots: new Array<number | null>(slots).fill(null),
+    });
+    const rows = [makeRow(0, 0, 24), makeRow(1, 0, 50), makeRow(2, 16, 24)];
+    const tapes = rows.flatMap((row) =>
+      row.slots.map((_, slot) => ({
+        id: row.index * 100 + slot,
+        group: row.group,
+        colorId: row.colorId,
+        symbolId: row.symbolId,
+        defect: null,
+        repaired: true,
+        state: 'loose' as const,
+        row: null,
+        slot: null,
+        surfaceId: 'table-1',
+        supportId: null,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+      })),
+    );
+    return { seed: 1, totalTapes: tapes.length, looseCount: tapes.length, defectCount: 0, tapes, rows, stacks: [] };
+  };
+
+  const options = {
+    capacity: (index: number) => [24, 50, 24][index],
+    // Group 0's combo also needs row 7, which is behind a blind and not on the
+    // board at all: the player has to finish what they cannot see yet.
+    rowsOfGroup: new Map([
+      [0, [0, 1, 7]],
+      [16, [2]],
+    ]),
+    cabinets: [
+      { index: 0, wall: 'right' as const, rows: [0, 1] },
+      { index: 1, wall: 'right' as const, rows: [2] },
+    ],
+    jobRows: [0, 1, 2],
+    total: 98,
+  };
+
+  it('fills rows at their own capacity, not at eight', () => {
+    const board = shopBoard();
+    const model = createModel(board, options);
+    expect(model.progress().total).toBe(98);
+    for (let slot = 0; slot < 24; slot += 1) expect(model.file(slot, 0, slot).ok).toBe(true);
+    expect(model.rowState(0).complete).toBe(true);
+    expect(model.rowState(0).filled).toBe(24);
+    // A slot past this row's capacity is refused, not treated as the room's eighth.
+    expect(model.file(100, 0, 24).reason).toBe('bad-slot');
+    expect(model.file(149, 1, 49).ok).toBe(true);
+  });
+
+  it('waits for the row behind the blind before the combo', () => {
+    const board = shopBoard();
+    const model = createModel(board, options);
+    for (let slot = 0; slot < 24; slot += 1) model.file(slot, 0, slot);
+    for (let slot = 0; slot < 50; slot += 1) model.file(100 + slot, 1, slot);
+    expect(model.milestones()).toMatchObject({ rows: 2, combos: 0, cabinets: 1, jobComplete: false });
+    expect(model.isComplete()).toBe(false);
+  });
+
+  it('records the combo, cabinet and job once the last row lands', () => {
+    const board = shopBoard();
+    const seen = new Map([[0, [0, 1]], [16, [2]]]);
+    const model = createModel(board, { ...options, rowsOfGroup: seen });
+    for (let slot = 0; slot < 24; slot += 1) model.file(slot, 0, slot);
+    for (let slot = 0; slot < 50; slot += 1) model.file(100 + slot, 1, slot);
+    expect(model.milestones()).toMatchObject({ rows: 2, combos: 1, cabinets: 1, jobComplete: false });
+    for (let slot = 0; slot < 24; slot += 1) model.file(200 + slot, 2, slot);
+    expect(model.milestones()).toMatchObject({ rows: 3, combos: 2, cabinets: 2, jobComplete: true });
+    expect(model.isComplete()).toBe(true);
+    expect(model.progress()).toMatchObject({ correct: 98, total: 98, misfiles: 0 });
+  });
+
+  it('a group with an empty requirement never completes a combo', () => {
+    const board = shopBoard();
+    const model = createModel(board, { ...options, rowsOfGroup: new Map([[0, []], [16, [2]]]) });
+    for (let slot = 0; slot < 24; slot += 1) model.file(slot, 0, slot);
+    for (let slot = 0; slot < 50; slot += 1) model.file(100 + slot, 1, slot);
+    expect(model.milestones().combos).toBe(0);
   });
 });

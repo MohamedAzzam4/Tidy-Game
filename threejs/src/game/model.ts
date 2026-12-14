@@ -223,8 +223,47 @@ const view = (tape: BoardTape, rows: Board['rows']): TapeView => {
   };
 };
 
-export function createModel(board: Board): Model {
+
+/**
+ * P02c - what a model is allowed to differ in.
+ *
+ * The 512-tape room is one shape of board: every row eight slots, cabinets cut
+ * from the module constants, a combo over the rows the board happens to hold.
+ * The shop is another: rows of 24 or 50 slots, cabinets named by the job, and a
+ * combo that has to wait for rows the player cannot even see yet. Rather than a
+ * second set of rules, the same model takes the shape from its caller.
+ *
+ * Every field defaults to what the room already does, so `createModel(board)`
+ * behaves exactly as before - the existing suite is the proof of that.
+ */
+export interface ModelOptions {
+  /** Slot count of a row. Defaults to the row's own slots array length. */
+  capacity?: (rowIndex: number) => number;
+  /**
+   * The rows a combo of this group requires. Defaults to every row of the group
+   * the board holds. A group with an empty list never completes a combo.
+   */
+  rowsOfGroup?: ReadonlyMap<number, readonly number[]>;
+  /** Cabinets, for the Cabinet milestone. Defaults to the room's blocks. */
+  cabinets?: readonly CabinetBlock[];
+  /** The rows the job milestone requires. Defaults to every row on the board. */
+  jobRows?: readonly number[];
+  /** Capacity a progress display counts against. Defaults to `TAPES_TOTAL`. */
+  total?: number;
+}
+
+export function createModel(board: Board, options: ModelOptions = {}): Model {
   const byId = new Map<number, BoardTape>(board.tapes.map((tape) => [tape.id, tape]));
+  const capacityOf = (index: number): number => options.capacity?.(index) ?? board.rows[index]?.slots.length ?? SLOTS_PER_ROW;
+  const cabinets = options.cabinets ?? CABINET_BLOCKS;
+  const cabinetOfRow = (() => {
+    if (!options.cabinets) return BLOCK_OF_ROW;
+    const map = new Array<number>(board.rows.length).fill(-1);
+    for (const block of cabinets) for (const row of block.rows) if (row < map.length) map[row] = block.index;
+    return map;
+  })();
+  const jobRows = options.jobRows ?? board.rows.map((row) => row.index);
+  const total = options.total ?? TAPES_TOTAL;
   const rowMilestones = new Set<number>();
   const comboMilestones = new Set<number>();
   const cabinetMilestones = new Set<number>();
@@ -251,8 +290,8 @@ export function createModel(board: Board): Model {
       filled,
       correct,
       misfiled: filled - correct,
-      complete: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW,
-      tidy: filled === SLOTS_PER_ROW && correct === SLOTS_PER_ROW && unsound === 0,
+      complete: filled === capacityOf(index) && correct === capacityOf(index),
+      tidy: filled === capacityOf(index) && correct === capacityOf(index) && unsound === 0,
       unsound,
     };
   };
@@ -260,12 +299,16 @@ export function createModel(board: Board): Model {
   const rowComplete = (index: number): boolean => rowState(index).complete;
 
   const comboComplete = (group: number): boolean => {
+    const required = options.rowsOfGroup?.get(group);
+    if (required !== undefined) {
+      return required.length > 0 && required.every((index) => board.rows[index] !== undefined && rowComplete(index));
+    }
     const rows = board.rows.filter((row) => row.group === group);
     return rows.length > 0 && rows.every((row) => rowState(row.index).complete);
   };
 
   const cabinetComplete = (blockIndex: number): boolean => {
-    const block = CABINET_BLOCKS[blockIndex];
+    const block = cabinets[blockIndex];
     return block !== undefined && block.rows.every((row) => rowComplete(row));
   };
 
@@ -282,7 +325,7 @@ export function createModel(board: Board): Model {
       comboMilestones.add(row.group);
       fired.push('combo');
     }
-    const block = BLOCK_OF_ROW[row.index];
+    const block = cabinetOfRow[row.index] ?? -1;
     if (block >= 0 && cabinetComplete(block) && !cabinetMilestones.has(block)) {
       cabinetMilestones.add(block);
       fired.push('cabinet');
@@ -307,7 +350,7 @@ export function createModel(board: Board): Model {
         else misfiles += 1;
       }
     }
-    return { correct, total: TAPES_TOTAL, filed, misfiles };
+    return { correct, total, filed, misfiles };
   };
 
   /**
@@ -316,14 +359,15 @@ export function createModel(board: Board): Model {
    * with one damaged tape seated is not a finished job. `rowComplete` already
    * implies 512 filed and no misfiles.
    */
-  const isComplete = (): boolean => board.rows.every((row) => rowComplete(row.index));
+  const isComplete = (): boolean =>
+    jobRows.length > 0 && jobRows.every((index) => board.rows[index] !== undefined && rowComplete(index));
 
   const file = (tapeId: number, rowIndex: number, slot: number): FileOutcome => {
     const tape = byId.get(tapeId);
     const row = board.rows[rowIndex];
     if (!tape) return { ok: false, reason: 'unknown-tape', misfile: false, milestones: [] };
     if (!row) return { ok: false, reason: 'bad-row', misfile: false, milestones: [] };
-    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS_PER_ROW) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= capacityOf(rowIndex)) {
       return { ok: false, reason: 'bad-slot', misfile: false, milestones: [] };
     }
     if (row.slots[slot] !== null) return { ok: false, reason: 'occupied', misfile: false, milestones: [] };
@@ -343,7 +387,7 @@ export function createModel(board: Board): Model {
     const tape = byId.get(tapeId);
     const row = board.rows[rowIndex];
     if (!tape || !row) return false;
-    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOTS_PER_ROW) return false;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= capacityOf(rowIndex)) return false;
     const occupant = row.slots[slot];
     if (occupant !== null && occupant !== tapeId) return false;
     row.slots[slot] = tapeId;

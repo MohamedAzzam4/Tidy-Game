@@ -32,7 +32,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
 | P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing and the advance predicate in and tested (24 tests in `shop-job.spec.ts`); the model-side inventory state, the zone choice, the return/check states and worldgen extraction are not |
-| P02c | All rewards and counts | ACTIVE | the rules over what is seated (row, combo, cabinet, job, progress), the milestone ladder in order, once each, and B01's early-fill at the delivery-rule level are in and tested (13 tests); the model still counts on the old board |
+| P02c | All rewards and counts | ACTIVE | the rules over what is seated, the milestone ladder, One Trip's reservation and a job-shaped `createModel` are in and tested (20 tests); achievements, combo streak, paid-key totals and B01 through the real model are not |
 | P03a | Save schema and conflict protection | TODO | — |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
 | P03c | Playable shop, purchases and repair | TODO | — |
@@ -569,3 +569,21 @@ Not built yet (the rest of P02c): the model itself (`createModel` taking the job
   Floor's floor-rooted condition, By Hand at the full row, Clean Finish disqualification), the
   combo streak, the cart/tray/ceiling totals from paid keys, and B01 through the real model across
   two reloads.
+
+**The model takes the job's shape (P02c item 1) - DONE 2026-12-14.** `createModel(board, options?)`
+  now takes `capacity`, `rowsOfGroup`, `cabinets`, `jobRows` and `total`, every one defaulting to
+  what the 512-tape room already does, so `createModel(board)` is unchanged - the whole existing
+  suite passes untouched. Completeness is asked at the row's own capacity instead of
+  `SLOTS_PER_ROW`, the slot bound is the row's capacity, a combo's requirement can name rows the
+  board does not hold (behind a blind) and an empty requirement never completes, the Cabinet
+  milestone can come from the job's cabinets, and the job milestone from the job's rows. Four
+  tests drive a shop-shaped board of 24-, 50- and 24-slot rows: capacity respected (and a slot past
+  it refused), a combo held back by a row behind a blind, the combo/cabinet/job ladder completing in
+  order once the last row lands, and an empty requirement earning nothing. `npm test` → 0,
+  **533 passed / 533**; build 0; `tsc --noEmit` 0.
+
+Not built yet (the rest of P02c): the remaining achievement adaptations (One Stack's four from one
+  original stack, Two Walls on two distinct cabinet IDs, Top/Bottom within one cabinet, Clear
+  Floor's floor-rooted condition, By Hand at the full row, Clean Finish disqualification), the
+  combo streak, the cart/tray/ceiling totals from paid keys, and B01's sequence through the real
+  model across two reloads.
