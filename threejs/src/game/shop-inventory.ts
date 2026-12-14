@@ -176,3 +176,34 @@ export const knownIn = (inventory: Inventory, cabinetId: string): number => {
   for (const key of inventory.places.keys()) if (key.startsWith(`${cabinetId}/`)) count += 1;
   return count;
 };
+
+// --- The two things the shop tells the player ------------------------------
+//
+// P02b, the plan's own words: show "Return outstanding tapes" for loose, held or
+// carried stock; show "Check cabinet labels" for an exhausted, mismatched
+// current cabinet. Nothing else gates anything - a future row, a combo, a
+// purchase or a repair never blocks the next cabinet.
+//
+// Pending stock is not "outstanding" in this sense: it is still in the intake
+// where the delivery put it, so the prompt stays quiet while a batch arrives.
+
+export type ShopPrompt =
+  | { kind: 'none' }
+  | { kind: 'return-tapes'; cabinetId: string; count: number }
+  | { kind: 'check-labels'; cabinetId: string };
+
+export function shopPrompt(
+  inventory: Inventory,
+  cabinetId: string,
+  exhausted: boolean,
+  rowsMatch: boolean,
+): ShopPrompt {
+  let out = 0;
+  for (const [key, place] of inventory.places) {
+    if (!key.startsWith(`${cabinetId}/`)) continue;
+    if (place.kind === 'loose' || place.kind === 'held' || place.kind === 'carried') out += 1;
+  }
+  if (out > 0) return { kind: 'return-tapes', cabinetId, count: out };
+  if (exhausted && !rowsMatch) return { kind: 'check-labels', cabinetId };
+  return { kind: 'none' };
+}

@@ -31,7 +31,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P01b | Cabinet and editor fixtures | PASS | unit 476/476; `shop-editor`, `shop`, `shop-lod` green at 1280x800 — see P01b-1 |
 | P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
-| P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing and the advance predicate in and tested (24 tests in `shop-job.spec.ts`); the model-side inventory state, the zone choice, the return/check states and worldgen extraction are not |
+| P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing, the advance predicate, the inventory, the zone order and both prompts are in and tested (33 tests across `shop-job.spec.ts` and `shop-inventory.spec.ts`); the worldgen extraction into the shop board is not |
 | P02c | All rewards and counts | ACTIVE | the rules over what is seated, the milestone ladder, One Trip's reservation and a job-shaped `createModel` are in and tested (20 tests); achievements, combo streak, paid-key totals and B01 through the real model are not |
 | P03a | Save schema and conflict protection | TODO | — |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
@@ -669,3 +669,16 @@ Not built yet: the zone choice (table-1, table-2, other tables, then floor zones
   the full ordering with a missing table-1, a floor-only layout, and a 5,000-tape batch whose
   placements plus overflow still add up to 5,000. `npm test` → 0, **555 passed / 555** (42 files);
   build 0; `tsc --noEmit` 0.
+
+**The two prompts (P02b's last states) - DONE 2026-12-14.** `shopPrompt(inventory, cabinetId,
+  exhausted, rowsMatch)` returns "Return outstanding tapes" with the count while any of that
+  cabinet's tapes is loose, held or carried, "Check cabinet labels" when the cabinet is exhausted and
+  its rows still do not match, and nothing otherwise. Pending stock in the intake is deliberately not
+  outstanding, so the prompt stays quiet while a batch arrives. Two tests cover each prompt, the
+  quiet case, and that another cabinet's stock never prompts for this one. `npm test` → 0,
+  **557 passed / 557** (42 files); build 0; `tsc --noEmit` 0.
+
+What is left in P02: the worldgen extraction proper - building the shop's `Board` from a `ShopJob`
+  (rows sized by each row's capacity, one tape per home key with the job's defects, the job's
+  groups) - which is the piece that lets P03c run the model on a real shop. Everything it needs now
+  exists and is tested; the extraction is the next executable step.

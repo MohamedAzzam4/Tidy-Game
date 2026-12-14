@@ -14,6 +14,7 @@ import {
   seatedAt,
   seatedIn,
   seatsOf,
+  shopPrompt,
   takeFromCarry,
   toBench,
   unseat,
@@ -120,3 +121,29 @@ const carrySlotIsFull = (inventory: ReturnType<typeof emptyInventory>): boolean 
   for (const place of inventory.places.values()) if (place.kind === 'carried') carried += 1;
   return carried === CARRY_SLOTS;
 };
+
+describe('the two prompts (P02b)', () => {
+  it('asks for the tapes back while any is loose, held or carried', () => {
+    const inventory = emptyInventory();
+    arrive(inventory, keys(3));
+    expect(shopPrompt(inventory, 'c0', false, false)).toEqual({ kind: 'none' });
+    pickUp(inventory, 'c0/0/0');
+    expect(shopPrompt(inventory, 'c0', false, false)).toEqual({ kind: 'return-tapes', cabinetId: 'c0', count: 1 });
+    drop(inventory, 'c0/0/0', 'table-1');
+    pickUp(inventory, 'c0/0/1');
+    carry(inventory, 'c0/0/1', 0);
+    expect(shopPrompt(inventory, 'c0', false, false)).toEqual({ kind: 'return-tapes', cabinetId: 'c0', count: 2 });
+  });
+
+  it('asks for a label check only once the cabinet is exhausted and still mismatched', () => {
+    const inventory = emptyInventory();
+    arrive(inventory, keys(2));
+    pickUp(inventory, 'c0/0/0');
+    seat(inventory, 'c0/0/0', 'c0/0/0');
+    expect(shopPrompt(inventory, 'c0', false, false)).toEqual({ kind: 'none' });
+    expect(shopPrompt(inventory, 'c0', true, false)).toEqual({ kind: 'check-labels', cabinetId: 'c0' });
+    expect(shopPrompt(inventory, 'c0', true, true)).toEqual({ kind: 'none' });
+    // Another cabinet's stock never prompts for this one.
+    expect(shopPrompt(inventory, 'c1', true, false)).toEqual({ kind: 'check-labels', cabinetId: 'c1' });
+  });
+});
