@@ -26,6 +26,7 @@ interface ShopProbe {
   drawCalls(): number;
   triangles(): number;
   cabinets(): {
+    id: string;
     format: string;
     facing: string;
     cupboard: number;

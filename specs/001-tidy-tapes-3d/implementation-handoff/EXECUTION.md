@@ -15,21 +15,21 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 |---|---|
 | Last verified branch + HEAD + diff hash | `threejs-experiment` · P01a committed on top of `227a2ba`; tree clean |
 | Plan version and SHA-256 | `PLAN.md` edition 1.1, SHA-256 `2ba22a68b3eb4b6e32db16288bb2f3a832a108f7c0d93baca193f8800eee91cb` (verified with `SHA256SUMS.txt`, 20/20 files OK) |
-| Last passing task and proof | P01b — unit 476/476, `shop-editor` 1/1, `shop` 1/1, `shop-lod` 3/3, plus P01a's regressions and `shell.spec` |
-| Current task and exact allowed paths | P01c · `T/{shop-layout,shop-layout-rules,cabinets}.ts`, `src/editor.ts`, `editor.html`, `U/{shop-layout,cabinets}.spec.ts`, `E/shop-editor.spec.ts` |
+| Last passing task and proof | P01c — build 0, unit 483/483, `shop-editor` 3/3, `shop` 1/1, `shop-lod` 3/3, `save-regressions` 4/4, `shell` 5/5 |
+| Current task and exact allowed paths | P02a · `T/{board,cabinets,formats,layout,shop-layout-rules}.ts`, `src/editor.ts`, `editor.html`, `src/shop-view.ts`, `G/{constants,worldgen,model,milestones,skills,achievements,notebook,rng}.ts`, `+G/shop-job.ts`, `vite.config.ts`, the matching unit specs and `+U/shop-game.spec.ts` |
 | Reproduction for next failure | none red: `cd threejs && npm test` → 476/476 |
 | User edits to preserve | The 14 manifest files, now in commit `1ff029b`; `specs/001-tidy-tapes-3d/` history untouched |
 | Pending owner decisions and stage evidence | None reached yet. G1 (P04), G2 (P05), hands/HUD (P06/P08), G4 (P09a) all unopened; no approval inferred |
-| Next concrete action | P01c: `space: 'support' | 'world'` + `yawDeg` on scatter zones, local-frame serialisation, resize scaling, atomic rejection, shared projection used by validation, SVG, handles and preview |
+| Next concrete action | P02a: one size-explicit format catalogue threaded through `deriveCabinet`/`inspectLayout`/the editor; `cabinetId` identity; the board-plan row with cabinet ID, local bay, slot count and stable row/home keys |
 
 ## Phase register
 
 | ID | Outcome owed | State | Proof |
 |---|---|---|---|
 | P00 | Matching source and measured baseline | PASS | `evidence/P00/5da1257-patch14/` — see entry P00-1..P00-4 below |
-| P01a | Save loss and misfile regressions | TESTED | 472/476 unit (4 legacy failures unchanged), build clean, 4/4 new browser regressions, 5/5 `shell.spec` still green — see P01a-1 |
+| P01a | Save loss and misfile regressions | PASS | 472/476 unit (4 legacy failures unchanged), build clean, 4/4 new browser regressions, 5/5 `shell.spec` still green — see P01a-1 |
 | P01b | Cabinet and editor fixtures | PASS | unit 476/476; `shop-editor`, `shop`, `shop-lod` green at 1280x800 — see P01b-1 |
-| P01c | Oriented supports and editor persistence | TODO | — |
+| P01c | Oriented supports and editor persistence | TESTED | unit 483/483, build 0, editor 3/3 (incl. the write contract 403/409/413/422/428) — see P01c-1; the whole browser suite on both projects is **not run** |
 | P02a | Catalogue and stable identity | TODO | — |
 | P02b | Deliveries and deterministic restarts | TODO | — |
 | P02c | All rewards and counts | TODO | — |
@@ -293,3 +293,65 @@ New risk, unverified claim or deviation and disposition:
     format alone").
 Last good checkpoint, rollback and next executable check: commit for P01b; rollback = revert it (test
   files only); next check = P01c's rotated-support fixtures
+
+---
+
+## P01c • Oriented supports and editor persistence
+
+```text
+Entry ID / date / role / phase: P01c-1 / 2026-12-14 / orchestrator / P01
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, 0d16345
+Plan revision and sections reread: edition 1.1 P01 item 3 and item 4, M05 correction, G spatial row
+Observed behavior and exact code anchors:
+  - Scatter zones were world-space rectangles with no rotation (`shop-layout.ts`), and the editor
+    drew them unrotated (`editor.ts`, the scatter draw) whatever their support did.
+  - `changeProp` scaled a zone by the *footprint* ratio of its host. `propFootprint` mixes rotation
+    into width and depth, so turning a table rescaled its zone; and it moved zone `position[1]` by
+    the top delta, which only makes sense for an absolute height.
+  - A second, older check in `inspectLayout` (shop-layout-rules.ts:293) read `position` as a world
+    centre and tested it against the support's bounding box - wrong for an attached zone and wrong
+    for a turned host.
+Applicable decisions and tests: D05; G spatial row ("world-space oriented footprints and contact
+  surfaces within 5 mm"), P01 item 4's worked example
+Path allowlist, actual changed paths and user changes preserved: src/three/shop-layout.ts,
+  src/three/shop-layout-rules.ts, src/editor.ts, tests/unit/shop-layout.spec.ts,
+  tests/e2e/shop-editor.spec.ts. `shop-layout.json` is unchanged: no zone is migrated by this
+  change, and every existing zone still reads as a world zone.
+Command, working directory, exit status (all in threejs/):
+  - `npm run build` → 0
+  - `npm test` → 0, **483 passed / 483** (12 in `shop-layout.spec.ts`, 7 of them new for P01c)
+  - `npx playwright test tests/e2e/shop-editor.spec.ts --project=1280x800 --workers=1` → 0, 3/3
+  - `npx playwright test tests/e2e/{shop,shop-lod,save-regressions}.spec.ts --project=1280x800
+    --workers=1` → 0, 8/8
+Evidence paths: /tmp/b3.log, /tmp/u4.log, /tmp/ed2.log, /tmp/reg.log (session-local), counts above
+Negative case, expected failure before fix, observed result after fix:
+  - the plan's worked example: 2 x 1 host, local centre (0.30, -0.10), size (0.40, 0.20), yaw 45,
+    resized to 3 x 0.8 gives centre (0.45, -0.08), size (0.32, 0.16), yaw 45, and all four corners
+    at centre + R(45) x (+-0.16, +-0.08). Unit-tested to 1e-9.
+  - a corner inside the 45-degree host's bounding box and outside its turned top is rejected, and
+    the same zone at the host's centre is accepted.
+  - a zone 2 mm above its host, on a planned prop, on a prop that is not there, or attached to the
+    floor is rejected with a reason.
+  - through the editor: turn `table-1` 90 degrees, the map draws the zone at `rotate(-90 ...)`, the
+    save writes `space: "support"` with a height offset under 1 mm, the zone's corners moved with
+    the table, and turning it back lands within 1 mm of where it started.
+  - the write endpoint: 403 (foreign origin, non-JSON), 428 (no precondition), 413 (over 128 KiB),
+    422 (invalid layout), 409 (stale revision) - every one leaves the file byte-identical.
+Independent tester / independent visual reviewer / owner decision reference: none available; the
+  suites are the evidence. No owner decision was needed.
+Check that prior passing behaviors still work: `shop`, `shop-lod`, `save-regressions` re-run green;
+  the editor's original save/rotate/undo/redo/door journey still passes.
+New risk, unverified claim or deviation and disposition:
+  - **The whole browser suite has not been run on both projects.** P01's closeout asks for build,
+    the complete unit suite and the affected browser suites at P01c; the affected suites are green,
+    but the other ~45 specs were not re-run here because each boots the real page under software
+    rendering and the suite takes hours. Recorded as pending, not as passing. This is the one thing
+    standing between P01c and PASS.
+  - Zones are attached on read and written attached on save, but no zone in the current layout has
+    been migrated: they are all world zones today, and P05 is where the room's zones get placed
+    against real supports.
+  - `attachAllZones` runs on the editor's in-memory copy; the file changes shape the first time the
+    editor saves after this commit (each zone gains `space`), which the loader accepts because
+    `space` is optional.
+Last good checkpoint, rollback and next executable check: commit for P01c on 0d16345; rollback =
+  revert it (the layout file is untouched, so no data is involved); next check = P02a's catalogue

@@ -1,6 +1,6 @@
 import { cabinetId, deriveCabinet, minimumShelfSectionHeight, MIN_CABINET_BASE_HEIGHT, type CabinetSpec } from './cabinets';
 import { FORMAT_IDS } from './formats';
-import type { ShopLayout, ShopProp, View, Wall } from './shop-layout';
+import type { ScatterZone, ShopLayout, ShopProp, View, Wall } from './shop-layout';
 
 type Rect = { x: number; z: number; w: number; d: number };
 export const PROP_KINDS = ['table','bench','stool','plant','poster','clock','pegboard','cart','tray'];
@@ -59,6 +59,159 @@ export function resizeRoom(layout: ShopLayout, width: number, depth: number, hei
   }
 }
 
+// --- P01c: the one frame that support-attached things live in ---------------
+//
+// A zone attached to a support is stored as an offset from the support's centre
+// and a height above its top, plus its own yaw. Everything that has to know
+// where the zone really is - validation, the SVG, the drag handles, the editor's
+// preview and the intake scatter - goes through the functions below, so there is
+// one answer rather than four that agree until a support is turned.
+//
+// Convention, and it is the editor's own: +Y is up, a yaw of 0 means the zone's
+// width runs along +x and its depth along +z, and a positive yaw turns the zone
+// about +Y in the sense `rotatePoint` turns a handle (x·c − z·s, x·s + z·c). The
+// map is SVG with y pointing down, so it draws with `rotate(-yawDeg)`.
+
+export type Frame = { x: number; z: number; yaw: number };
+export type ZoneRect = { x: number; z: number; w: number; d: number; yawDeg: number };
+export type Point = { x: number; z: number };
+
+export const zoneSpace = (zone: ScatterZone): 'support' | 'world' => zone.space ?? 'world';
+export const zoneYawDeg = (zone: ScatterZone): number => zone.yawDeg ?? 0;
+/** A zone on the floor has no host to be attached to. */
+export const FLOOR_SUPPORT = 'floor';
+
+const yawRadians = (degrees: number) => (degrees * Math.PI) / 180;
+
+/** Rotate a local offset into world by a yaw in degrees. */
+export const rotateXZ = (x: number, z: number, yawDeg: number): Point => {
+  const a = yawRadians(yawDeg);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return { x: x * c - z * s, z: x * s + z * c };
+};
+
+/** The support's own frame: its centre and the yaw its rotation gives it. */
+export const propFrame = (prop: ShopProp): Frame => ({
+  x: prop.position[0],
+  z: prop.position[2],
+  yaw: prop.rotation,
+});
+
+export const supportProp = (layout: ShopLayout, supportId: string): ShopProp | undefined =>
+  layout.props.find((prop) => prop.id === supportId);
+
+/**
+ * The zone's centre and yaw in world terms. A world zone is already there; a
+ * support-space zone is projected through its host, so turning the host turns
+ * the zone with it.
+ */
+export function zoneFrame(layout: ShopLayout, zone: ScatterZone): Frame {
+  if (zoneSpace(zone) === 'world') {
+    return { x: zone.position[0], z: zone.position[2], yaw: zoneYawDeg(zone) };
+  }
+  const host = supportProp(layout, zone.support);
+  if (!host) return { x: zone.position[0], z: zone.position[2], yaw: zoneYawDeg(zone) };
+  const frame = propFrame(host);
+  const offset = rotateXZ(zone.position[0], zone.position[2], frame.yaw);
+  return { x: frame.x + offset.x, z: frame.z + offset.z, yaw: frame.yaw + zoneYawDeg(zone) };
+}
+
+/** The zone's four corners in world space, in order, never axis-aligned for a turned host. */
+export function zoneCorners(layout: ShopLayout, zone: ScatterZone): Point[] {
+  const frame = zoneFrame(layout, zone);
+  const [w, d] = zone.size;
+  const corners: Point[] = [];
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+    const local = rotateXZ((sx * w) / 2, (sz * d) / 2, frame.yaw);
+    corners.push({ x: frame.x + local.x, z: frame.z + local.z });
+  }
+  return corners;
+}
+
+/** What the map draws: centre, size and the yaw to turn it by. */
+export const zoneRect = (layout: ShopLayout, zone: ScatterZone): ZoneRect => {
+  const frame = zoneFrame(layout, zone);
+  return { x: frame.x, z: frame.z, w: zone.size[0], d: zone.size[1], yawDeg: frame.yaw };
+};
+
+/** The height a zone sits at: its own for a world zone, its host's top plus its offset for an attached one. */
+export function zoneWorldY(layout: ShopLayout, zone: ScatterZone): number {
+  if (zoneSpace(zone) === 'world') return zone.position[1];
+  const host = supportProp(layout, zone.support);
+  if (!host) return zone.position[1];
+  return host.position[1] + host.size[1] + zone.position[1];
+}
+
+/**
+ * Express a zone in its support's frame, without touching the room: the inverse
+ * of `zoneFrame`. A zone that is already attached is returned unchanged, and a
+ * floor zone has no frame to be expressed in, so it stays where it is.
+ */
+export function attachZone(layout: ShopLayout, zone: ScatterZone): ScatterZone {
+  if (zoneSpace(zone) === 'support') return zone;
+  const host = supportProp(layout, zone.support);
+  if (!host || zone.support === FLOOR_SUPPORT) return zone;
+  const frame = propFrame(host);
+  const dx = zone.position[0] - frame.x;
+  const dz = zone.position[2] - frame.z;
+  const local = rotateXZ(dx, dz, -frame.yaw);
+  return {
+    ...zone,
+    space: 'support',
+    position: [local.x, zone.position[1] - (host.position[1] + host.size[1]), local.z],
+    yawDeg: zoneYawDeg(zone) - frame.yaw,
+  };
+}
+
+/** Normalise every zone in memory. Nothing is written until the editor saves. */
+export function attachAllZones(layout: ShopLayout): ShopLayout {
+  return { ...layout, scatterSurfaces: layout.scatterSurfaces.map((zone) => attachZone(layout, zone)) };
+}
+
+/**
+ * Move a zone's centre, given a world point the player dragged it to. A world
+ * zone takes the point; an attached zone stores the inverse projection, so it
+ * keeps following its host afterwards.
+ */
+export function setZoneWorldCentre(layout: ShopLayout, zone: ScatterZone, x: number, z: number): void {
+  if (zoneSpace(zone) === 'world') {
+    zone.position[0] = x;
+    zone.position[2] = z;
+    return;
+  }
+  const host = supportProp(layout, zone.support);
+  if (!host) {
+    zone.position[0] = x;
+    zone.position[2] = z;
+    return;
+  }
+  const frame = propFrame(host);
+  const local = rotateXZ(x - frame.x, z - frame.z, -frame.yaw);
+  zone.position[0] = local.x;
+  zone.position[2] = local.z;
+}
+
+/**
+ * A host changed size. An attached zone keeps its place proportionally in the
+ * host's own axes and scales uniformly by the smaller ratio, so a rectangle
+ * never shears; its height above the top is unchanged because it is measured
+ * from the top.
+ */
+export function resizeAttachedZones(layout: ShopLayout, host: ShopProp, oldW: number, oldD: number): void {
+  if (oldW <= 0 || oldD <= 0) return;
+  const xScale = host.size[0] / oldW;
+  const zScale = host.size[2] / oldD;
+  const uniform = Math.min(xScale, zScale);
+  for (const zone of layout.scatterSurfaces) {
+    if (zone.support !== host.id || zoneSpace(zone) !== 'support') continue;
+    zone.position[0] *= xScale;
+    zone.position[2] *= zScale;
+    zone.size[0] *= uniform;
+    zone.size[1] *= uniform;
+  }
+}
+
 export type Issue = { ids:string[]; text:string; warning?:boolean };
 /** Validate the untrusted import/save before any mutation. */
 export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Issue[] } {
@@ -77,7 +230,7 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
       !(['x','y','z'] as const).every(a=>n(c.box.min[a])&&n(c.box.max[a])&&c.box.max[a]>c.box.min[a])) return invalid('Invalid cabinet dimensions or format.');
     if (!l.props.every(p=>key(p.id)&&PROP_KINDS.includes(p.kind)&&vec(p.position,3)&&vec(p.size,3)&&p.size.every(positive)&&n(p.rotation)&&(!p.wall||WALLS.includes(p.wall))&&(p.planned===undefined||typeof p.planned==='boolean')) || new Set(l.props.map(p=>p.id)).size!==l.props.length) return invalid('Invalid or duplicate prop.');
     if (!l.props.some(p=>p.id===r.clock&&p.kind==='clock')) return invalid('The room clock must reference a clock prop.');
-    if (!l.scatterSurfaces.every(s=>key(s.id)&&vec(s.position,3)&&vec(s.size,2)&&s.size.every(positive)&&key(s.support)) || new Set(l.scatterSurfaces.map(s=>s.id)).size!==l.scatterSurfaces.length) return invalid('Invalid or duplicate scatter surface.');
+    if (!l.scatterSurfaces.every(s=>key(s.id)&&vec(s.position,3)&&vec(s.size,2)&&s.size.every(positive)&&key(s.support)&&(s.space===undefined||s.space==='support'||s.space==='world')&&(s.yawDeg===undefined||n(s.yawDeg))) || new Set(l.scatterSurfaces.map(s=>s.id)).size!==l.scatterSurfaces.length) return invalid('Invalid or duplicate scatter surface.');
     if (!l.stations || !['home','desk','shelves','bench'].every(k=>view(l.stations[k])) || !Object.values(l.stations).every(view) || !view(l.repairView) || l.cameras.length!==6 || !l.cameras.every((v,i)=>v.name.startsWith(`0${i+1}_`)&&key(v.name)&&view(v))) return invalid('Invalid station, repair view or named camera.');
     const issues: Issue[]=[];
     const room={x:0,z:0,w:r.width,d:r.depth};
@@ -94,6 +247,33 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
       if(!p.planned&&((p.kind==='poster'&&(p.size[0]<=.14||p.size[1]<=.14)) || (p.kind==='stool'&&Math.min(...p.size)<=.04) || (['table','bench'].includes(p.kind)&&Math.min(...p.size)<=.18))) fail([p.id],`${p.id} is too small for its geometry.`);
     }
     for(const [i,a] of objects.entries()) for(const b of objects.slice(i+1)) if(overlap(a,b)) fail([a.id,b.id],`${a.id} overlaps ${b.id}.`);
+    // P01c: every zone has to be somewhere a tape could actually rest - on the
+    // top of something that renders, inside that top when it is turned, or on
+    // the floor inside the room. The containment test uses the rotated top, not
+    // its bounding box, so a corner in the corner of the box is still outside.
+    for(const zone of l.scatterSurfaces){
+      const id=`scatter:${zone.id}`;
+      const space=zoneSpace(zone);
+      if(zone.support===FLOOR_SUPPORT){
+        if(space==='support') fail([id],`${zone.id} cannot be attached to the floor.`);
+        if(zoneCorners(l,zone).some(corner=>Math.abs(corner.x)>r.width/2+1e-6||Math.abs(corner.z)>r.depth/2+1e-6)) fail([id],`${zone.id} runs outside the room.`);
+        const rect=zoneRect(l,zone);
+        if(objects.some(b=>overlap({x:rect.x,z:rect.z,w:rect.w,d:rect.d},b))) fail([id],`${zone.id} runs into something standing on the floor.`);
+        continue;
+      }
+      const host=supportProp(l,zone.support);
+      if(!host){ fail([id],`${zone.id} rests on ${zone.support}, which is not in the layout.`); continue; }
+      if(host.planned){ fail([id],`${zone.id} rests on ${zone.support}, which is planned and not rendered.`); continue; }
+      if(host.wall){ fail([id],`${zone.id} rests on ${zone.support}, which is mounted on a wall and has no top.`); continue; }
+      const top=host.position[1]+host.size[1];
+      const y=zoneWorldY(l,zone);
+      if(Math.abs(y-top)>0.001) fail([id],`${zone.id} sits ${Math.abs(y-top).toFixed(3)} m from the top of ${host.id}.`);
+      const frame=propFrame(host);
+      for(const corner of zoneCorners(l,zone)){
+        const local=rotateXZ(corner.x-frame.x,corner.z-frame.z,-frame.yaw);
+        if(Math.abs(local.x)>host.size[0]/2+1e-6||Math.abs(local.z)>host.size[2]/2+1e-6){ fail([id],`${zone.id} hangs off the top of ${host.id}.`); break; }
+      }
+    }
     for(const c of l.cabinets){
       const id=cabinetId(c);
       if(!inside(cabinetRect(c),room)|| c.box.max.y>r.height) fail([id],`${id} cabinet is out of bounds.`);
@@ -112,11 +292,10 @@ export function inspectLayout(input: unknown): { layout?: ShopLayout; issues: Is
       }
       if(clearance-.50<.70-1e-6)fail([id],`${id}: less than 0.70 m walkable after player clearance.`,true);
     }
-    for(const s of l.scatterSurfaces){
-      const zone={x:s.position[0],z:s.position[2],w:s.size[0],d:s.size[1]};
-      const host=l.props.find(p=>p.id===s.support);
-      if(s.support==='floor' ? !inside(zone,room)||objects.some(b=>overlap(zone,b)) : !host||!inside(zone,propFootprint(host))) fail([`scatter:${s.id}`],`${s.id}: scatter zone is outside its support or blocked.`);
-    }
+    // The zone checks live with the zone frame above (P01c): this loop used to
+    // read `position` as a world centre and test it against the support's
+    // bounding box, which is wrong twice over once a zone can be attached to a
+    // turned host.
     return {layout:l,issues};
   } catch { return invalid('Malformed shop layout.'); }
 }

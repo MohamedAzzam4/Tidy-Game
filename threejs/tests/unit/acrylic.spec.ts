@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACRYLIC, acrylicLipTop, stripBottomM } from '../../src/three/shop-room';
-import { CABINETS, cabinetId, cabinetOf } from '../../src/three/cabinets';
+import { CABINETS, cabinetId } from '../../src/three/cabinets';
 import { formatOf } from '../../src/three/formats';
 
 /**

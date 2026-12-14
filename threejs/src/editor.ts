@@ -2,7 +2,7 @@ import { SHOP_LAYOUT, type ShopLayout, type ShopProp, type Vec3 } from './three/
 import { CABINET_PANEL, CABINET_SHELF, CABINET_TOP, MIN_CABINET_BASE_HEIGHT, cabinetId, deriveCabinet,
   maximumCompartments, minimumCabinetFootprint, minimumShelfSectionHeight, type CabinetSpec, type Facing } from './three/cabinets';
 import { FORMATS, type FormatId } from './three/formats';
-import { approach, cabinetRect, inspectLayout, PROP_KINDS, propFootprint, propRect, resizeCabinetShelfSection, resizeRoom } from './three/shop-layout-rules';
+import { approach, attachAllZones, cabinetRect, inspectLayout, PROP_KINDS, propFootprint, propRect, resizeAttachedZones, resizeCabinetShelfSection, resizeRoom, setZoneWorldCentre, zoneRect, zoneSpace, zoneYawDeg } from './three/shop-layout-rules';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const svg = document.querySelector('svg')!;
@@ -45,8 +45,6 @@ const rotatePoint = (x: number, z: number, angle: number) => {
   const radians = angle * Math.PI / 180, c = Math.cos(radians), s = Math.sin(radians);
   return { x: x * c - z * s, z: x * s + z * c };
 };
-const scatterBox = (s: ShopLayout['scatterSurfaces'][number]): Footprint =>
-  ({ x: s.position[0], z: s.position[2], w: s.size[0], d: s.size[1] });
 function frameFor(target: string): Frame | undefined {
   const [kind, id] = target.split(':');
   if (kind === 'cab') {
@@ -57,7 +55,10 @@ function frameFor(target: string): Frame | undefined {
     if (p) return { box: propRect(p), angle: p.wall ? (p.wall.endsWith('x') ? 90 : 0) : -p.rotation, wall: Boolean(p.wall) };
   } else if (kind === 'scatter') {
     const s = scatter(id);
-    if (s) return { box: scatterBox(s), angle: 0 };
+    if (s) {
+      const r = zoneRect(layout, s);
+      return { box: { x: r.x, z: r.z, w: r.w, d: r.d }, angle: -r.yawDeg };
+    }
   } else if (kind === 'door') {
     return { box: { x: layout.room.door.centre, z: layout.room.depth / 2, w: layout.room.door.width, d: .15 }, angle: 0, wall: true };
   } else if (kind === 'window') {
@@ -79,18 +80,17 @@ const cabinetCapacity = (c: CabinetSpec): number => {
   try { const derived = deriveCabinet(c); return derived.rows * derived.slotsPerRow; }
   catch { return 0; }
 };
+/**
+ * P01c: a host changed. Attached zones are resized by the one shared rule, in
+ * the host's own axes, so a turned or resized table never shears its zone and
+ * never drags a zone that belongs to the room instead of to the table. The old
+ * version scaled by the *footprint* ratio, which mixes rotation into width and
+ * depth - turning a table quietly rescaled its zones.
+ */
 function changeProp(p: ShopProp, change: () => void) {
-  const before = propFootprint(p), top = p.position[1] + p.size[1];
+  const beforeW = p.size[0], beforeD = p.size[2];
   change();
-  const after = propFootprint(p);
-  for (const zone of layout.scatterSurfaces.filter(s => s.support === p.id)) {
-    const xScale = after.w / before.w, zScale = after.d / before.d;
-    zone.position[0] = after.x + (zone.position[0] - before.x) * xScale;
-    zone.position[1] += p.position[1] + p.size[1] - top;
-    zone.position[2] = after.z + (zone.position[2] - before.z) * zScale;
-    zone.size[0] *= xScale;
-    zone.size[1] *= zScale;
-  }
+  resizeAttachedZones(layout, p, beforeW, beforeD);
 }
 function setFrame(target: string, box: Footprint) {
   const [kind, id] = target.split(':');
@@ -100,7 +100,7 @@ function setFrame(target: string, box: Footprint) {
     changeProp(p, () => { p.position[0] = box.x; p.position[2] = box.z; p.size[0] = box.w; p.size[2] = box.d; });
   } else if (kind === 'scatter') {
     const s = scatter(id)!;
-    s.position[0] = box.x; s.position[2] = box.z;
+    setZoneWorldCentre(layout, s, box.x, box.z);
     s.size = [box.w, box.d];
   } else if (kind === 'door') {
     layout.room.door.centre = box.x; layout.room.door.width = box.w;
@@ -119,9 +119,9 @@ function rotateSelection(target: string, angle: number, free = false) {
       const box = cabinetRect(c);
       setCabinetBox(c, { ...box, w: box.d, d: box.w });
     }
-  } else if (kind === 'scatter' && turns % 2) {
+  } else if (kind === 'scatter' && turns) {
     const s = scatter(id)!;
-    s.size = [s.size[1], s.size[0]];
+    s.yawDeg = wrapAngle(zoneYawDeg(s) + (free ? angle : turns * 90));
   } else if (kind === 'prop') {
     const p = prop(id)!;
     if (!p.wall) changeProp(p, () => { p.rotation = wrapAngle(p.rotation - (free ? angle : Math.round(angle / 15) * 15)); });
@@ -193,7 +193,7 @@ function refresh(panel=true){
   layout.room.windows.forEach((item,i)=>rect({x:w/2,z:item.centre,w:.13,d:item.width},{fill:bad('windows')?'#bd3345':'#538da2','data-item':`window:${i}`}));
   rect({x:layout.room.door.centre,z:d/2,w:layout.room.door.width,d:.15},{fill:bad('door')?'#bd3345':'#97704f','data-item':'door'});
   label(w/2+.52,0,'+X windows'); label(0,d/2+.43,'+Z door'); label(0,-d/2-.47,'−Z back wall');
-  if(layers.has('scatter'))for(const s of layout.scatterSurfaces){const id=`scatter:${s.id}`;rect({x:s.position[0],z:s.position[2],w:s.size[0],d:s.size[1]},{fill:'#8abbb538',stroke:bad(id)?'#bd3345':'#478f83','stroke-width':.026,'stroke-dasharray':'.10 .07','data-item':id});label(s.position[0],s.position[2],s.id,'#386e65',.14);}
+  if(layers.has('scatter'))for(const s of layout.scatterSurfaces){const id=`scatter:${s.id}`,r=zoneRect(layout,s);rect({x:r.x,z:r.z,w:r.w,d:r.d},{fill:'#8abbb538',stroke:bad(id)?'#bd3345':'#478f83','stroke-width':.026,'stroke-dasharray':'.10 .07',transform:`rotate(${-r.yawDeg} ${r.x} ${r.z})`,'data-item':id});label(r.x,r.z,s.id,'#386e65',.14);}
   if(layers.has('cabinets'))for(const c of layout.cabinets){
     const r=cabinetRect(c), key=cabinetId(c), id=`cab:${key}`;
     if(layers.has('validation'))rect(approach(c),{fill:bad(`approach:${key}`)?'#eb8c92':'#b1d9ac','pointer-events':'none'});
@@ -307,7 +307,16 @@ function inspector(){
       if(p.id!==layout.room.clock)button('Delete prop',()=>edit(()=>{layout.props=layout.props.filter(r=>r!==p);selection='room';}));
     }
   }else if(kind==='scatter'){
-    const s=layout.scatterSurfaces.find(s=>s.id===id);if(s)s.size.forEach((n,i)=>field(`Size ${'XZ'[i]} (m)`,n,v=>{if(v>0)s.size[i]=v;}));
+    const s=layout.scatterSurfaces.find(s=>s.id===id);
+    if(s){
+      s.size.forEach((n,i)=>field(`Size ${'XZ'[i]} (m)`,n,v=>{if(v>0)s.size[i]=v;}));
+      field('Yaw (degrees)',zoneYawDeg(s),n=>{s.yawDeg=wrapAngle(n);});
+      const where=document.createElement('p');
+      where.textContent=zoneSpace(s)==='support'
+        ? `Attached to ${s.support}: follows it when it moves, turns or resizes.`
+        : `In the room's own frame${s.support==='floor'?' (floor)':` (on ${s.support})`}.`;
+      box.append(where);
+    }
   }else if(kind==='view'){
     const pair=views().find(([name])=>name===id);if(pair){const v=pair[1];field('Eye height (m)',v.position[1],n=>{v.position[1]=n;});field('Aim height (m)',v.lookAt[1],n=>{v.lookAt[1]=n;});field('Vertical FOV (°)',v.fov,n=>{if(n>1&&n<179)v.fov=n;});}
   }
@@ -433,22 +442,24 @@ el('add-cabinet').onclick=()=>{
   }
   status('No clear space for that cabinet. Make room and try again.');
 };
-const json=()=>JSON.stringify(layout,null,2)+'\n';
+// P01c: what leaves the editor is the attached form - a zone on a support is
+// written as an offset in that support's frame, a floor zone as room metres.
+const json=()=>JSON.stringify(attachAllZones(layout),null,2)+'\n';
 el('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([json()],{type:'application/json'}));a.download='shop-layout.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
 el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(json());status('JSON copied.');}catch{status('Clipboard unavailable. Use Export JSON.');}};
 const file=el<HTMLInputElement>('file');el('import').onclick=()=>file.click();
-file.onchange=async()=>{try{const input=file.files?.[0];if(!input)return;const parsed=inspectLayout(JSON.parse(await input.text()));if(!parsed.layout){status(parsed.issues[0].text);return;}const next=parsed.layout;edit(()=>{layout=next;selection='room';});status('Imported as an unsaved draft.');}catch{status('Could not read the JSON.');}finally{file.value='';}};
+file.onchange=async()=>{try{const input=file.files?.[0];if(!input)return;const parsed=inspectLayout(JSON.parse(await input.text()));if(!parsed.layout){status(parsed.issues[0].text);return;}const next=attachAllZones(parsed.layout);edit(()=>{layout=next;selection='room';});status('Imported as an unsaved draft.');}catch{status('Could not read the JSON.');}finally{file.value='';}};
 el('preview').onclick=async()=>{
   const fail=inspectLayout(layout).issues.find(i=>!i.warning);if(fail){status(`Not saved: ${fail.text}`);return;}
   if(!revision){status('The save connection is not ready. Reload the editor.');return;}
-  const draft=clone(layout);
+  const draft=clone(attachAllZones(layout));
   const stock=el<HTMLSelectElement>('stock').value;
   const saveButton=el<HTMLButtonElement>('preview');
   saveButton.disabled=true;
   try{
     const res=await fetch('/__dev/shop-layout',{method:'POST',headers:{'Content-Type':'application/json','If-Match':revision},body:JSON.stringify(draft)});
     const result=await res.json();if(!res.ok)throw new Error(result.error);
-    revision=result.revision;saved=draft;status('Saved. Opening the shop preview.');
+    revision=result.revision;saved=draft;layout=clone(draft);status('Saved. Opening the shop preview.');
     const url='/?shop=1&layoutPreview=1'+(stock?'&formats=all':'');
     window.location.assign(url);
   }catch(e){status(`Not saved: ${e instanceof Error?e.message:String(e)}`);}
@@ -456,5 +467,5 @@ el('preview').onclick=async()=>{
 };
 refresh();
 void fetch('/__dev/shop-layout').then(async res=>{
-  if(!res.ok)throw new Error('Layout endpoint is unavailable.');const data=await res.json();const decoded=inspectLayout(data.layout);if(!decoded.layout)throw new Error(decoded.issues[0].text);revision=data.revision;saved=clone(decoded.layout);if(!undo.length)layout=clone(saved);refresh();
+  if(!res.ok)throw new Error('Layout endpoint is unavailable.');const data=await res.json();const decoded=inspectLayout(data.layout);if(!decoded.layout)throw new Error(decoded.issues[0].text);revision=data.revision;saved=attachAllZones(clone(decoded.layout));if(!undo.length)layout=clone(saved);refresh();
 }).catch(e=>status(String(e)));

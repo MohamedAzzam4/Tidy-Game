@@ -90,3 +90,119 @@ test('local editor saves, rejects stale data, and opens the shop in either stock
     if(await readFile(layoutFile,'utf8')!==original)await writeFile(layoutFile,original);
   }
 });
+
+/**
+ * P01c: a scatter zone that belongs to a support.
+ *
+ * The proof is the file the editor itself writes: turn the table, and the zone
+ * turns with it and is saved as an offset in the table's own frame; turn the
+ * table back, and the zone lands where it started, within a millimetre.
+ */
+test('a zone on a table follows the table, and the save writes it attached', async ({ page, request }) => {
+  test.skip(test.info().project.name !== '1280x800', 'one editor run');
+  const original = await readFile(layoutFile, 'utf8');
+  const turn = (x: number, z: number, degrees: number) => {
+    const a = (degrees * Math.PI) / 180;
+    return { x: x * Math.cos(a) - z * Math.sin(a), z: x * Math.sin(a) + z * Math.cos(a) };
+  };
+  /** The zone's centre in room metres, read the way the layout says it is stored. */
+  const worldCentre = (layout: ShopLayout, zoneId: string) => {
+    const zone = layout.scatterSurfaces.find((one) => one.id === zoneId)!;
+    const host = layout.props.find((prop) => prop.id === zone.support)!;
+    if (zone.space !== 'support') return { x: zone.position[0], z: zone.position[2] };
+    const offset = turn(zone.position[0], zone.position[2], host.rotation);
+    return { x: host.position[0] + offset.x, z: host.position[2] + offset.z };
+  };
+  /** The zone's corners in room metres: what "it turned with the table" means. */
+  const worldCorners = (layout: ShopLayout, zoneId: string) => {
+    const zone = layout.scatterSurfaces.find((one) => one.id === zoneId)!;
+    const host = layout.props.find((prop) => prop.id === zone.support)!;
+    const centre = worldCentre(layout, zoneId);
+    const yaw = (zone.space === 'support' ? host.rotation : 0) + (zone.yawDeg ?? 0);
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => {
+      const local = turn((sx * zone.size[0]) / 2, (sz * zone.size[1]) / 2, yaw);
+      return { x: centre.x + local.x, z: centre.z + local.z };
+    });
+  };
+  try {
+    const before = (await (await request.get('/__dev/shop-layout')).json()).layout as ShopLayout;
+    const start = worldCentre(before, 'table-1');
+    const startCorners = worldCorners(before, 'table-1');
+
+    await page.goto('/editor.html');
+    await page.locator('[data-item="prop:table-1"]').click();
+    const rotation = page.getByLabel('Rotation (degrees)', { exact: true });
+    await rotation.fill('90');
+    await rotation.press('Tab');
+
+    await expect(page.locator('[data-item="scatter:table-1"]')).toHaveAttribute('transform', /rotate\(-90 /);
+
+    await page.getByRole('button', { name: 'Save and Open 3D Preview' }).click();
+    // The save rewrites an imported JSON, so Vite restarts its server and the
+    // navigation can take a few seconds to land.
+    await expect(page).toHaveURL(/\?shop=1&layoutPreview=1$/, { timeout: 30000 });
+    await expect.poll(async () => {
+      try {
+        const response = await page.goto(page.url(), { waitUntil: 'domcontentloaded' });
+        return response?.status() ?? 0;
+      } catch {
+        return 0;
+      }
+    }, { timeout: 30000 }).toBe(200);
+
+    const turned = JSON.parse(await readFile(layoutFile, 'utf8')) as ShopLayout;
+    const zone = turned.scatterSurfaces.find((one) => one.id === 'table-1')!;
+    expect(zone.space).toBe('support');
+    expect(Math.abs(zone.position[1])).toBeLessThan(0.001);
+    expect(turned.props.find((prop) => prop.id === 'table-1')!.rotation).toBe(90);
+    // The zone is centred on the table, so its centre is unchanged; what proves
+    // it turned with the table is that its corners did, by a real distance.
+    const turnedCorners = worldCorners(turned, 'table-1');
+    expect(Math.hypot(turnedCorners[0].x - startCorners[0].x, turnedCorners[0].z - startCorners[0].z)).toBeGreaterThan(0.05);
+
+    await page.goto('/editor.html');
+    await page.locator('[data-item="prop:table-1"]').click();
+    const again = page.getByLabel('Rotation (degrees)', { exact: true });
+    await again.fill('0');
+    await again.press('Tab');
+    await page.getByRole('button', { name: 'Save and Open 3D Preview' }).click();
+    await expect(page).toHaveURL(/\?shop=1&layoutPreview=1$/, { timeout: 30000 });
+    await expect.poll(async () => {
+      try {
+        const response = await page.goto(page.url(), { waitUntil: 'domcontentloaded' });
+        return response?.status() ?? 0;
+      } catch {
+        return 0;
+      }
+    }, { timeout: 30000 }).toBe(200);
+    const back = JSON.parse(await readFile(layoutFile, 'utf8')) as ShopLayout;
+    const home = worldCentre(back, 'table-1');
+    expect(Math.hypot(home.x - start.x, home.z - start.z)).toBeLessThan(0.001);
+  } finally {
+    if ((await readFile(layoutFile, 'utf8')) !== original) await writeFile(layoutFile, original);
+  }
+});
+
+/**
+ * P01c: the write endpoint refuses everything it should, and every refusal
+ * leaves the file byte-identical. No browser needed - these are the contract.
+ */
+test('the layout endpoint rejects bad writes without touching the file', async ({ request }) => {
+  const endpoint = '/__dev/shop-layout';
+  const original = await readFile(layoutFile, 'utf8');
+  const current = await (await request.get(endpoint)).json() as { layout: ShopLayout; revision: string };
+  const good = {
+    origin: 'http://localhost:3100',
+    'content-type': 'application/json',
+    'if-match': current.revision,
+  };
+
+  expect((await request.post(endpoint, { headers: { ...good, origin: 'https://example.test' }, data: current.layout })).status()).toBe(403);
+  expect((await request.post(endpoint, { headers: { ...good, 'content-type': 'text/plain' }, data: current.layout })).status()).toBe(403);
+  expect((await request.post(endpoint, { headers: { origin: good.origin, 'content-type': 'application/json' }, data: current.layout })).status()).toBe(428);
+  expect((await request.post(endpoint, { headers: good, data: 'x'.repeat(140 * 1024) })).status()).toBe(413);
+  expect((await request.post(endpoint, { headers: good, data: { version: 1 } })).status()).toBe(422);
+  expect((await request.post(endpoint, { headers: { ...good, 'if-match': '"stale"' }, data: current.layout })).status()).toBe(409);
+
+  expect(await readFile(layoutFile, 'utf8')).toBe(original);
+});
