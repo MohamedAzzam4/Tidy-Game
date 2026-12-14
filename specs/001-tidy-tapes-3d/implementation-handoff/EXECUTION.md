@@ -658,3 +658,14 @@ Not built yet: the zone choice (table-1, table-2, other tables, then floor zones
   other tables, then floor zones in id order - it needs the layout's zones and support frames, which
   is P03b's work), the "return outstanding tapes" and "check cabinet labels" states, and the
   worldgen extraction.
+
+**Which zone a delivery lands on (P02b item 4, the ordering half) - DONE 2026-12-14.**
+  `orderIntakeZones(zones)` implements the plan's preference exactly: table-1, then table-2, then any
+  other table in ordinal id order, then floor zones in ordinal id order, with a zone the layout does
+  not have skipped rather than treated as an error. Ordinal means the number the id ends in, so
+  `table-10` follows `table-2` instead of preceding it. `pickIntakeZone(zones, format, keys)` hands
+  the batch to the first zone whose `packIntake` takes it whole, and when no zone can, to the most
+  preferred one with the remainder returned as overflow - the shop never drops a tape. Three tests:
+  the full ordering with a missing table-1, a floor-only layout, and a 5,000-tape batch whose
+  placements plus overflow still add up to 5,000. `npm test` → 0, **555 passed / 555** (42 files);
+  build 0; `tsc --noEmit` 0.

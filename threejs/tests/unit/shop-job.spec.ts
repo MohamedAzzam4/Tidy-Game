@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createModel } from '../../src/game/model';
 import { CABINETS, cabinetId } from '../../src/three/cabinets';
-import { DELIVERY_BATCH, cabinetProgress, canBuy, chooseFiveSlot, shopLedger, comboComplete, emptyMilestones, withFiveSlotQueue, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
+import { DELIVERY_BATCH, cabinetProgress, canBuy, chooseFiveSlot, orderIntakeZones, pickIntakeZone, shopLedger, comboComplete, emptyMilestones, withFiveSlotQueue, evaluateMilestones, commitDelivery, createShopJob, currentCabinet, initialDeliveryState, intakeCapacity, intakeCells, jobComplete, jobProgress, nextDelivery, packIntake, planDelivery, remaining, rowComplete } from '../../src/game/shop-job';
 import type { DeliveryState, ShopJob } from '../../src/game/shop-job';
 
 /**
@@ -799,5 +799,57 @@ describe('a row that will not take the wrong format (P02c)', () => {
     expect(model.file(2, 0, 0)).toMatchObject({ ok: true, misfile: true, milestones: [] });
     expect(model.rowState(0)).toMatchObject({ filled: 1, correct: 0, misfiled: 1, complete: false });
     expect(model.progress().correct).toBe(0);
+  });
+});
+
+describe('which zone a delivery lands on (P02b)', () => {
+  const zone = (id: string, kind: 'table' | 'floor', size: readonly [number, number] = [1.6, 0.6]) => ({ id, kind, size });
+
+  it('prefers table-1, then table-2, then other tables, then floors', () => {
+    const zones = [
+      zone('floor-2', 'floor'),
+      zone('table-10', 'table'),
+      zone('table-2', 'table'),
+      zone('floor-1', 'floor'),
+      zone('table-1', 'table'),
+      zone('table-3', 'table'),
+    ];
+    expect(orderIntakeZones(zones).map((entry) => entry.id)).toEqual([
+      'table-1',
+      'table-2',
+      'table-3',
+      'table-10',
+      'floor-1',
+      'floor-2',
+    ]);
+  });
+
+  it('skips a zone the layout does not have', () => {
+    const zones = [zone('table-3', 'table'), zone('floor-1', 'floor')];
+    expect(orderIntakeZones(zones).map((entry) => entry.id)).toEqual(['table-3', 'floor-1']);
+    expect(orderIntakeZones([])).toEqual([]);
+  });
+
+  it('takes the most preferred zone that holds the batch, and spills rather than dropping', () => {
+    const standard = { widthM: 0.138, depthM: 0.09, thicknessM: 0.0236 };
+    const keys = Array.from({ length: 24 }, (_, index) => `c0/0/${index}`);
+    const table = zone('table-1', 'table', [1.6, 0.6]);
+    const floor = zone('floor-1', 'floor', [2.4, 1.2]);
+    const picked = pickIntakeZone([floor, table], standard, keys);
+    expect(picked?.zone.id).toBe('table-1');
+    expect(picked?.overflow).toHaveLength(0);
+    expect(picked?.placements).toHaveLength(24);
+
+    // More tapes than any surface holds: the table is still preferred, and the
+    // remainder comes back as overflow instead of vanishing.
+    const many = Array.from({ length: 5000 }, (_, index) => `c0/0/${index}`);
+    const spilled = pickIntakeZone([floor, table], standard, many);
+    expect(spilled?.zone.id).toBe('table-1');
+    expect(spilled?.overflow.length).toBeGreaterThan(0);
+    expect((spilled?.placements.length ?? 0) + (spilled?.overflow.length ?? 0)).toBe(5000);
+
+    expect(pickIntakeZone([floor], standard, keys)?.zone.id).toBe('floor-1');
+    expect(pickIntakeZone([], standard, keys)).toBeNull();
+    expect(pickIntakeZone([table], standard, [])).toBeNull();
   });
 });

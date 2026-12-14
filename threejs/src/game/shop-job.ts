@@ -682,3 +682,63 @@ export function canBuy(
   if (!Number.isFinite(item.price) || item.price <= 0) return false;
   return item.price <= ledger.available;
 }
+
+// --- Which zone a delivery lands on ----------------------------------------
+//
+// P02b item 4, the ordering half. The plan's preference, exactly: table-1, then
+// table-2, then any other eligible table in ordinal id order, then the floor
+// zones in ordinal id order. A zone the layout does not have is skipped, not an
+// error - a shop with one table still works.
+//
+// "Ordinal" is the number the id ends in, so `table-10` comes after `table-2`
+// rather than before it, which a plain string sort would get wrong.
+
+export interface IntakeZone {
+  id: string;
+  kind: 'table' | 'floor';
+  /** The zone's size in metres: x across, z deep. */
+  size: readonly [number, number];
+}
+
+const ordinalOf = (id: string): number => {
+  const match = /(\d+)$/.exec(id);
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+};
+
+const byOrdinal = (a: IntakeZone, b: IntakeZone): number => {
+  const difference = ordinalOf(a.id) - ordinalOf(b.id);
+  return difference !== 0 ? difference : a.id.localeCompare(b.id);
+};
+
+/** Every eligible zone, most preferred first. */
+export function orderIntakeZones(zones: readonly IntakeZone[]): IntakeZone[] {
+  const tables = zones.filter((zone) => zone.kind === 'table');
+  const floors = zones.filter((zone) => zone.kind === 'floor');
+  const pinned = ['table-1', 'table-2']
+    .map((id) => tables.find((zone) => zone.id === id))
+    .filter((zone): zone is IntakeZone => zone !== undefined);
+  const pinnedIds = new Set(pinned.map((zone) => zone.id));
+  const rest = tables.filter((zone) => !pinnedIds.has(zone.id)).sort(byOrdinal);
+  return [...pinned, ...rest, ...floors.sort(byOrdinal)];
+}
+
+/**
+ * The first zone that will take the whole batch, with the packing it would use.
+ * A batch no zone can hold whole goes to the most preferred zone anyway and its
+ * overflow is returned - the shop does not silently drop tapes.
+ */
+export function pickIntakeZone(
+  zones: readonly IntakeZone[],
+  format: IntakeFormat,
+  keys: readonly string[],
+): { zone: IntakeZone; placements: IntakePlacement[]; overflow: readonly string[] } | null {
+  const ordered = orderIntakeZones(zones);
+  if (ordered.length === 0 || keys.length === 0) return null;
+  let fallback: { zone: IntakeZone; placements: IntakePlacement[]; overflow: readonly string[] } | null = null;
+  for (const zone of ordered) {
+    const packed = packIntake(zone.size, format, keys);
+    if (packed.overflow.length === 0) return { zone, ...packed };
+    if (fallback === null) fallback = { zone, ...packed };
+  }
+  return fallback;
+}
