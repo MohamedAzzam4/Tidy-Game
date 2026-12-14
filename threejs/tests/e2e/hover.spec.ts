@@ -92,10 +92,10 @@ test('hovering nudges the instance by the approved lift and restores it exactly'
   });
   expect(found).not.toBeNull();
   const target = found as { id: number; x: number; y: number };
-  // Which pose the sweep actually found decides which height the nudge should
-  // raise: a seated tape stands 0.092 m tall, a loose one lies 0.01575 m thick.
-  const seated = target.id < 512;
-  const tapeHeight = seated ? 0.092 : 0.01575;
+  // The height the nudge has to raise is the box's own, not a nominal one. The
+  // sweep can find a seated tape (0.092 m tall) or a loose one lying 0.01575 m
+  // thick, and guessing from the id was wrong: it read a 0.046 m tape as seated
+  // and expected a rise 1.15 mm larger than the nudge can produce.
 
   const readBox = (id: number) =>
     page.evaluate((tapeId) => {
@@ -137,6 +137,7 @@ test('hovering nudges the instance by the approved lift and restores it exactly'
   // The top rises by the lift plus half of the 5% scale growth: 0.015 + 0.025 *
   // height. Asserted against the pose the sweep found, not against a seated
   // tape assumed in advance.
+  const tapeHeight = base.max.y - base.min.y;
   const expectedRise = 0.015 + 0.025 * tapeHeight;
   expect(Math.abs(topRise - expectedRise)).toBeLessThan(0.0005);
 

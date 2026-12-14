@@ -1456,3 +1456,14 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   comparison of the box's height before and after with the instance's own scale printed beside it.
 
   `readingsurface.spec` passed, 2/2.
+
+  Hover is GREEN, both projects (4 passed). The cause was the test's own assumption, not the nudge and
+  not the AABB: it decided the tape was seated from `target.id < 512` and then expected a 0.092 m
+  tape's rise, while the tape the sweep actually found is 0.046 m tall. Expected 0.015 + 0.025 x
+  0.046 = 0.01615 m, measured 0.01615 m. The test now takes the height from the box it just read
+  (`base.max.y - base.min.y`), which is the instance's own pose rather than a nominal number.
+
+  Recorded for the other tests that may share the assumption: an axis-aligned box of a rotated
+  instance does grow by less than the scale factor in general, but a rotation about Y leaves a box's
+  height alone, so here the AABB was never the problem. What bit was a nominal height standing in for
+  a measured one, which is the same class of mistake as a caption written from a state log.
