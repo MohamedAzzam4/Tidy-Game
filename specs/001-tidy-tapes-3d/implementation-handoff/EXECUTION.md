@@ -1259,3 +1259,37 @@ tsc --noEmit -> 0; npm run build -> 0; e2e shop-mini 1 passed, 1 skipped.
   Reload parity itself holds throughout: `9/9` and then `10/10` before and after the final reload.
 
 tsc --noEmit -> 0; e2e shop-mini 3/3; unit 612/612.
+
+**The journey, end to end (P03c, twelfth increment) - DONE 2026-12-14.** The unlock was never a
+  route bug: `deliveryDebug()` showed `outstanding: 1`, `rowsMatch: false` and row `standard-2/0` at
+  `filled: 4` of 5, so the model and the seats agreed and the delivery was right to refuse. The fault
+  was in the evidence script: it left a tape in hand (a mend returns the tape to the hand), and every
+  pick after that was refused, so one slot stayed empty. The script now files the mended tape into its
+  own row instead of releasing it, and retries a refused pick after putting the held tape back.
+
+  The journey now completes on the shop-mini fixture at both resolutions, and the step logs are in
+  `/downloads/evidence/P03c/journey-1280x800.json` and `journey-1920x1080.json` with seven shots each:
+
+  - misfile: `{correct:0, filed:1, misfiles:1}` - it files, earns nothing and leaves the row open;
+  - correction: `{correct:1, misfiles:0}`;
+  - bench: `standard-2/0/2`, `not-at-bench` from across the room, `{ok:true}` at the bench, then filed
+    into `standard-2/0/1`;
+  - first unlock: `deliver()` answers 10 arrived, `openCount 2`, `issued [10, 10]`;
+  - reload: `filed 10, rows 2, cabinets 1, openCount 2, ledger {rows:2, available:2}`, pending 10;
+  - completion: `milestones {rows: 4, combos: 2, cabinets: 2, jobComplete: true}`, `correct 20/20`;
+  - final reload: identical - `correct 20, filed 20, rows 4, combos 2, cabinets 2, jobComplete true,
+    ledger {rows:4, ceiling:4, available:4}`, pending 0.
+
+  Input versus framing, per shot: the handle's `pick`/`place`/`repair` are the same functions the real
+  pointer and key events call, and the real-click path itself was proved separately in
+  `shop-play.spec.ts` (a real `pointerdown` picks, a real click files). The framing in these shots is
+  `standAt` and `lookAtPoint` only - the body position and the camera - and nothing in the state comes
+  from them.
+
+  Documented trap, for play as well as evidence: a lifted tape released with no seat of origin lands
+  loose on the floor, which is correct behaviour but means a run that lifts every tape to look at it
+  strands the delivery. `needsRepair(homeKey)` exists so nothing has to.
+
+  Still owed: the earned-balance purchase journey. The mini fixture completes at 4 spools and the
+  cheapest purchase is 6, so that journey belongs on the full 200-row job (six completed rows, then
+  `far-tray` at 6), as the plan says.
