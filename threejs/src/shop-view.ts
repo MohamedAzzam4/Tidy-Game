@@ -108,8 +108,19 @@ export interface ShopHandle {
     settle?(): void;
     /** P03c: the label group a tape belongs to, for an evidence run that files it. */
     groupOf?(homeKey: string): number | null;
+    /** P03c: whether a tape still needs the bench, so a run can find one without lifting every tape. */
+    needsRepair?(homeKey: string): boolean;
     /** P03c: where every tape in the world is, as the record stores it. */
     seats?(): { homeKey: string; destinationKey: string }[];
+    /** P03c: the delivery view's own answers, so a refusal can be read rather than guessed. */
+    deliveryDebug?(): {
+      openCount: number;
+      cabinet: string;
+      outstanding: number;
+      seated: number;
+      rowsMatch: boolean;
+      rows: { rowKey: string; group: number; complete: boolean; filled: number; correct: number; unsound: number }[];
+    };
     /** P03c: the notebook, the ledger and the unlocks, from the same record. */
     notebook?: {
       atNotebook(): boolean;
@@ -1187,9 +1198,42 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       owned: () => [...(record?.lifetime.ownedSkills ?? [])],
     };
     handle.game!.settle = () => settle();
+    handle.game!.needsRepair = (homeKey) => {
+      const id = game.built.idOfKey.get(homeKey);
+      if (id === undefined) return false;
+      const tape = game.model.tape(id);
+      return tape !== null && tape !== undefined && tape.defect !== null && !tape.repaired;
+    };
     handle.game!.groupOf = (homeKey) =>
       options.job!.rows.find((row) => homeKey.startsWith(`${row.rowKey}/`))?.group ?? null;
     handle.game!.seats = () => game.snapshot().seated;
+    handle.game!.deliveryDebug = () => {
+      const groupOfKey = (key: string): number | undefined =>
+        options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+      const state = game.delivery();
+      const index = Math.max(0, state.openCount - 1);
+      const cabinet = options.job!.cabinets[index];
+      const seats = seatsOf(game.inventory, groupOfKey);
+      return {
+        openCount: state.openCount,
+        cabinet: cabinet?.id ?? '',
+        outstanding: cabinet ? outstandingIn(game.inventory, cabinet.id) : 0,
+        seated: cabinet ? seatedIn(game.inventory, cabinet.id) : 0,
+        rowsMatch: cabinet ? cabinet.rows.every((row) => rowComplete(row, seats)) : false,
+        rows: (cabinet?.rows ?? []).map((row) => {
+          const rowIndex = options.job!.rows.findIndex((candidate) => candidate.rowKey === row.rowKey);
+          const view = game.model.rowState(rowIndex);
+          return {
+            rowKey: row.rowKey,
+            group: row.group,
+            complete: rowComplete(row, seats),
+            filled: view.filled,
+            correct: view.correct,
+            unsound: view.unsound,
+          };
+        }),
+      };
+    };
   }
 
   handle.instrument = {

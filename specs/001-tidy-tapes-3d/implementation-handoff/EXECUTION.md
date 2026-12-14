@@ -1238,3 +1238,24 @@ tsc --noEmit -> 0; npm run build -> 0; e2e shop-mini 1 passed, 1 skipped.
   row state and the seats the delivery view reads. Instrumenting `rowsMatch`/`outstanding`/`settled`
   inside the route is the next executable check; until it passes, the unlock, the second cabinet and
   completion are not claimed, and the journey shots for those steps must not be shown.
+
+**Instrumentation and the unlock probe (P03c, eleventh increment) - 2026-12-14.** Three read-only
+  accessors on the play handle, so a refusal can be read instead of guessed: `groupOf(homeKey)`,
+  `needsRepair(homeKey)` and `deliveryDebug()` (open count, current cabinet, `outstanding`, `seated`,
+  `rowsMatch`, and per row its group, complete/filled/correct/unsound). `needsRepair` also removes a
+  trap in the evidence path: a lifted tape released without an origin lands on the floor, so a run
+  that searched for a damaged tape by lifting every tape stranded the delivery. The journey now finds
+  the damaged tape by asking.
+
+  The unlock is proved on a clean fixture (`/tmp/probe-unlock.mjs`): filing cabinet one's ten tapes
+  and calling `deliver()` gives `openCount 2`, `issued [10, 10]`, `milestones {rows: 2, cabinets: 1}`
+  with `progress {correct: 10, filed: 10}`. So the advance predicate is right when the room is clean.
+
+  Still open: the scripted journey does not reach the unlock. After the misfile, correction, bench
+  mend and reload, it ends at `correct: 10` with the model reporting `rows: 1` and `deliver()`
+  answering 0. `deliveryDebug()` is now in place to read that row's own numbers next run, and the
+  suspicion is a row whose seats are correct but whose `filled` disagrees - the same class of
+  disagreement as the earlier cabinet-id prefix, this time between `seatsOf` and `rowState`.
+  Reload parity itself holds throughout: `9/9` and then `10/10` before and after the final reload.
+
+tsc --noEmit -> 0; e2e shop-mini 3/3; unit 612/612.
