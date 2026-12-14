@@ -938,3 +938,18 @@ Not built yet in P03b: the home-key to instance draw mapping (picks and moves), 
 
 Not built yet in P03b: the home-key to instance draw mapping (picks and moves through
   `CassettePools`), and the frame instrumentation.
+
+**Home key to instance, both ways (P03b, seventh increment) - DONE 2026-12-14.** `createTapeIndex(pools)`
+  in `shop-scene.ts` is the one route from a home key to the tape's handle and on to its format's pool
+  instance, with the reverse for picks: `handleOf`, `homeOf`, `instanceOf`, `tapeAt`, `place`,
+  `move`, `hide`, `placed`, `keys`. One map each way, so a move is a single write on both sides and a
+  pick cannot find a tape that has already gone somewhere else; a hidden tape keeps its handle and
+  loses its reverse lookup, which is what "not on the board" means. The game route builds the index
+  while it stocks and exposes it as `__SHOP_PLAY__.tapeIndex`. Four unit tests: place and both
+  directions; a move; the two refusals (one handle in two keys, two tapes in one key); hide and
+  re-place. Browser: 3,240 keys placed, `standard/0/0` -> handle 0 -> instance 0 of the standard
+  pool -> `standard/0/0` again, an unknown key answering null, and the same 269 draw calls and
+  296,652 triangles with zero page errors. `npm test` -> 0, **593 passed / 593** (46 files); build 0;
+  `tsc --noEmit` 0.
+
+Not built yet in P03b: the frame instrumentation.

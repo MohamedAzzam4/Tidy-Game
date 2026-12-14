@@ -20,7 +20,7 @@ import { CassettePools } from './three/cassettes';
 import { formatOf } from './three/formats';
 import { buildAtlas, labelCellOffset, labelMaterial, shellColor } from './three/materials';
 import { SHOP_SPAWN } from './three/shop-room';
-import { createShopScene } from './three/shop-scene';
+import { createShopScene, createTapeIndex } from './three/shop-scene';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
@@ -65,6 +65,13 @@ export const SHOP_CAMERAS: readonly ShopCamera[] = [
 
 export interface ShopHandle {
   ready(): boolean;
+  /** P03b: the home key to instance mapping, in the game only. */
+  tapeIndex?: {
+    placed(): number;
+    instanceOf(homeKey: string): { formatId: string; instance: number } | null;
+    tapeAt(formatId: string, instance: number): string | null;
+    handleOf(homeKey: string): number | null;
+  };
   cameras(): readonly ShopCamera[];
   setCamera(name: string): boolean;
   /** Where the player stands on the first frame, and what they look at. */
@@ -209,6 +216,9 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   });
   scene.add(pools.group);
   const matrix = new THREE.Matrix4();
+  // P03b: in the game every tape is reachable by its home key, both ways, so a
+  // pick or a move never has to search the scene for an instance.
+  const index = options.job ? createTapeIndex(pools) : null;
   let seated = 0;
   const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number }[] = [];
   const transparentPoolIds = plan.slots.filter(slot => slot.format === 'transparent').map(slot => slot.index);
@@ -234,6 +244,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     pools.writeColor(id, shellColor(slot.group));
     pools.writeLabelIndex(id, slot.group);
     if (slot.format === 'transparent') transparentTapes.push({ at, matrix: matrix.clone(), group: slot.group });
+    if (index && slot.homeKey) index.place(slot.homeKey, id);
     seated += 1;
   }
 
@@ -528,6 +539,14 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     room: () => ({ halfX: SHOP_ROOM.halfX, halfZ: SHOP_ROOM.halfZ, height: SHOP_ROOM.height }),
   };
 
+  if (index) {
+    handle.tapeIndex = {
+      placed: () => index.placed(),
+      instanceOf: (homeKey) => index.instanceOf(homeKey),
+      tapeAt: (formatId, instance) => index.tapeAt(formatId, instance),
+      handleOf: (homeKey) => index.handleOf(homeKey),
+    };
+  }
   if (play) {
     if (options.note) {
       const line = document.createElement('div');

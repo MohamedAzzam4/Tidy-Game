@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { InkPass } from './ink';
+import type { CassettePools } from './cassettes';
 import { buildShopScene } from './shop-room';
 import { createShopRig, SHOP_LIGHTING } from './shop-lighting';
 import { PLAYER_FOV } from './layout';
@@ -194,5 +195,103 @@ export function createShopScene(options: ShopSceneOptions): ShopScene {
       lastFrameAt = performance.now();
       requestAnimationFrame(loop);
     },
+  };
+}
+
+// --- Home key to instance -------------------------------------------------
+//
+// P03b item 3: every tape lookup goes home key -> logical handle -> the format's
+// pool instance, with the reverse for picking. `CassettePools` owns the geometry
+// and already answers handle <-> instance inside one format; what the shop adds
+// is the name the save, the job and the player all use.
+//
+// One map each way, so a move is one write on both sides and a pick cannot find
+// a tape that has already gone somewhere else. Hiding is explicit rather than a
+// second instance: a hidden tape keeps its handle and loses its reverse lookup,
+// which is what "not on the board right now" means.
+
+export interface TapeIndex {
+  /** Home key -> the tape's handle (its pool tape id). */
+  handleOf(homeKey: string): number | null;
+  /** The handle's home key, or null when it is not placed. */
+  homeOf(handle: number): string | null;
+  /** Where a home key's tape is drawn: its format's pool and instance. */
+  instanceOf(homeKey: string): { formatId: string; instance: number } | null;
+  /** The reverse: which home key is drawn at this instance of this format. */
+  tapeAt(formatId: string, instance: number): string | null;
+  /** Give a home key its handle. Refuses a handle that is already placed. */
+  place(homeKey: string, handle: number): boolean;
+  /** Move a handle from one home key to another, both directions at once. */
+  move(fromKey: string, toKey: string): boolean;
+  /** The tape leaves the board: its handle stays known, its instance does not. */
+  hide(homeKey: string): boolean;
+  /** How many keys are drawn right now. */
+  placed(): number;
+  /** Every home key with a handle, placed or hidden. */
+  keys(): string[];
+}
+
+export function createTapeIndex(pools: CassettePools): TapeIndex {
+  const byKey = new Map<string, number>();
+  const byHandle = new Map<number, string>();
+  const hidden = new Set<string>();
+  const instanceOf = new Map<number, { formatId: string; instance: number }>();
+
+  const remember = (homeKey: string, handle: number): void => {
+    instanceOf.set(handle, { formatId: pools.formatOfTape(handle).id, instance: pools.instanceOf(handle) });
+    hidden.delete(homeKey);
+  };
+
+  return {
+    handleOf: (homeKey) => byKey.get(homeKey) ?? null,
+    homeOf: (handle) => byHandle.get(handle) ?? null,
+    instanceOf: (homeKey) => {
+      const handle = byKey.get(homeKey);
+      if (handle === undefined || hidden.has(homeKey)) return null;
+      return instanceOf.get(handle) ?? null;
+    },
+    tapeAt: (formatId, instance) => {
+      for (const [handle, where] of instanceOf) {
+        if (where.formatId !== formatId || where.instance !== instance) continue;
+        const homeKey = byHandle.get(handle);
+        if (homeKey === undefined || hidden.has(homeKey)) return null;
+        return homeKey;
+      }
+      return null;
+    },
+    place: (homeKey, handle) => {
+      const taken = byHandle.get(handle);
+      if (taken !== undefined && taken !== homeKey) return false;
+      const existing = byKey.get(homeKey);
+      if (existing !== undefined && existing !== handle) return false;
+      byKey.set(homeKey, handle);
+      byHandle.set(handle, homeKey);
+      remember(homeKey, handle);
+      return true;
+    },
+    move: (fromKey, toKey) => {
+      const handle = byKey.get(fromKey);
+      if (handle === undefined) return false;
+      const occupant = byKey.get(toKey);
+      if (occupant !== undefined && occupant !== handle) return false;
+      byKey.delete(fromKey);
+      byKey.set(toKey, handle);
+      byHandle.set(handle, toKey);
+      remember(toKey, handle);
+      return true;
+    },
+    hide: (homeKey) => {
+      const handle = byKey.get(homeKey);
+      if (handle === undefined) return false;
+      hidden.add(homeKey);
+      instanceOf.delete(handle);
+      return true;
+    },
+    placed: () => {
+      let count = 0;
+      for (const homeKey of byKey.keys()) if (!hidden.has(homeKey)) count += 1;
+      return count;
+    },
+    keys: () => [...byKey.keys()],
   };
 }
