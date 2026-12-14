@@ -878,3 +878,13 @@ which is a naming mismatch between those two slugs and `SHOP_CAMERAS`, not a ren
 spawn frames are the evidence above. Not built yet: stocking from the job rather than the whole
 catalogue, the shop-dimension controller with its furniture and the rotated collider frame, the
 home-key draw mapping, the loose-tape budget and the frame instrumentation.
+
+**Camera names resolve (P03b, third increment) - DONE 2026-12-14.** `findShopCamera(wanted)` matches
+  a full name, the name without its ordinal, or a prefix of either, and both the address
+  (`?camera=`) and `setCamera` go through it. So `?camera=row` now finds `07_row` and `?camera=bench`
+  finds `05_bench`, which is what the two evidence slugs were asking for. Verified in the browser:
+  the row frame reports the eye at (-2.15, 1.72, -3.10), exactly `07_row`'s position, and the bench
+  frame at (1.1, 1.45, -3.6), `05_bench`'s. The row frame is the close view of one cabinet's rows
+  with their tapes and placards, 167 draw calls and 1,030,736 triangles - the close-up count that
+  P00 already recorded as over the 900k cap at `07_row`, which is P03d's problem and not a
+  regression here.

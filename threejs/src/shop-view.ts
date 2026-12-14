@@ -40,6 +40,20 @@ export interface ShopCamera {
  * positions and the framing, and every one stands on the facing side of what it
  * frames.
  */
+/**
+ * P03b: one way to name a camera, so an address, a key and the handle all find
+ * the same frame. The layout names its six `01_entry` .. `06_overview`, and a
+ * person types `?camera=entry`; the capture-only `07_row` is asked for as
+ * `row`. So a match is the full name, the name without its ordinal, or a
+ * prefix of either.
+ */
+export const findShopCamera = (wanted: string): ShopCamera | null => {
+  const bare = (name: string): string => name.replace(/^\d+_/, '');
+  const match = (name: string): boolean =>
+    name === wanted || bare(name) === wanted || name.startsWith(wanted) || bare(name).startsWith(wanted);
+  return SHOP_CAMERAS.find((view) => match(view.name)) ?? null;
+};
+
 export const SHOP_CAMERAS: readonly ShopCamera[] = [
   ...SHOP_LAYOUT.cameras,
   // Capture-only: close enough to read one row of tapes and its placard. The
@@ -351,7 +365,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   }
   const wanted = params?.get('camera');
   if (wanted) {
-    const found = SHOP_CAMERAS.find((view) => view.name === wanted || view.name.startsWith(wanted));
+    const found = findShopCamera(wanted);
     if (found) preset = found;
   }
   const stations = import.meta.env.DEV && !play && params?.has('layoutPreview') ? Object.entries(SHOP_LAYOUT.stations) : [];
@@ -405,7 +419,7 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
     ready: () => ready,
     cameras: () => SHOP_CAMERAS,
     setCamera: (name) => {
-      const found = SHOP_CAMERAS.find((view) => view.name === name);
+      const found = findShopCamera(name);
       if (!found) return false;
       preset = found;
       return true;
