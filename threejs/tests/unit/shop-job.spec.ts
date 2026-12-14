@@ -734,3 +734,70 @@ describe('spools: one per distinct row, spent once (P02c)', () => {
     expect(canBuy(ledger, { id: 'odd', price: 0 }, new Set())).toBe(false);
   });
 });
+
+describe('a row that will not take the wrong format (P02c)', () => {
+  const board = () => {
+    const row = (index: number, group: number, slots: number) => ({
+      index,
+      group,
+      colorId: 0,
+      symbolId: 0,
+      wall: 'right' as const,
+      bayId: `b${index}-l0-w0`,
+      slots: new Array<number | null>(slots).fill(null),
+    });
+    const rows = [row(0, 0, 4), row(1, 1, 4)];
+    const tapes = [
+      { id: 1, group: 0, format: 'standard' },
+      { id: 2, group: 0, format: 'transparent' },
+      { id: 3, group: 0, format: 'transparent' },
+    ].map((entry) => ({
+      ...entry,
+      colorId: 0,
+      symbolId: 0,
+      defect: null,
+      repaired: true,
+      state: 'loose' as const,
+      row: null,
+      slot: null,
+      surfaceId: 'table-1',
+      supportId: null,
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+    }));
+    return { seed: 1, totalTapes: tapes.length, looseCount: tapes.length, defectCount: 0, tapes, rows, stacks: [] };
+  };
+
+  const formats: Record<number, string> = { 0: 'standard', 1: 'transparent' };
+
+  it('refuses a transparent tape in a standard row, and the other way round', () => {
+    const built = board();
+    const model = createModel(built, {
+      capacity: (index) => [4, 4][index],
+      accepts: (rowIndex, tape) => formats[rowIndex] === (tape as unknown as { format: string }).format,
+      jobRows: [0, 1],
+    });
+    const refused = model.file(2, 0, 0);
+    expect(refused).toMatchObject({ ok: false, reason: 'wrong-format', misfile: false, milestones: [] });
+    expect(model.file(1, 1, 0).reason).toBe('wrong-format');
+    expect(model.file(1, 0, 0)).toMatchObject({ ok: true, misfile: false });
+    expect(model.file(3, 0, 1).reason).toBe('wrong-format');
+    expect(model.file(1, 0, 0).reason).toBe('occupied');
+  });
+
+  it('a wrong group still seats, but earns nothing', () => {
+    const built = board();
+    const model = createModel(built, {
+      capacity: (index) => [4, 4][index],
+      accepts: () => true,
+      jobRows: [0, 1],
+    });
+    const other = built.tapes[1];
+    other.group = 7;
+    expect(model.file(2, 0, 0)).toMatchObject({ ok: true, misfile: true, milestones: [] });
+    expect(model.rowState(0)).toMatchObject({ filled: 1, correct: 0, misfiled: 1, complete: false });
+    expect(model.progress().correct).toBe(0);
+  });
+});

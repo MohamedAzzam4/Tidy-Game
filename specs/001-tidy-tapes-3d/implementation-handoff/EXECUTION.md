@@ -611,3 +611,12 @@ Not built yet (the rest of P02c): the remaining achievement adaptations (One Sta
 Not built yet (the rest of P02c): B01's sequence through the real model across two reloads (the
   delivery-rule half is done; the model half needs the inventory state below), and the combo
   counters on the notebook page, which read from the ladder once P03c wires it.
+
+**A row refuses the wrong format (P02c item 2, first half) - DONE 2026-12-14.** `ModelOptions` gains
+  `accepts(rowIndex, tape)`; when it says no, `file` refuses with the new `wrong-format` reason and
+  nothing moves - not a misfile, no milestone, no credit. The room has one format, so the default
+  accepts everything and its group alone decides a misfile, which is why the existing suite did not
+  change. Two tests on a shop-shaped board: a transparent tape refused in a standard row and a
+  standard tape refused in a transparent row, with the right-format filing still seating; and a
+  wrong *group* in the right format still seating as a silent misfile that earns nothing.
+  `npm test` → 0, **545 passed / 545** (40 files); build 0; `tsc --noEmit` 0.

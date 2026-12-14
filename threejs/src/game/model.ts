@@ -150,7 +150,9 @@ export type FileRefusal =
   | 'bad-row'
   | 'bad-slot'
   | 'occupied'
-  | 'not-loose';
+  | 'not-loose'
+  /** The row will not take this tape's format at all (P02c: standard vs transparent). */
+  | 'wrong-format';
 
 export interface FileOutcome {
   ok: boolean;
@@ -250,6 +252,13 @@ export interface ModelOptions {
   jobRows?: readonly number[];
   /** Capacity a progress display counts against. Defaults to `TAPES_TOTAL`. */
   total?: number;
+  /**
+   * Whether this row will take this tape at all. A shop's rows hold one format,
+   * so a transparent tape does not go into a standard row - it is refused, not
+   * misfiled. The room has one format, so the default accepts everything and
+   * only the group decides a misfile.
+   */
+  accepts?: (rowIndex: number, tape: BoardTape) => boolean;
 }
 
 export function createModel(board: Board, options: ModelOptions = {}): Model {
@@ -371,6 +380,9 @@ export function createModel(board: Board, options: ModelOptions = {}): Model {
       return { ok: false, reason: 'bad-slot', misfile: false, milestones: [] };
     }
     if (row.slots[slot] !== null) return { ok: false, reason: 'occupied', misfile: false, milestones: [] };
+    if (options.accepts && !options.accepts(rowIndex, tape)) {
+      return { ok: false, reason: 'wrong-format', misfile: false, milestones: [] };
+    }
     if (tape.state !== 'loose') return { ok: false, reason: 'not-loose', misfile: false, milestones: [] };
     row.slots[slot] = tape.id;
     tape.state = 'shelved';
