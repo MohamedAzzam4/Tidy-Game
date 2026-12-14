@@ -28,6 +28,10 @@ import { beginBenchRepair, crankTurn, fetchAtBench } from './game/bench';
 import { isRepaired } from './game/repair';
 import { commitDelivery, initialDeliveryState, jobProgress, planDelivery, rowComplete, type DeliveryState } from './game/shop-job';
 import { outstandingIn, seatedIn } from './game/shop-inventory';
+import { installNotebook } from './three/notebook-view';
+import { notebookPages, openingPage, type NotebookPage } from './game/notebook';
+import { buySkill, ledgerOf, noteOpenCabinets, payCompletedRows, sessionNotebook, type SessionBoard } from './game/shop-session';
+import type { ShopRecord } from './game/shop-save';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
@@ -100,6 +104,22 @@ export interface ShopHandle {
     repair?(homeKey: string): { ok: boolean; reason?: string };
     /** The tape the pointer is over, for the evidence run. */
     underPointer?(): string | null;
+    /** P03c: pay what is finished and note what is open. Safe to call any time. */
+    settle?(): void;
+    /** P03c: the notebook, the ledger and the unlocks, from the same record. */
+    notebook?: {
+      atNotebook(): boolean;
+      open(): boolean;
+      close(): void;
+      isOpen(): boolean;
+      page(): string | null;
+      pages(): NotebookPage[];
+      buy(id: string): string;
+      ledger(): { rows: number; ceiling: number; spent: number; available: number };
+      openCount(): number;
+      paid(): string[];
+      owned(): string[];
+    };
   };
   /** P03b: the frame instrumentation the evidence run reads. */
   instrument?: {
@@ -231,10 +251,19 @@ export interface BootShopOptions {
   note?: string;
   /** The job the shop is stocking. Absent in the preview, which shows the catalogue. */
   job?: ShopJob;
+  /**
+   * P03c: the live record. Absent in the preview, which has no save; present in
+   * the play route, where the notebook, the unlocks and the purchases all read
+   * and write this one object.
+   */
+  record?: ShopRecord;
+  /** Called when the session changed the record, so the writer can schedule a flush. */
+  onRecordChange?: (record: ShopRecord) => void;
 }
 
 export function bootShop(container: HTMLElement, options: BootShopOptions = {}): ShopHandle {
   const play = options.play === true;
+  const bootedAt = performance.now();
   // Counted so the evidence run can prove a route that is rebuilt ten times does
   // not leave ten sets of listeners behind.
   let listenerCount = 0;
@@ -826,6 +855,8 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       max: [box.max.x, box.max.y, box.max.z] as [number, number, number],
     };
   };
+  /** Assigned by the session below; a placement can settle before it is built. */
+  let settle: () => void = () => {};
   if (game) {
     const groupOf = (key: string): number | undefined =>
       options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
@@ -862,12 +893,14 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
           unseat(game.inventory, homeKey);
           return false;
         }
+        settle();
         return true;
       },
       where: (homeKey) => game.inventory.places.get(homeKey)?.kind ?? null,
       deliver: () => {
         const arrived = game.deliver();
         syncIntake();
+        settle();
         return arrived;
       },
       delivery: () => ({ openCount: game.delivery().openCount, issued: [...game.delivery().issued] }),
@@ -959,6 +992,124 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       if (place.kind === 'carried') takeFromCarry(game.inventory, homeKey);
       return { ok: true };
     };
+
+    // P03c: the session. The record is the save; the board is the job's rows
+    // with the model's own answer about each of them, so the notebook, the
+    // unlocks and the purchases all read the one thing the room is playing.
+    let record: ShopRecord | null = options.record ?? null;
+    const sessionBoard = (): SessionBoard => ({
+      rows: options.job!.rows.map((row, index) => ({
+        rowKey: row.rowKey,
+        cabinetId: row.cabinetId,
+        group: row.group,
+        complete: game.model.rowState(index).complete,
+      })),
+      tapes: options.job!.rows.reduce((total, row) => total + row.slotCount, 0),
+    });
+    const change = (next: ShopRecord): void => {
+      record = next;
+      options.onRecordChange?.(next);
+    };
+    /**
+     * Pay what the room has finished and note what is open. Called after every
+     * transaction rather than on a timer, so the notebook he opens is never a
+     * frame behind the room he is standing in.
+     */
+    settle = (): void => {
+      if (!record) return;
+      let next = record;
+      const paid = payCompletedRows(next, sessionBoard());
+      if (paid.changed) next = paid.record;
+      const opened = noteOpenCabinets(next, game.delivery().openCount);
+      if (opened.changed) next = opened.record;
+      if (next !== record) change(next);
+    };
+    const pagesNow = (): NotebookPage[] => {
+      if (!record) return [];
+      const groupOfKey = (key: string): number | undefined =>
+        options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+      const progress = jobProgress(options.job!, seatsOf(game.inventory, groupOfKey));
+      const rowsWithTab = options.job!.rows.reduce(
+        (total, _row, index) => (game.model.rowState(index).unsound > 0 ? total + 1 : total),
+        0,
+      );
+      const groups = new Set(options.job!.rows.map((row) => row.group));
+      return notebookPages(
+        sessionNotebook(
+          record,
+          sessionBoard(),
+          {
+            filed: progress.filed,
+            correct: progress.correct,
+            rowsWithTab,
+            playSeconds: Math.max(0, Math.round((performance.now() - bootedAt) / 1000)),
+          },
+          { rows: options.job!.rows.length, groups: groups.size, blocks: options.job!.cabinets.length },
+        ),
+      );
+    };
+    const buy = (id: string): string => {
+      if (!record) return 'unknown';
+      const result = buySkill(record, sessionBoard(), id);
+      if (result.changed) {
+        change(result.record);
+        if (notebookView?.isOpen()) notebookView.show(pagesNow());
+      }
+      return result.outcome;
+    };
+    let notebookView: ReturnType<typeof installNotebook> | null = null;
+    const openNotebook = (): boolean => {
+      if (!notebookView || !record) return false;
+      const pages = pagesNow();
+      notebookView.open(pages, openingPage(pages));
+      // The stamp is written after the pages are built, so the marks he is
+      // looking at stay on screen and the next opening has none.
+      change({ ...record, lifetime: { ...record.lifetime, notebookReadAtMs: Date.now() } });
+      return true;
+    };
+    // The notebook has no prop in the layout yet (P03d/P05 own the furniture and
+    // the art is frozen until he rules on the look), so its home is the table's
+    // own surface and the reach is the plan's 1.2 m.
+    const notebookSurface = shop.surfaces.get('table') ?? null;
+    const atNotebook = (): boolean => {
+      if (!notebookSurface) return false;
+      const feet = walker.position();
+      const cx = (notebookSurface.min.x + notebookSurface.max.x) / 2;
+      const cz = (notebookSurface.min.z + notebookSurface.max.z) / 2;
+      return Math.hypot(feet.x - cx, feet.z - cz) <= 1.2;
+    };
+    if (play && record) {
+      notebookView = installNotebook(container, {
+        onBuy: (id) => {
+          buy(id);
+        },
+        onClose: () => {
+          notebookView?.close();
+        },
+      });
+      window.addEventListener('keydown', (event) => {
+        if (event.key !== 'e' && event.key !== 'E') return;
+        if (notebookView?.isOpen()) {
+          notebookView.close();
+          return;
+        }
+        if (atNotebook()) openNotebook();
+      });
+    }
+    handle.game!.notebook = {
+      atNotebook,
+      open: () => openNotebook(),
+      close: () => notebookView?.close(),
+      isOpen: () => notebookView?.isOpen() ?? false,
+      page: () => notebookView?.page() ?? null,
+      pages: () => pagesNow(),
+      buy,
+      ledger: () => (record ? ledgerOf(record, sessionBoard()) : { rows: 0, ceiling: 0, spent: 0, available: 0 }),
+      openCount: () => record?.run.openCount ?? 0,
+      paid: () => [...(record?.lifetime.paidRowKeys ?? [])],
+      owned: () => [...(record?.lifetime.ownedSkills ?? [])],
+    };
+    handle.game!.settle = () => settle();
   }
 
   handle.instrument = {

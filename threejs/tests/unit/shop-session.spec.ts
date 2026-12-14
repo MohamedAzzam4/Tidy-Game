@@ -266,3 +266,26 @@ describe('the notebook the session builds', () => {
     ]);
   });
 });
+
+describe('a new profile', () => {
+  it('writes a record the reader accepts, hashed against its own job and layout', async () => {
+    const { createShopRecord } = await import('../../src/game/shop-save');
+    const { decodeShopRecord } = await import('../../src/game/shop-save');
+    const { encodeShopRecord } = await import('../../src/game/shop-save');
+    const { createShopJob } = await import('../../src/game/shop-job');
+    const { CABINETS } = await import('../../src/three/cabinets');
+    const { SHOP_LAYOUT } = await import('../../src/three/shop-layout');
+    const job = createShopJob(CABINETS, 424242);
+    const layout = { cabinets: SHOP_LAYOUT.cabinets, props: SHOP_LAYOUT.props } as unknown as Parameters<typeof createShopRecord>[0]['layout'];
+    const fresh = createShopRecord({ sizePercent: 150, seed: 424242, job, layout, nowMs: 1 });
+    expect(fresh.run.openCount).toBe(1);
+    expect(fresh.run.cabinetOrder.length).toBe(job.cabinets.length);
+    expect(fresh.lifetime.paidRowKeys).toEqual([]);
+    const encoded = encodeShopRecord(fresh);
+    expect(encoded.kind).toBe('ok');
+    if (encoded.kind !== 'ok') return;
+    const decoded = decodeShopRecord(encoded.text, { job });
+    expect(decoded.kind).toBe('ok');
+    if (decoded.kind === 'ok') expect(decoded.record.run.cabinetOrder).toEqual(fresh.run.cabinetOrder);
+  });
+});

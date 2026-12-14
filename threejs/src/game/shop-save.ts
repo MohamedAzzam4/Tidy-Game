@@ -460,8 +460,12 @@ export function jobHashOf(job: ShopJob): string {
 }
 
 export interface LayoutHashInput {
-  cabinets: readonly { id: string; [key: string]: unknown }[];
-  props: readonly { id: string; [key: string]: unknown }[];
+  // `id` is optional because the layout file's own entries are typed with an
+  // optional id, and a hash that refuses the real layout is a hash nobody can
+  // compute. An entry without one sorts as the empty string rather than
+  // throwing, which is also what the layout's own validator refuses.
+  cabinets: readonly { id?: string; [key: string]: unknown }[];
+  props: readonly { id?: string; [key: string]: unknown }[];
   [key: string]: unknown;
 }
 
@@ -471,7 +475,11 @@ export interface LayoutHashInput {
  * save. A change he *can* see changes the hash, and the reader revalidates.
  */
 export function layoutHashOf(layout: LayoutHashInput): string {
-  const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const byId = (a: { id?: string }, b: { id?: string }) => {
+    const left = a.id ?? '';
+    const right = b.id ?? '';
+    return left < right ? -1 : left > right ? 1 : 0;
+  };
   return hashOfJson({
     cabinets: [...layout.cabinets].sort(byId),
     props: [...layout.props].sort(byId),
@@ -735,3 +743,77 @@ export const recoveryViewFor = (
 });
 
 export const canStartFresh = (view: RecoveryView): boolean => view.exported && view.original !== null;
+
+// --- A new profile -----------------------------------------------------------
+//
+// P03c: a fresh run, built from the same job the room is stocked with, so the
+// record a new profile writes is one the reader accepts. It is deliberately a
+// factory rather than an object literal at the call site: the hashes have to be
+// the job's own, and a literal that recomputed them by hand would be a second
+// answer to a question `jobHashOf` already answers.
+
+export interface NewShopRecordInput {
+  sizePercent: number;
+  seed: number;
+  job: ShopJob;
+  layout: LayoutHashInput;
+  nowMs: number;
+  settings?: ShopSettings;
+}
+
+/** The settings a profile starts with: unchanged inputs, sound on, nothing bought. */
+export const DEFAULT_SHOP_SETTINGS = (): ShopSettings => ({
+  sensitivity: 1,
+  muted: false,
+  channelGains: {},
+  preferences: {},
+});
+
+export function createShopRecord(input: NewShopRecordInput): ShopRecord {
+  return {
+    version: SHOP_SAVE_VERSION,
+    rules: SHOP_RULES_VERSION,
+    revision: 1,
+    savedAtMs: input.nowMs,
+    layoutHash: layoutHashOf(input.layout),
+    jobHash: jobHashOf(input.job),
+    sizePercent: input.sizePercent,
+    seed: input.seed,
+    settings: input.settings ?? DEFAULT_SHOP_SETTINGS(),
+    lifetime: {
+      paidRowKeys: [],
+      ownedSkills: [],
+      flags: {},
+      achievements: [],
+      progress: 0,
+      playSeconds: 0,
+      notebookReadAtMs: 0,
+    },
+    run: {
+      elapsedSeconds: 0,
+      cabinetOrder: input.job.cabinets.map((cabinet) => cabinet.id),
+      openCount: Math.min(1, input.job.cabinets.length),
+      issued: Object.fromEntries(input.job.cabinets.map((cabinet) => [cabinet.id, 0])),
+      repairedKeys: [],
+      carryKeys: [null, null, null, null, null],
+      seated: [],
+      loose: [],
+      stacks: [],
+      camera: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
+      milestones: { rows: [], combos: [], cabinets: [], job: false },
+      pendingDelivery: null,
+      acts: {
+        everMisfiled: false,
+        misfileRecovered: 0,
+        longCarryFiled: 0,
+        handFiledRows: [],
+        batchRows: [],
+        stackRows: [],
+        cabinetExtremes: {},
+        placements: [],
+        priorMistakes: [],
+      },
+      loads: { nextLoadId: 1, activeLoadId: null, loads: [] },
+    },
+  };
+}

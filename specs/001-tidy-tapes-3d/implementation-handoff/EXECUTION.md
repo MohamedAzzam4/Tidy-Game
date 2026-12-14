@@ -1116,3 +1116,34 @@ npm run build -> 0; tsc --noEmit -> 0; e2e `shop-play.spec.ts` 2/2 (1280x800).
   `paidRowKeys` are the next increment, followed by the shop-mini fixture and the journey evidence.
   The notebook has no prop in the layout yet; adding one is a layout change and the art is frozen
   until the owner rules on the look, so the entry point is bound to the `table` surface for now.
+
+**The notebook and the saved state, through the route (P03c, seventh increment) - DONE 2026-12-14.**
+  The play route now plays a record, not just a job. `createShopRecord` writes a fresh profile hashed
+  against its own job and layout (so the writer cannot produce a file the reader refuses), a resume
+  keeps the record it loaded, and `bootShop` takes both plus an `onRecordChange` callback. After every
+  placement and every delivery the session settles: completed rows pay through `payCompletedRows`,
+  and the open-cabinet count is noted through `noteOpenCabinets`. The notebook opens with E within
+  1.2 m of the table's surface (there is no notebook prop in the layout yet; adding one is a layout
+  change and the art is frozen until he rules), and its three pages come from `sessionNotebook`:
+  Unlocks with the shop ledger's own balance, Collected with the catalogue's 11, This run with the
+  job's 200 rows and the room's filed/correct/tabs counts. A purchase goes through `buySkill`, which
+  refuses an unaffordable id rather than charging it.
+
+  The writer: one serialized write, 250 ms after the last change or 1 s from the first, and
+  immediately on `pagehide` or a hidden page. Each write increments `revision` and stamps
+  `savedAtMs`; a refused encode leaves the record untouched so the next flush retries.
+
+  Evidence, `tests/e2e/shop-notebook.spec.ts` (1/1 at 1280x800, zero page errors) on the real route:
+  `atNotebook()` false at the spawn (0.8, 4.3) and true at (1.5, 2.4); `buy('lamp')` answers `short`
+  with 0 earned and nothing owned; the book opens on `unlocks` with "0 spools to spend", 3 skill rows,
+  11 collection rows and a "rows to go" line; ledger `{rows:0, ceiling:200, spent:0, available:0}`;
+  the file lands at revision 2 with `openCount: 1`, and after a reload the same ledger, the same
+  open count and the same three pages come back. Probe `/tmp/probe-notebook.mjs` agrees.
+
+  Not done, and next: a completed row has not yet been driven through the route, so the award path
+  is proved by `tests/unit/shop-session.spec.ts` (19/19) and not yet by the page; the shop-mini
+  fixture, the purchase journey and the 1280x800/1920x1080 journey evidence are the next increments.
+  The pause/`hold` bookkeeping, the carry slots and the acts/achievements facts the notebook's
+  Collected page will fill from are P06's.
+
+tsc --noEmit -> 0; npm run build -> 0; unit 612/612 (47 files); e2e shop-notebook 1/1.

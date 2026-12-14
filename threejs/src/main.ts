@@ -20,7 +20,9 @@ import {
 import { TAPE_SIZE } from './three/layout';
 import { CABINETS } from './three/cabinets';
 import { createShopJob } from './game/shop-job';
-import { SHOP_SAVE_KEY, planShopBoot, type BootPlan } from './game/shop-save';
+import { SHOP_SAVE_KEY, createShopRecord, encodeShopRecord, planShopBoot, type BootPlan, type ShopRecord } from './game/shop-save';
+import { SHOP_LAYOUT } from './three/shop-layout';
+import type { LayoutHashInput } from './game/shop-save';
 
 /**
  * Boot the app: one renderer, one scene, one requestAnimationFrame loop.
@@ -477,7 +479,58 @@ const bootPlayShop = (): void => {
   // on a resume and a fresh one on a new profile.
   const seed = plan.kind === 'resume' ? plan.record.seed : randomSeed();
   const job = createShopJob(CABINETS, seed);
-  bootShop(document.body, { play: true, note, job });
+  const sizePercent = plan.kind === 'resume' ? plan.record.sizePercent : plan.sizePercent;
+  // P03c: the record the room plays. A resume keeps its own; a new profile gets
+  // one hashed against this job and this layout, so the writer below cannot
+  // produce a file the reader would refuse.
+  let record: ShopRecord = plan.kind === 'resume'
+    ? plan.record
+    // The layout's own types are narrower than the hash's input, so the cast is
+    // the one place the two meet; the hash itself reads the file as it is.
+    : createShopRecord({ sizePercent, seed, job, layout: SHOP_LAYOUT as unknown as LayoutHashInput, nowMs: Date.now() });
+
+  // The writer. One serialized write, after the quiet window the plan asks for
+  // (250 ms after the last change, 1 s from the first), and immediately when the
+  // page is hidden or left, so a close is not a lost row.
+  let flushTimer: number | null = null;
+  let firstDirtyAt = 0;
+  let writing = false;
+  const write = (): void => {
+    flushTimer = null;
+    firstDirtyAt = 0;
+    if (writing) return;
+    writing = true;
+    try {
+      const next: ShopRecord = { ...record, revision: record.revision + 1, savedAtMs: Date.now() };
+      const encoded = encodeShopRecord(next);
+      if (encoded.kind === 'ok') {
+        storage.setItem(SHOP_SAVE_KEY, encoded.text);
+        record = next;
+      }
+    } catch {
+      // A refused write leaves the record as it was, so the next flush retries
+      // rather than pretending the bytes landed.
+    } finally {
+      writing = false;
+    }
+  };
+  const schedule = (next: ShopRecord): void => {
+    record = next;
+    const now = Date.now();
+    if (firstDirtyAt === 0) firstDirtyAt = now;
+    if (flushTimer !== null) window.clearTimeout(flushTimer);
+    const quiet = 250;
+    const until = Math.min(now + quiet, firstDirtyAt + 1000) - now;
+    flushTimer = window.setTimeout(write, Math.max(0, until));
+  };
+  window.addEventListener('pagehide', () => {
+    if (flushTimer !== null) write();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && flushTimer !== null) write();
+  });
+
+  bootShop(document.body, { play: true, note, job, record, onRecordChange: schedule });
 };
 
 const roomUrl = (): string => {
