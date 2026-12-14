@@ -1091,3 +1091,28 @@ npm run build -> 0; tsc --noEmit -> 0; the delivery probe still passes (0/3240 -
   with a damaged tape in it and reads not tidy until the bench.
 
 npm run build -> 0; tsc --noEmit -> 0; e2e `shop-play.spec.ts` 2/2 (1280x800).
+
+**The session, as rules (P03c, sixth increment) - DONE 2026-12-14.** `src/game/shop-session.ts` is the
+  live run reduced to pure rules over the v3 record, so the notebook, the unlocks, the purchases and
+  the saved state all read one thing. Four rules, each with a test:
+
+  - a row pays once, ever, by distinct completed row *key* in `lifetime.paidRowKeys`, so every
+    placement can pay and none can pay twice and a reload cannot re-pay (`payCompletedRows`);
+  - a misfiled row is not complete, so it pays nothing, and it pays when it is corrected, not before;
+  - spent is derived from the owned prices, never subtracted, so a re-price cannot leave a balance
+    that disagrees with the flags (D8);
+  - an unlock never closes and never exceeds the job (`noteOpenCabinets`).
+
+  The ledger is `shopLedger` from `shop-job.ts` (distinct keys against owned prices), and the notebook
+  now takes that ledger through `NotebookInput.ledger` instead of a fixed 64-row index, so the page
+  that says "6 spools to spend" and the purchase that spends them are the same arithmetic. Milestones
+  are stored as ids, not counts, and the combos rule keeps its plan meaning: a group finishes only
+  when every row of it in the job has paid, including rows behind blinds.
+
+  `tests/unit/shop-session.spec.ts` 18/18; unit suite 611/611 (47 files); `tsc --noEmit` 0; build 0.
+
+  Not done, and next: none of this is wired into the play route yet. The notebook overlay, the E
+  entry at the table, the purchase buttons and the writer that persists `openCount` and
+  `paidRowKeys` are the next increment, followed by the shop-mini fixture and the journey evidence.
+  The notebook has no prop in the layout yet; adding one is a layout change and the art is frozen
+  until the owner rules on the look, so the entry point is bound to the `table` surface for now.

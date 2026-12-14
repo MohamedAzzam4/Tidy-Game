@@ -57,6 +57,13 @@ export interface NotebookInput {
     notebook: { lastOpenedAt: number };
   };
   run: RunSummary;
+  /**
+   * The spool ledger, when the caller has its own. The shop counts distinct
+   * completed row *keys*, which a fixed-size row index cannot express, so the
+   * shop supplies the numbers its own calculator (`shopLedger`) produced and the
+   * page prints those rather than a second, weaker count.
+   */
+  ledger?: { earned: number; spent: number; available: number };
   /** The board's size, so a page can say "of what". */
   totals: { tapes: number; rows: number; groups: number; blocks: number };
 }
@@ -99,12 +106,12 @@ export const playTimeLabel = (seconds: number): string => {
 };
 
 const unlocksPage = (input: NotebookInput): NotebookPage => {
-  const balance = spoolsBalance(input.record);
+  const balance = input.ledger?.available ?? spoolsBalance(input.record);
   const states = skillStates(input.record);
   return {
     id: 'unlocks',
     title: 'Unlocks',
-    note: `${balance} spool${balance === 1 ? '' : 's'} to spend, ${spoolsEarned(input.record)} earned, ${spoolsCharged(input.record)} spent`,
+    note: `${balance} spool${balance === 1 ? '' : 's'} to spend, ${input.ledger?.earned ?? spoolsEarned(input.record)} earned, ${input.ledger?.spent ?? spoolsCharged(input.record)} spent`,
     rows: states.map((state) => ({
       id: state.entry.id,
       name: state.entry.name,
