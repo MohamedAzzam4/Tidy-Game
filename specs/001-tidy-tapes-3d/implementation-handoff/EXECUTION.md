@@ -970,3 +970,37 @@ Not built yet in P03b: the frame instrumentation.
   the mapping and the instrumentation are all in and tested. `npm test` -> 0, **593 passed / 593**
   (46 files); build 0; `tsc --noEmit` 0. Art is untouched: nothing in P03b changed a material, a
   light, a colour or the layout.
+
+---
+
+## P03c • Play, repair and progression
+
+```text
+Entry ID / date / role / phase: P03c-1 / 2026-12-14 / orchestrator / P03
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, cb88efc
+Plan revision and sections reread: edition 1.1 P03c items 1-4 and the small browser fixture
+Observed behavior and exact code anchors:
+  - The play route drew a stocked room and had no model behind it: a tape existed as an instance and
+    nowhere else, so nothing could be counted, taken or filed.
+Applicable decisions and tests: D05-D08, the P02 model and its rules, P03a's record, P03b's index
+Path allowlist, actual changed paths and user changes preserved: ~src/shop-view.ts only. No existing
+  behaviour changed; the preview path is untouched and the room route is not touched.
+Command, working directory, exit status (all in threejs/):
+  - `npm run build` -> 0
+  - `npx tsc --noEmit` -> 0
+Browser probe on the real route (480x270, capture mode), zero page errors:
+  - start 3240/3240, pick('standard/0/0') -> 3239/3240 and the tape reads held, place back ->
+    3240/3240. A placement into an occupied slot was refused and left the tape in hand. milestones
+    reports 0/0/0/false because the board starts already stocked - milestones fire on filing, and the
+    delivery flow that starts the board empty is the next increment.
+What is built: the play route builds the shop's Board from the job, creates the model with the job's
+  shape (shopModelOptions), seeds the inventory seated from the same keys the render uses, and
+  exposes __SHOP_PLAY__.game with progress, milestones, pick, place and where. A pick unshelves in
+  the inventory and the model; a place seats in both and rolls the inventory back if the model
+  refuses - so the two cannot drift apart by construction rather than by discipline.
+Not built yet: the delivery flow (an empty board, batches arriving, the advance predicate driving the
+  next cabinet), real input (raycast pick, B to file, carry slots, Q throw), the repair loop, the
+  notebook and unlocks, the shop-mini fixture, and the journey evidence the plan asks for.
+Last good checkpoint, rollback and next executable check: commit for P03c-1 on cb88efc; rollback =
+  revert src/shop-view.ts to the P03b state (the game handle is additive); next check = the delivery
+  flow, so a fresh profile starts with its first batch rather than a full room

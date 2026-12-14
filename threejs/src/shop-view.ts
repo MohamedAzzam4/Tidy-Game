@@ -21,6 +21,10 @@ import { formatOf } from './three/formats';
 import { buildAtlas, labelCellOffset, labelMaterial, shellColor } from './three/materials';
 import { SHOP_SPAWN } from './three/shop-room';
 import { createShopScene, createTapeIndex } from './three/shop-scene';
+import { createModel } from './game/model';
+import { shopBoard, shopModelOptions } from './game/shop-worldgen';
+import { arrive, emptyInventory, pickUp, seat as seatTape, seatsOf, unseat } from './game/shop-inventory';
+import { jobProgress } from './game/shop-job';
 import { createWalker } from './three/player';
 import { makeShopProxy, partitionShopLod, SHOP_LOD_INTERVAL_MS } from './three/shop-lod';
 import { PLAYER_FOV } from './three/layout';
@@ -65,6 +69,17 @@ export const SHOP_CAMERAS: readonly ShopCamera[] = [
 
 export interface ShopHandle {
   ready(): boolean;
+  /** P03c: the game's own state, in the play route only. */
+  game?: {
+    progress(): { correct: number; total: number; misfiles: number; filed: number };
+    milestones(): { rows: number; combos: number; cabinets: number; jobComplete: boolean };
+    /** Lift a seated tape into the hand. */
+    pick(homeKey: string): boolean;
+    /** File the held tape into a slot. */
+    place(homeKey: string, destinationKey: string): boolean;
+    /** Where a tape is: seated, held, or absent. */
+    where(homeKey: string): string | null;
+  };
   /** P03b: the frame instrumentation the evidence run reads. */
   instrument?: {
     /** Move a tape to a world point and answer the matrix the pool now holds. */
@@ -233,6 +248,33 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
   // P03b: in the game every tape is reachable by its home key, both ways, so a
   // pick or a move never has to search the scene for an instance.
   const index = options.job ? createTapeIndex(pools) : null;
+
+  // P03c: the game's own state. The board, the model and the inventory come from
+  // the job, so a pick and a placement are counted by the same rules the tests
+  // have held since P02 - the render follows the model rather than being a
+  // picture of it.
+  const game = (() => {
+    if (!options.job) return null;
+    const built = shopBoard(options.job);
+    const model = createModel(built.board, shopModelOptions(options.job));
+    const inventory = emptyInventory();
+    // Every tape starts in its slot: this is the stocked room P03b proved, with
+    // the delivery flow arriving in the next increment.
+    const cells = new Map<string, number>();
+    let cell = 0;
+    for (const key of options.job.homeKeys) {
+      cells.set(key, cell);
+      cell += 1;
+    }
+    arrive(inventory, cells);
+    for (const row of options.job.rows) {
+      for (const key of row.homeKeys) {
+        pickUp(inventory, key);
+        seatTape(inventory, key, key);
+      }
+    }
+    return { built, model, inventory };
+  })();
   let seated = 0;
   const transparentTapes: { at: THREE.Vector3; matrix: THREE.Matrix4; group: number }[] = [];
   const transparentPoolIds = plan.slots.filter(slot => slot.format === 'transparent').map(slot => slot.index);
@@ -578,6 +620,42 @@ export function bootShop(container: HTMLElement, options: BootShopOptions = {}):
       max: [box.max.x, box.max.y, box.max.z] as [number, number, number],
     };
   };
+  if (game) {
+    const groupOf = (key: string): number | undefined =>
+      options.job!.rows.find((row) => key.startsWith(`${row.rowKey}/`))?.group;
+    handle.game = {
+      progress: () => {
+        const p = jobProgress(options.job!, seatsOf(game.inventory, groupOf));
+        return { correct: p.correct, total: p.total, misfiles: p.misfiles, filed: p.filed };
+      },
+      milestones: () => game.model.milestones(),
+      pick: (homeKey) => {
+        const before = game.inventory.places.get(homeKey);
+        if (!before || before.kind !== 'seated') return false;
+        if (!unseat(game.inventory, homeKey)) return false;
+        const id = game.built.idOfKey.get(homeKey);
+        if (id !== undefined) game.model.unfile(id);
+        return true;
+      },
+      place: (homeKey, destinationKey) => {
+        const place = game.inventory.places.get(homeKey);
+        if (!place || place.kind !== 'held') return false;
+        if (!seatTape(game.inventory, homeKey, destinationKey)) return false;
+        const id = game.built.idOfKey.get(homeKey);
+        if (id === undefined) return false;
+        const rowIndex = options.job!.rows.findIndex((row) => destinationKey.startsWith(`${row.rowKey}/`));
+        const slot = Number(destinationKey.split('/').pop());
+        const result = game.model.file(id, rowIndex, slot);
+        if (!result.ok) {
+          unseat(game.inventory, homeKey);
+          return false;
+        }
+        return true;
+      },
+      where: (homeKey) => game.inventory.places.get(homeKey)?.kind ?? null,
+    };
+  }
+
   handle.instrument = {
     move: (homeKey, x, y, z) => {
       if (!index) return false;
