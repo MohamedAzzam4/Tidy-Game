@@ -134,7 +134,10 @@ test('default player camera picks up and drops a tape on separate clicks', async
     const view = game.player();
     const nextFrame = () => new Promise(requestAnimationFrame);
     for (const tape of game.model.board().tapes) {
-      if (tape.state !== 'shelved') continue;
+      // A tape he can pick up: on a shelf, or lying on the floor. The walkable
+      // route starts with every tape on the floor (startOnFloor), so requiring
+      // a shelved one asked for a board this route does not have.
+      if (tape.state !== 'shelved' && tape.state !== 'loose') continue;
       const point = game.tapeWorld(tape.id);
       if (!point) continue;
       const dx = point[0] - view.x;

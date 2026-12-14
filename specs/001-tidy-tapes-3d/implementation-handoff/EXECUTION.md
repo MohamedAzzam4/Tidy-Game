@@ -1538,3 +1538,24 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   What remains a genuine design question, and not mine to settle: the plan's §1 asks for "an open
   sorting surface, a few short stacks, one available cabinet", which is neither 512 loose nor 369
   shelved. That belongs with the look and the room's opening, i.e. P05/P07 and the owner.
+
+  The sweeps, moved onto what the route actually has (2026-12-14). `drag.spec` is now GREEN 3/3: both
+  failing tests searched for a tape with `id >= 524`, "a standing tape on the desk (ids past the 512
+  seated ones)", which is an id ordering that only exists on a stocked board. The pile camera looks at
+  loose tapes, so they now take whatever the ray finds there - the camera is the filter, not an id
+  range. `walk.spec`'s pick-up test now accepts a loose tape as well as a shelved one, but it is still
+  red and for a different reason, recorded below.
+
+  `walk`'s pick-up test, the conflict in it: the room has 512 tapes all loose, 512 with world points,
+  and 138 of them more than 2.5 m from the player, so the sweep has candidates - but `hoverAt(0, 0)`
+  returns null after aiming at a loose tape, so a floor tape is not hoverable from the player camera.
+  The test's intent is the *default player camera*, and the route it needs (player camera, stocked
+  board) is not the route that boots: `startOnFloor` is true exactly when the player camera is on. So
+  this one is not a test tweak - it needs either a save that carries `startOnFloor: false` with the
+  player camera, or a decision that loose tapes are hoverable in walk mode. Recorded rather than
+  guessed.
+
+  Open question for him, not settled here: the plan's §1 wants the room to open with "an open sorting
+  surface, a few short stacks, one available cabinet". The code offers two arrangements - 512 loose
+  (player route) and 369 shelved with 143 loose (preset route) - and neither is that. It belongs with
+  the room's opening and the look, so P05/P07.

@@ -68,11 +68,14 @@ test('T-DRAG: the grabbed point stays under the cursor, and a click on nothing k
     const probe = (window as unknown as { __probe: Probe }).__probe;
     probe.setCamera('02_pile');
     let pick: { id: number; x: number; y: number } | null = null;
-    // A standing tape on the desk (ids past the 512 seated ones).
+    // Whatever the pile camera is looking at is a loose tape: the id range this
+    // used to test for ("past the 512 seated ones") belongs to a board that
+    // starts stocked, and the walkable route starts with every tape on the floor,
+    // so the ids are not in that order any more.
     for (let x = -0.95; x <= 0.95 && pick === null; x += 0.005) {
       for (let y = -0.95; y <= 0.95 && pick === null; y += 0.005) {
         const id = probe.hoverAt(x, y);
-        if (id !== null && id >= 524) pick = { id, x, y };
+        if (id !== null) pick = { id, x, y };
       }
     }
     if (pick === null) return null;
@@ -282,7 +285,7 @@ test('T-DRAG: a resize mid-drag keeps the drag accurate', async ({ page }) => {
     for (let x = -0.95; x <= 0.95 && pick === null; x += 0.005) {
       for (let y = -0.95; y <= 0.95 && pick === null; y += 0.005) {
         const id = probe.hoverAt(x, y);
-        if (id !== null && id >= 524) pick = { id, x, y };
+        if (id !== null) pick = { id, x, y };
       }
     }
     if (pick === null) return null;
