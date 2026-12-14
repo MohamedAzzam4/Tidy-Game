@@ -620,3 +620,20 @@ Not built yet (the rest of P02c): B01's sequence through the real model across t
   standard tape refused in a transparent row, with the right-format filing still seating; and a
   wrong *group* in the right format still seating as a silent misfile that earns nothing.
   `npm test` → 0, **545 passed / 545** (40 files); build 0; `tsc --noEmit` 0.
+
+**The model-side inventory, one durable place per tape (P02b, the model half) - DONE 2026-12-14.**
+  `src/game/shop-inventory.ts`: a tape is in exactly one of pending (an intake cell), loose (a
+  surface), seated (a home key), held, carried (one of the five slots) or bench, and the map is the
+  only thing that says where. Every transition refuses rather than overwrites: a second tape in one
+  intake cell, a second tape in the hand, a sixth carried tape, a slot number outside the five, a
+  second tape in one home key, and a pending tape jumping straight into a row all change nothing and
+  return false. `seatsOf(inventory, groupOf)` is the `JobSeats` the P02c rules read, so the model's
+  counters come from this map rather than a parallel count, and `outstandingIn` / `seatedIn` /
+  `knownIn` are what the delivery predicate asks. Six tests, one per refusal plus the bench round
+  trip. `npm test` → 0, **551 passed / 551** (41 files); build 0; `tsc --noEmit` 0.
+
+Not built yet: the zone choice (table-1, table-2, other tables, then floor zones in id order - needs
+  the layout's zones and the support frames, P03b), the "return outstanding tapes" and "check
+  cabinet labels" states, the worldgen extraction, and B01's sequence through the real model across
+  two reloads (the inventory and the rules it needs are now both in place, so that test is the next
+  executable step).
