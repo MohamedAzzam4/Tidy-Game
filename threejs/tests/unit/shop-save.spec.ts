@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { CABINETS } from '../../src/three/cabinets';
+import { createShopJob } from '../../src/game/shop-job';
+import {
+  CARRY_SLOT_COUNT,
+  SHOP_SAVE_KEY,
+  decodeShopRecord,
+  encodeShopRecord,
+  jobHashOf,
+  layoutHashOf,
+  type ShopRecord,
+} from '../../src/game/shop-save';
+
+/**
+ * P03a — the v3 record's boundary.
+ *
+ * Every case is a way a file can arrive that the shop must not play: too big,
+ * cut off, the wrong version, a number that is not a number, a quaternion that
+ * is not a rotation, one tape in two places, a key the job does not have, a
+ * cabinet issued more than it holds, or a job that is not the job the record was
+ * written against. Each one comes back as a named recovery reason, never as a
+ * half-restored run.
+ */
+const job = () => createShopJob(CABINETS, 90210);
+
+const recordFor = (built = job()): ShopRecord => {
+  const cabinet = built.cabinets[0];
+  const keys = [...cabinet.homeKeys];
+  return {
+    version: 3,
+    rules: 1,
+    revision: 1,
+    savedAtMs: 1_760_000_000_000,
+    layoutHash: 'a'.repeat(64),
+    jobHash: jobHashOf(built),
+    sizePercent: 100,
+    seed: built.seed,
+    settings: { sensitivity: 1, muted: false, channelGains: { master: 1 }, preferences: { reduceMotion: false } },
+    lifetime: {
+      paidRowKeys: [],
+      ownedSkills: [],
+      flags: {},
+      achievements: [],
+      progress: 0,
+      playSeconds: 0,
+      notebookReadAtMs: 0,
+    },
+    run: {
+      elapsedSeconds: 12.5,
+      cabinetOrder: built.cabinets.map((entry) => entry.id),
+      openCount: 1,
+      issued: { [cabinet.id]: 2 },
+      repairedKeys: [],
+      carryKeys: new Array(CARRY_SLOT_COUNT).fill(null),
+      seated: [
+        { homeKey: keys[0], destinationKey: keys[0] },
+        { homeKey: keys[1], destinationKey: keys[1] },
+      ],
+      loose: [],
+      stacks: [],
+      camera: { x: 0, y: 1.6, z: 2, yaw: 0, pitch: 0 },
+      milestones: { rows: [], combos: [], cabinets: [], job: false },
+      pendingDelivery: null,
+    },
+  };
+};
+
+const roundTrip = (record: ShopRecord) => {
+  const encoded = encodeShopRecord(record);
+  expect(encoded.kind).toBe('ok');
+  if (encoded.kind !== 'ok') throw new Error('unreachable');
+  return encoded;
+};
+
+describe('the v3 record (P03a)', () => {
+  it('lives under its own key and round-trips unchanged', () => {
+    expect(SHOP_SAVE_KEY).toBe('tidy-tapes-3d-shop-v3');
+    const built = job();
+    const record = recordFor(built);
+    const encoded = roundTrip(record);
+    const decoded = decodeShopRecord(encoded.text, { job: built });
+    expect(decoded.kind).toBe('ok');
+    if (decoded.kind !== 'ok') return;
+    expect(decoded.record.revision).toBe(1);
+    expect(decoded.record.run.seated).toHaveLength(2);
+    expect(decoded.record.jobHash).toBe(record.jobHash);
+  });
+
+  it('refuses an oversized record before anything else', () => {
+    const encoded = encodeShopRecord(recordFor(), 100);
+    expect(encoded).toMatchObject({ kind: 'recovery', reason: 'oversized' });
+    const decoded = decodeShopRecord('{"version":3}', { limit: 4 });
+    expect(decoded).toMatchObject({ kind: 'recovery', reason: 'oversized' });
+  });
+
+  it('refuses a cut-off file, a wrong version and a wrong rules version', () => {
+    const text = roundTrip(recordFor()).text;
+    expect(decodeShopRecord(text.slice(0, text.length - 20))).toMatchObject({ kind: 'recovery', reason: 'truncated' });
+    expect(decodeShopRecord(JSON.stringify({ ...JSON.parse(text), version: 2 }))).toMatchObject({
+      kind: 'recovery',
+      reason: 'unknown-version',
+    });
+    expect(decodeShopRecord(JSON.stringify({ ...JSON.parse(text), rules: 9 }))).toMatchObject({
+      kind: 'recovery',
+      reason: 'unknown-rules',
+    });
+    expect(decodeShopRecord(JSON.stringify({ ...JSON.parse(text), revision: 0 }))).toMatchObject({
+      kind: 'recovery',
+      reason: 'bad-revision',
+    });
+  });
+
+  it('refuses a quaternion that is not a rotation', () => {
+    const record = recordFor();
+    record.run.loose.push({ key: record.run.seated[0].homeKey, surface: 'table-1', parentKey: null, x: 0, y: 0, z: 0, qx: 1, qy: 1, qz: 0, qw: 0 });
+    const text = roundTrip(record).text;
+    expect(decodeShopRecord(text)).toMatchObject({ kind: 'recovery', reason: 'bad-quaternion' });
+  });
+
+  it('refuses one tape in two places', () => {
+    const record = recordFor();
+    record.run.carryKeys[0] = record.run.seated[0].homeKey;
+    const decoded = decodeShopRecord(roundTrip(record).text, { job: job() });
+    expect(decoded.kind).toBe('recovery');
+    if (decoded.kind === 'recovery') expect(['duplicate-key']).toContain(decoded.reason);
+  });
+
+  it('refuses a key the job does not have, and a cabinet issued more than it holds', () => {
+    const built = job();
+    const record = recordFor(built);
+    record.run.seated[0].destinationKey = 'no-such/0/0';
+    const decoded = decodeShopRecord(roundTrip(record).text, { job: built });
+    expect(decoded).toMatchObject({ kind: 'recovery', reason: 'unknown-key' });
+
+    const overfull = recordFor(built);
+    overfull.run.seated = [];
+    overfull.run.issued = { [built.cabinets[0].id]: built.cabinets[0].homeKeys.length + 1 };
+    expect(decodeShopRecord(roundTrip(overfull).text, { job: built })).toMatchObject({
+      kind: 'recovery',
+      reason: 'over-capacity',
+    });
+  });
+
+  it('refuses a record written against another job', () => {
+    const record = recordFor();
+    record.jobHash = 'b'.repeat(64);
+    expect(decodeShopRecord(roundTrip(record).text, { job: job() })).toMatchObject({
+      kind: 'recovery',
+      reason: 'job-mismatch',
+    });
+  });
+
+  it('a job hash is stable for a seed and moves when the job does', () => {
+    expect(jobHashOf(job())).toBe(jobHashOf(job()));
+    expect(jobHashOf(job())).not.toBe(jobHashOf(createShopJob(CABINETS, 90211)));
+  });
+
+  it('a layout hash ignores file order and notices a real change', () => {
+    const one = layoutHashOf({ cabinets: [{ id: 'c1', x: 1 }, { id: 'c0', x: 2 }], props: [{ id: 'p0', y: 1 }] });
+    const two = layoutHashOf({ cabinets: [{ id: 'c0', x: 2 }, { id: 'c1', x: 1 }], props: [{ id: 'p0', y: 1 }] });
+    const moved = layoutHashOf({ cabinets: [{ id: 'c1', x: 1 }, { id: 'c0', x: 3 }], props: [{ id: 'p0', y: 1 }] });
+    expect(one).toBe(two);
+    expect(one).not.toBe(moved);
+  });
+});

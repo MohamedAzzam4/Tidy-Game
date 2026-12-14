@@ -33,7 +33,7 @@ base commit `5da1257856966f33c6311016ebb00e2d1d464f33` plus the 14 manifest file
 | P02a | Catalogue and stable identity | PASS | unit 494/494, build 0, editor 3/3, counters unchanged from P00 — see the P02a checklist |
 | P02b | Deliveries and deterministic restarts | ACTIVE | job data, issue cursor, intake packing, the advance predicate, the inventory, the zone order and both prompts are in and tested (33 tests across `shop-job.spec.ts` and `shop-inventory.spec.ts`); the worldgen extraction into the shop board is not |
 | P02c | All rewards and counts | ACTIVE | the rules over what is seated, the milestone ladder, One Trip's reservation and a job-shaped `createModel` are in and tested (20 tests); achievements, combo streak, paid-key totals and B01 through the real model are not |
-| P03a | Save schema and conflict protection | TODO | — |
+| P03a | Save schema and conflict protection | ACTIVE | v3 record, canonical SHA-256, the reader's refusals and both hashes are in and tested (12 tests in `shop-save.spec.ts` and `sha256.spec.ts`); the acts and placement facts, the pending-delivery recheck, the writer's generation discipline and the route wiring are not |
 | P03b | Real scene, controls, collisions and draw mapping | TODO | — |
 | P03c | Playable shop, purchases and repair | TODO | — |
 | P03d | Level of detail, measured budget | TODO | — |
@@ -698,3 +698,56 @@ What is left in P02: the worldgen extraction proper - building the shop's `Board
   needed: a whole cabinet of the real 424242 job is arrived, picked up, seated and filed through
   `shopBoard` + `createModel` + the inventory, every row of it completes, the Cabinet milestone fires
   once, the job does not, and there are no misfiles. `npm test` → 0, **561 passed / 561** (43 files).
+
+---
+
+## P03a • Storage and migration boundary
+
+```text
+Entry ID / date / role / phase: P03a-1 / 2026-12-14 / orchestrator / P03
+Source root / branch / HEAD / starting status and digest: /downloads/tidy, threejs-experiment, cdf7af9
+Plan revision and sections reread: edition 1.1 P03a (storage, boot order, the record's fields, the
+  durable run evidence), plus its own file allowlist
+Observed behavior and exact code anchors:
+  - There was no shop record at all. `save.ts` is the v1 room key, `save-v2.ts` a format-shaped
+    experiment, and neither has a shop's rows, keys, carry slots or delivery state.
+Applicable decisions and tests: D09/D10 (profiles and the route), the plan's record and validation
+  lists, P01a's resume-at-saved-size rule
+Path allowlist, actual changed paths and user changes preserved: +src/game/sha256.ts,
+  +src/game/shop-save.ts, +tests/unit/sha256.spec.ts, +tests/unit/shop-save.spec.ts. No existing file
+  changed; `src/main.ts` is deliberately untouched, because the plan says to develop the reader and
+  writer independently before enabling the route.
+Command, working directory, exit status (all in threejs/):
+  - `npm run build` → 0
+  - `npm test` → 0, **573 passed / 573** (45 files; 12 new)
+  - `npx tsc --noEmit` → 0
+Evidence paths: /tmp/p03a-build.log
+What is built:
+  - **SHA-256 in the repository** (`sha256.ts`), synchronous, with `canonicalJson` (recursively
+    sorted keys, undefined dropped) and `hashOfJson`. Verified against FIPS 180-4's own vectors for
+    the empty string, "abc" and the two-block message.
+  - **The v3 record** (`shop-save.ts`): key `tidy-tapes-3d-shop-v3`, version 3, rules 1, revision,
+    savedAtMs, layoutHash, jobHash, sizePercent, seed, settings, lifetime, run. `run` carries the
+    elapsed seconds, cabinet order and open prefix, issued counts, repaired keys, five ordered carry
+    slots, seated pairs, loose poses with unit quaternions, stack membership, camera, per-run
+    milestone sets and the pending delivery token. `lifetime` carries paid row keys, owned skills,
+    flags, achievements with timestamps, progress and play seconds.
+  - **The boundary**: `encodeShopRecord` measures UTF-8 bytes and refuses over 4 MiB *before* any
+    write; `decodeShopRecord` refuses in cost order - oversize, truncated JSON, version, rules,
+    revision, shape, then (when the caller has the job) every reference: unknown keys, one tape in
+    two places, a cabinet issued more than it holds, and a `jobHash` that does not match. Each comes
+    back as a named `RecoveryReason`, never a partial run.
+  - **Both hashes**: `jobHashOf` over rules and generator version, seed, cabinets in order with
+    formats and rows, and every row's key, group and capacity; `layoutHashOf` normalises cabinet and
+    prop order by id, so file order alone cannot invalidate a save.
+What the tests pin: a round trip; oversize refused at encode and at decode; truncated, wrong
+  version, wrong rules, bad revision; a non-unit quaternion; one tape in two places; an unknown key;
+  an over-issued cabinet; a foreign `jobHash`; the job hash stable per seed and moving with the seed;
+  the layout hash ignoring order and noticing a change.
+Not built yet: the `acts` and per-placement facts the badges read (path enum, carry-load ids,
+  distance, prior mistakes), the original-stack membership and load ids, the `pendingDelivery`
+  recheck on restore, the writer's generation and dirty-flush discipline, the recovery view, and the
+  route wiring with its size preflight.
+Last good checkpoint, rollback and next executable check: commit for P03a-1 on cdf7af9; rollback =
+  delete the two new source files and the two specs (nothing imports them); next check = the acts
+  and placement facts, then the pending-delivery recheck
