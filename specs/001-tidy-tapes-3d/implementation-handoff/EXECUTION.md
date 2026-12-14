@@ -1361,3 +1361,35 @@ tsc --noEmit -> 0; build 0; unit 612/612.
 
   Evidence: `1280x800-03-bench.png` in the journey now shows the mended tape in hand at the bench, and
   `/downloads/evidence/P03c/held-stopgap.png` shows it upright with its own label, read before sending.
+
+**P03d, the frame budget measured (2026-12-14).** The plan's cap is 400 draw calls and 900,000
+  submitted triangles per complete frame at 1920x1080, including shadow, mask, normals and the ink
+  pass. Measured on both shop routes, each camera held for 1.4 s so the per-second counter is the
+  camera's own:
+
+  | route | camera | draw calls | triangles |
+  |---|---|---|---|
+  | play (`?playShop=1`, the job's 3,240 tapes) | 01_entry, 02_bank | 198 | 240,182 |
+  | play | 03_islands, 04_trays | 124 | 235,614 |
+  | play | **05_bench** | **184** | **239,302** |
+  | play | 06_overview | 184 | 239,302 |
+  | play | **07_row** | **52** | **223,522** |
+  | preview (`?shop=1`, every slot of six cabinets) | 01_entry, 02_bank | 186 | 218,038 |
+  | preview | 03_islands | 186 | 218,038 |
+  | preview | 04_trays, 05_bench, 06_overview | 122 | 707,678 |
+  | preview | **07_row** | **132** | **1,075,898** |
+
+  So the game route passes everywhere, with its worst frame at 198 calls and 240,182 triangles -
+  a quarter of the triangle cap. The preview route fails at 07_row (1.08M) and sits at 708k from
+  04_trays on. The difference is what each route stocks: the game stocks the job's tapes and hides
+  everything not yet delivered, while the preview stocks every slot of six cabinets and draws them at
+  full detail when the camera is close. P00's baseline failure at 07_row was 1,104,232 triangles, so
+  the number has not moved on the preview; the game route is the one that changed.
+
+  Frames: `/downloads/evidence/P03d/play-1920x1080-05_bench.png`, `play-1920x1080-07_row.png`,
+  `preview-1920x1080-05_bench.png`, `preview-1920x1080-07_row.png`. The play route's cabinets are
+  empty at boot by design - the delivery flow fills them - so an empty shelf in those two frames is
+  the correct picture, not a missing tape.
+
+  Not done: the 100% high-density fixture, and the ≤5 s interactive-readiness measurement, both of
+  which the same plan paragraph asks for. The look is the owner's call and is not claimed here.
