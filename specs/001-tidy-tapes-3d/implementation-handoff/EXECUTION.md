@@ -1147,3 +1147,26 @@ npm run build -> 0; tsc --noEmit -> 0; e2e `shop-play.spec.ts` 2/2 (1280x800).
   Collected page will fill from are P06's.
 
 tsc --noEmit -> 0; npm run build -> 0; unit 612/612 (47 files); e2e shop-notebook 1/1.
+
+**The shop-mini fixture, gated (P03c, eighth increment) - PARTLY DONE 2026-12-14.**
+  `tests/e2e/fixtures/shop-mini.ts` ships plain data (`cabinetIds`, seed 424242, size 150%) and the
+  init script for `page.addInitScript`. `main.ts` accepts it through four gates that all have to
+  hold: a development build, a loopback host, `?fixture=shop-mini`, and the init script having put
+  the description on `window.__SHOP_FIXTURE__`. A fixture run builds its record in the page with
+  `createShopRecord`, writes under `tidy-tapes-3d-shop-fixture-v3`, and never reads or writes the
+  real profile key. The fixture ships data rather than a built job because `cabinets.ts` imports the
+  layout JSON, which the Playwright Node loader refuses to import without an attribute; the page
+  derives and creates with the same functions the real route uses, which also keeps the fixture legal.
+
+  Proved today: `tests/e2e/shop-mini.spec.ts` 1 passed, 1 skipped - the gate test shows that the
+  parameter alone, with no init script, still boots the real 200-row job.
+
+  NOT done, and the next executable step: the plan's fixture is two cabinets, four rows and twenty
+  tapes, and the catalogue's `standard-2` + `standard` cabinets hold 864 slots between them, so
+  selecting ids from the catalogue is not small enough. The fixture needs its own derived cabinets
+  (two standard cabinets, compartments 2, shelfHeight 0.20, box min.x -2.83 / max.x -2.47 / max.y
+  1.04, cupboard 0.80, which derives to 2 rows of 5 per cabinet), and that means `shop-view` and
+  `planFromJob` must take a cabinet list instead of reading the `CABINETS` constant. The first test
+  is `test.fixme`d with that reason so the gap cannot be forgotten and the suite stays honest.
+
+tsc --noEmit -> 0; npm run build -> 0; e2e shop-mini 1 passed, 1 skipped.

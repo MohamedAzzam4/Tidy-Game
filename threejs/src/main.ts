@@ -18,7 +18,7 @@ import {
   type SaveStorage,
 } from './game/save';
 import { TAPE_SIZE } from './three/layout';
-import { CABINETS } from './three/cabinets';
+import { CABINETS, cabinetId } from './three/cabinets';
 import { createShopJob } from './game/shop-job';
 import { SHOP_SAVE_KEY, createShopRecord, encodeShopRecord, planShopBoot, type BootPlan, type ShopRecord } from './game/shop-save';
 import { SHOP_LAYOUT } from './three/shop-layout';
@@ -402,6 +402,29 @@ const bootRoom = (): void => {
 // P03c; what this proves is that the boundary is real through the real entry -
 // a fresh profile, a resumable one, a v1 record explained, and a broken one
 // held in recovery with every automatic write suppressed.
+/**
+ * P03c: the shop-mini fixture, if this page is allowed to have one.
+ *
+ * Four gates, all of which have to hold: a development build, a loopback host,
+ * the `fixture=shop-mini` parameter, and an init script that put the job on
+ * `window.__SHOP_FIXTURE__`. A page cannot ask for it by itself, and a built
+ * page never carries the code path's data. Its record lives under its own key
+ * (see `tests/e2e/fixtures/shop-mini.ts`), so a fixture run cannot touch a real
+ * profile.
+ */
+const readShopFixture = (): { cabinetIds: string[]; seed: number; sizePercent: number } | null => {
+  if (!import.meta.env.DEV) return null;
+  if (params.get('fixture') !== 'shop-mini') return null;
+  const host = window.location.hostname;
+  if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') return null;
+  const injected = (window as unknown as {
+    __SHOP_FIXTURE__?: { cabinetIds: string[]; seed: number; sizePercent: number };
+  }).__SHOP_FIXTURE__;
+  if (!injected || !Array.isArray(injected.cabinetIds) || injected.cabinetIds.length === 0) return null;
+  if (!Number.isFinite(injected.seed) || !Number.isFinite(injected.sizePercent)) return null;
+  return injected;
+};
+
 const bootPlayShop = (): void => {
   const probe = probeStorage(() => window.localStorage);
   if (probe.status === 'blocked') {
@@ -415,6 +438,56 @@ const bootPlayShop = (): void => {
   }
 
   const storage = probe.storage;
+  const fixture = readShopFixture();
+  if (fixture) {
+    // The fixture skips the envelope: its record is made here, from its own job,
+    // and written under its own key. Nothing in the real profile is read or
+    // written, so a fixture run cannot grant or lose a live player progress.
+    // The page derives the cabinets and creates the job with the same functions
+    // the real route uses, so the fixture is a legal shop rather than a stub.
+    const job = createShopJob(
+      CABINETS.filter((cabinet) => fixture.cabinetIds.includes(cabinetId(cabinet))),
+      fixture.seed,
+    );
+    let record: ShopRecord = createShopRecord({
+      sizePercent: fixture.sizePercent,
+      seed: job.seed,
+      job,
+      layout: SHOP_LAYOUT as unknown as LayoutHashInput,
+      nowMs: Date.now(),
+    });
+    const fixtureKey = 'tidy-tapes-3d-shop-fixture-v3';
+    let flushTimer: number | null = null;
+    let firstDirtyAt = 0;
+    const write = (): void => {
+      flushTimer = null;
+      firstDirtyAt = 0;
+      const next: ShopRecord = { ...record, revision: record.revision + 1, savedAtMs: Date.now() };
+      const encoded = encodeShopRecord(next);
+      if (encoded.kind === 'ok') {
+        storage.setItem(fixtureKey, encoded.text);
+        record = next;
+      }
+    };
+    const schedule = (next: ShopRecord): void => {
+      record = next;
+      const now = Date.now();
+      if (firstDirtyAt === 0) firstDirtyAt = now;
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+      flushTimer = window.setTimeout(write, Math.max(0, Math.min(now + 250, firstDirtyAt + 1000) - now));
+    };
+    window.addEventListener('pagehide', () => {
+      if (flushTimer !== null) write();
+    });
+    bootShop(document.body, {
+      play: true,
+      note: `shop profile · fixture · ${job.rows.length} rows in ${job.cabinets.length} cabinets`,
+      job,
+      record,
+      onRecordChange: schedule,
+    });
+    return;
+  }
   let stored: string | null = null;
   let v1Present = false;
   try {
