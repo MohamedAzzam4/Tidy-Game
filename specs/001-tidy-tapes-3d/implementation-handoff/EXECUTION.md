@@ -1467,3 +1467,27 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   instance does grow by less than the scale factor in general, but a rotation about Y leaves a box's
   height alone, so here the AABB was never the problem. What bit was a nominal height standing in for
   a measured one, which is the same class of mistake as a caption written from a state log.
+
+  `tray.spec` passed 7/7 at 1280x800 (the 1920 pass was cut off mid-run, so it is unrun there).
+  `rowcomplete.spec`: one of its two tests is green after two real fixes, the other still red.
+
+  - Fixed in the source, not the test: a row that pays with nothing else to say showed its second
+    line as "· +1 spool" - a separator with nothing in front of it - because the string was built by
+    concatenation and then trimmed. The line is now the parts joined with " · ", so it reads
+    "+1 spool" alone, or "A tape in it still needs the bench · +1 spool" together.
+  - Fixed in the test: "a reload grants nothing" expected `rows: 0` after a reload, which predates the
+    paid set living in the record half of the save. It now expects the same count as before the
+    reload, which is what "grants nothing" means (T9.1).
+  - Still red: `expect(Math.max(...state.heights)).toBeGreaterThan(0)` reads -2.5e-8. The ripple
+    reports `active: true` and the banner is up, and `ripple` writes `y + lift` into the tape's own
+    matrix (`shell.ts:1055-1065`), so either `tapeMatrix` reads a different pool entry than the one
+    the ripple writes, or the ids the test samples are not the ids the ripple lifted. Two things I
+    tried and reverted because neither changed the number: telling the page motion is welcome, and
+    waiting 180 ms before the read. Next check: print `ripple().ids` beside the ids the test samples
+    in the same turn.
+
+  `walk.spec`: one of its two tests is green, one red - "default player camera picks up and drops a
+  tape on separate clicks" fails at `expect(picked).not.toBeNull()`, i.e. the sweep never found a
+  shelved tape more than 2.5 m away whose centre it could aim at in one frame. It is the legacy room
+  route and it fails the same way twice, so it is not flake; the next check is to print how many
+  shelved tapes are in range and what `hoverAt(0, 0)` returns after the aim.

@@ -1253,10 +1253,14 @@ export function bootGame(options: ShellOptions): Shell {
         const untidy = kind === 'row' && !model.rowState(row).tidy;
         // T9.5: a finished row is what pays, so the banner says so. The earning
         // is the second line, whatever else that line is carrying.
-        const earned = kind === 'row' ? ' · +1 spool' : '';
-        const line = entry ? entry.line : untidy ? 'A tape in it still needs the bench' : '';
-        hud.milestone(kind, entry || line || earned
-          ? { name: entry ? entry.name : 'Row finished', line: `${line}${earned}`.trim() }
+        // The second line is a sentence, not a suffix: when a row pays but has
+        // nothing else to say, the line is "+1 spool" rather than a separator
+        // with nothing in front of it.
+        const earned = kind === 'row' ? '+1 spool' : '';
+        const said = entry ? entry.line : untidy ? 'A tape in it still needs the bench' : '';
+        const line = [said, earned].filter((part) => part !== '').join(' · ');
+        hud.milestone(kind, entry || line
+          ? { name: entry ? entry.name : 'Row finished', line }
           : undefined);
         achievements.push(kind === 'row' ? 'chime' : kind === 'combo' ? 'arpeggio' : kind === 'job' ? 'job' : 'cabinet');
         if (reducedMotion() || kind === 'job') continue;

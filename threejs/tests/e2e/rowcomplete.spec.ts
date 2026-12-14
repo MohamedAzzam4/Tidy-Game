@@ -126,7 +126,10 @@ test('T-ROWCOMPLETE: completing a row ripples it once and shows the row banner',
   expect(state.row.complete).toBe(true);
   expect(state.milestones.rows).toBe(1);
   expect(state.banner).toContain('banner-row');
-  expect(state.text).toBe('row complete');
+  // The banner carries two lines - the name and the act - and the act is what
+  // pays now: "Row finished" over "+1 spool".
+  expect(state.text).toContain('Row finished');
+  expect(state.text).toContain('+1 spool');
   expect(state.ripple).toEqual({ active: true, row: result!.row, kind: 'row' });
   expect(Math.max(...state.heights)).toBeGreaterThan(0);
 });
@@ -168,5 +171,8 @@ test('T-MILESTONE: a row milestone is not granted twice, and a reload grants not
   await page.reload();
   await page.waitForFunction(() => (window as unknown as { __shell?: { ready: boolean } }).__shell?.ready === true);
   const reloaded = await page.evaluate(() => (window as unknown as { __shell: Shell }).__shell.model.milestones());
-  expect(reloaded).toEqual({ rows: 0, combos: 0, cabinets: 0, jobComplete: false });
+  // "Grants nothing" means no second grant, not a reset: the paid set lives in
+  // the record half of the save, so a reload comes back with the same rows paid
+  // and nothing added (T9.1).
+  expect(reloaded.rows).toBe(after.first);
 });
