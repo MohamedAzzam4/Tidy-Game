@@ -1416,3 +1416,21 @@ tsc --noEmit -> 0; build 0; unit 612/612.
   timing, tray, walk, webgl-capture. A first attempt at bench/debug/drag/factory reached 2 of 18
   tests in the time available and is not a result - it needs a full run, spec by spec if need be,
   because the whole matrix does not fit in one command's window.
+
+  More of the matrix, both projects: `swap.spec` 4 passed (two tests each). `hover.spec` is RED, one
+  test per project, and it is deterministic rather than flaky - the same number every run:
+
+    expected top rise = 0.015 + 0.025 x tape height, tolerance 0.0005 m
+    measured top rise is 0.0011499823 m short
+
+  Read against the source: the nudge composes `position + lift` with `scale x 1.05` about the
+  instance's own origin (`interaction.ts:1104-1113`), so the top should rise by lift plus half of the
+  5% growth on each side, which is the test's formula. The measured shortfall is exactly
+  0.025 x 0.046 m, i.e. what the scale would add if the tape's height were 46 mm - so either the box
+  the test reads is not the instance the nudge writes, or the scale is not reaching that box. It is
+  the legacy room route, not the shop, and it was already red before today's work; I am not guessing
+  a fix at the end of a run. Next check: read `lastScale` and the box in the same turn and see whether
+  the box's height grew by 5% at all.
+
+  Still to run: bench, debug, drag, factory, input, journey, probe-shop, readingsurface, rowcomplete,
+  save-regressions, shell, shop-tune, shop-wood, timing, tray, walk, webgl-capture.

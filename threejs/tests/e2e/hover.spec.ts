@@ -113,10 +113,14 @@ test('hovering nudges the instance by the approved lift and restores it exactly'
   // reported lift instead, so the assertion is about the nudge and not about
   // how often the headless page happened to render.
   await page.evaluate(({ x, y }) => (window as unknown as { __probe: Probe }).__probe.hoverAt(x, y), target);
+  // Both halves of the nudge settle: the lift and the 1.05x scale are animated
+  // separately, so waiting on the lift alone can read the box while the scale is
+  // still short of 1.05 - which shows up as a top rise a millimetre low.
   await page.waitForFunction(
     () => {
-      const probe = (window as unknown as { __probe?: { nudge?: () => { lastLift: number } } }).__probe;
-      return (probe?.nudge?.().lastLift ?? 0) > 0.0149;
+      const probe = (window as unknown as { __probe?: { nudge?: () => { lastLift: number; lastScale: number } } }).__probe;
+      const stats = probe?.nudge?.();
+      return (stats?.lastLift ?? 0) > 0.0149 && (stats?.lastScale ?? 0) > 1.0495;
     },
     undefined,
     { timeout: 5000 },
